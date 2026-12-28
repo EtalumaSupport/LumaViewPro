@@ -526,7 +526,7 @@ _UPDATE_FAILED_WORDS: Mapping[str, str] = {
 }
 
 # The board an update's words name, by the board its build is for.
-_BOARD_NAMED: Mapping[str, str] = {'led': 'LED', 'motor': 'motor'}
+BOARD_NAMED: Mapping[str, str] = {'led': 'LED', 'motor': 'motor'}
 
 
 class FirmwareUpdateFailedError(Fault, Exception):
@@ -595,7 +595,7 @@ class FirmwareUpdateFailedError(Fault, Exception):
     words_for_person = True
 
     def __init__(self, reason: str, detail: str, *, board: str, backup=None):
-        words = _UPDATE_FAILED_WORDS[reason].format(board=_BOARD_NAMED[board], detail=detail)
+        words = _UPDATE_FAILED_WORDS[reason].format(board=BOARD_NAMED[board], detail=detail)
         if backup is not None:
             words += f" The board's files as they were are in {backup}."
         super().__init__(words)

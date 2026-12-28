@@ -128,13 +128,13 @@ from _lumascope.modules.live_work import LiveWork, SessionLifecycle, WorkItem, W
 from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
 from _lumascope.modules.lumascope_api.diagnostics import ORIGINAL_FIRMWARE, UsbIdentityBindings
 from _lumascope.modules.lumascope_api.firmware import (
-    NEEDS_LVP,
     FirmwareOffer,
     FirmwareUpdateRequest,
     UpdatableBoard,
     UpdateAtStart,
-    read_led_package,
-    take_update_at_start,
+    needs_lvp,
+    read_update_package,
+    take_updates_at_start,
 )
 from _lumascope.modules.lumascope_api.imaging import SlowCameraStop
 from _lumascope.modules.lumascope_api._constants import (
@@ -1145,9 +1145,10 @@ class ScopeSession:
         # Outcome listeners this session registered on the notification
         # centre, so its shutdown takes back exactly what it gave.
         self._outcome_listeners: list = []
-        # What the install at this process's start ended in, taken by the
-        # create that returns this session; None when none ran.
-        self._firmware_update_at_start: UpdateAtStart | None = None
+        # What each board's install at this process's start ended in, taken
+        # by the create that returns this session; none for a board no
+        # install ran for.
+        self._firmware_updates_at_start: Mapping[Board, UpdateAtStart] = {}
         # The single arbitration point for exclusive activities: a
         # protocol run and a video recording each claim here before
         # committing, so the two can never run concurrently. Enforcement
@@ -1679,20 +1680,27 @@ class ScopeSession:
             logger.info(f'[Session  ] Engineering mode {"on" if enabled else "off"}')
         return self.engineering_mode
 
-    @api
-    @property
-    def firmware_update_at_start(self) -> UpdateAtStart | None:
-        """What the firmware install at this session's start ended in; None when none ran.
+    @api(reads=True)
+    def firmware_update_at_start(self, board: UpdatableBoard) -> UpdateAtStart | None:
+        """What ``board``'s firmware install at this session's start ended in; None when none ran.
 
         An update asked for in an earlier session (``request_firmware_update``)
         is installed as the scope is built, before any board connects, and
         its outcome is reported then; this keeps it for the session's life,
-        for a client that connects afterwards.
+        for a client that connects afterwards. It answers for a board gone
+        since, which ``firmware_offer`` offers nothing for.
+
+        Args:
+            board: The board, ``led``.
+
+        Returns:
+            UpdateAtStart | None: The notice, the failure or the refusal;
+            None when no install of the board ran.
 
         Raises:
             Nothing.
         """
-        return self._firmware_update_at_start
+        return self._firmware_updates_at_start.get(board)
 
     @api(reads=True)
     def firmware_offer(self, board: UpdatableBoard) -> FirmwareOffer | None:
@@ -1722,7 +1730,7 @@ class ScopeSession:
         identity = self.scope.illumination.board_identity()
         if identity is None:
             return None
-        package = read_led_package()
+        package = read_update_package(board)
         info = self.scope.diagnostics.led_info
         # The original firmware states no version; a person tells it apart
         # by its date. A board no firmware answered on states neither.
@@ -1734,10 +1742,14 @@ class ScopeSession:
             board=board,
             installed=identity.build or stated,
             package_build=package.build,
-            needs_lvp=NEEDS_LVP,
-            waiting=self.scope.firmware.waiting_request(),
-            update_at_start=self._firmware_update_at_start,
-            refusal=None if self._engineering_mode else FirmwareUpdateRefusedError('not_released'),
+            needs_lvp=needs_lvp(board),
+            waiting=self.scope.firmware.waiting_request(board),
+            update_at_start=self._firmware_updates_at_start.get(board),
+            refusal=(
+                None
+                if self._engineering_mode
+                else FirmwareUpdateRefusedError('not_released', board=board)
+            ),
         )
 
     @api(admitted_by=(Admission.GUARDED_WRITE,), wire_allowed_by='allow_firmware_update')
@@ -1750,7 +1762,7 @@ class ScopeSession:
         Nothing on the board changes in this session: the request is
         recorded, and the next start of any host on this installation
         installs it before the scope comes up, then reports the outcome
-        (``firmware_update_at_start``). A second request replaces the first.
+        (``firmware_update_at_start``). A second request for a board replaces its first.
         Nothing is held afterwards: a run started before the next start is
         stopped by the close, as every close stops one. Over REST it is
         served only where the installation's ``rest_api.allow_firmware_update``
@@ -1786,29 +1798,32 @@ class ScopeSession:
                 holder.kind,
                 holder_trigger=holder.run_started_by,
             )
-        if confirmed_needs_lvp != NEEDS_LVP:
-            raise FirmwareUpdateRefusedError('needs_lvp_not_confirmed')
+        if confirmed_needs_lvp != needs_lvp(board):
+            raise FirmwareUpdateRefusedError('needs_lvp_not_confirmed', board=board)
         if not self._engineering_mode:
-            raise FirmwareUpdateRefusedError('not_released')
+            raise FirmwareUpdateRefusedError('not_released', board=board)
         identity = self._updatable_led_board()
         request = FirmwareUpdateRequest(
-            port=identity.port, uid=identity.uid, build=read_led_package().build
+            port=identity.port, uid=identity.uid, build=read_update_package(board).build
         )
-        self.scope.firmware.record_request(request)
+        self.scope.firmware.record_request(board, request)
         return request
 
     @api(admitted_by=(Admission.GUARDED_WRITE,), wire_allowed_by='allow_firmware_update')
     @_guarded_write
-    def withdraw_firmware_update(self) -> None:
-        """Withdraw the firmware update waiting for the next start, if one is.
+    def withdraw_firmware_update(self, board: UpdatableBoard) -> None:
+        """Withdraw ``board``'s firmware update waiting for the next start, if one is.
 
         Over REST it is served only where ``request_firmware_update`` is.
+
+        Args:
+            board: The board, ``led``.
 
         Raises:
             FirmwareUpdateRecordError: ``'firmware_update_record_unusable'``, the request's record could not be
                 removed.
         """
-        self.scope.firmware.withdraw_request()
+        self.scope.firmware.withdraw_request(board)
 
     def _updatable_led_board(self) -> LedBoardIdentity:
         """The serial LED board the scope came up with, or the refusal of an update for it."""
@@ -1816,8 +1831,8 @@ class ScopeSession:
         if identity is not None:
             return identity
         if self.scope.led_connected:
-            raise FirmwareUpdateRefusedError('no_package')
-        raise FirmwareUpdateRefusedError('board_absent')
+            raise FirmwareUpdateRefusedError('no_package', board=Board.LED)
+        raise FirmwareUpdateRefusedError('board_absent', board=Board.LED)
 
     @api
     @property
@@ -2963,7 +2978,7 @@ class ScopeSession:
                 session._start_saving_to(settings_file)
             # Taken by the create that returns a session, so the GUI's
             # fallback create after a refused first one still has it.
-            session._firmware_update_at_start = take_update_at_start()
+            session._firmware_updates_at_start = take_updates_at_start()
         except BaseException as raised:
             # Before the teardown, which takes back the listeners that hear it.
             # The raise is reported here, once, so every host's listener and

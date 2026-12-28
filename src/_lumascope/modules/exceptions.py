@@ -33,6 +33,7 @@ from _lumascope.lib.stage_interlock import (
 )
 from _lumascope.drivers.camera import CameraNodeHasNoValue
 from _lumascope.drivers.exceptions import (
+    BOARD_NAMED,
     CameraFirmwareMissingError,
     CameraNoAnswerError,
     CameraReadFailedError,
@@ -1728,14 +1729,16 @@ class FirmwareUpdateRefusedError(Refusal, Exception):
     """A board's firmware update was offered, asked for or begun, and cannot be; nothing on the board changed.
 
     Attributes:
+        board: The board the update is of.
         reason: ``'board_absent'`` -- the board is not connected to this
             computer: none came up, or the one the update was asked for is
-            gone. ``'no_package'`` -- the scope's LED is on no serial board
-            of its own, as a Lumascope Classic's, so no firmware of
-            LumaViewPro's runs it. ``'needs_lvp_not_confirmed'`` -- the
-            request did not confirm the LumaViewPro version the board will
-            need afterwards. ``'not_released'`` -- the update is not yet
-            released, and is asked for only in engineering mode.
+            gone. ``'no_package'`` -- the scope has no such board of its
+            own, as a Lumascope Classic, its LED on the camera's USB, has no
+            LED board, so no firmware of LumaViewPro's runs it.
+            ``'needs_lvp_not_confirmed'`` -- the request did not confirm the
+            LumaViewPro version the board will need afterwards.
+            ``'not_released'`` -- the update is not yet released, and is
+            asked for only in engineering mode.
             ``'package_changed'`` -- the firmware this LumaViewPro carries is
             not the one the update was asked for with, as when another
             version of LumaViewPro started in its place.
@@ -1751,33 +1754,34 @@ class FirmwareUpdateRefusedError(Refusal, Exception):
     }
     _WORDS: ClassVar[dict[str, str]] = {
         'board_absent': (
-            "The LED board's firmware was not updated: the board is not connected to this "
+            "The {board} board's firmware was not updated: the board is not connected to this "
             'computer. Nothing on the board was changed. Please connect the scope and ask for the '
             'update again.'
         ),
         'no_package': (
-            "This scope's LED is not on a board of its own, so it has no firmware for "
-            'LumaViewPro to update.'
+            'This scope has no {board} board of its own, so there is no {board} board firmware '
+            'for LumaViewPro to update.'
         ),
         'needs_lvp_not_confirmed': (
-            "The LED board's firmware update was not asked for: the request did not confirm "
+            "The {board} board's firmware update was not asked for: the request did not confirm "
             'the LumaViewPro version the board will need afterwards. Nothing was recorded.'
         ),
         'not_released': (
-            "The LED board's firmware update is not yet released: it can be asked for only in "
+            "The {board} board's firmware update is not yet released: it can be asked for only in "
             'engineering mode.'
         ),
         'package_changed': (
-            "The LED board's firmware was not updated: this LumaViewPro carries another "
+            "The {board} board's firmware was not updated: this LumaViewPro carries another "
             'firmware than the one the update was asked for with. Nothing on the board was '
             'changed. Please ask for the update again to install the firmware this LumaViewPro '
             'carries.'
         ),
     }
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, *, board: Board):
         self.reason = reason
-        super().__init__(self._WORDS[reason])
+        self.board = board
+        super().__init__(self._WORDS[reason].format(board=BOARD_NAMED[board]))
 
 
 class FirmwareUpdateRecordError(Fault, Exception):
@@ -1790,6 +1794,7 @@ class FirmwareUpdateRecordError(Fault, Exception):
     be read is removed by withdrawing the update.
 
     Attributes:
+        board: The board the update is of.
         file_path: The record's file.
     """
 
@@ -1797,18 +1802,21 @@ class FirmwareUpdateRecordError(Fault, Exception):
     words_for_person = True
     title = 'Firmware Update Not Recorded'
 
-    def __init__(self, file_path: pathlib.Path, doing: str, problem: str):
+    def __init__(self, board: Board, file_path: pathlib.Path, doing: str, problem: str):
         super().__init__(
-            f'The firmware update waiting for the next start could not be {doing} '
+            f"The {BOARD_NAMED[board]} board's firmware update waiting for the next start could "
+            f'not be {doing} '
             f'({file_path}: {problem}). Please withdraw the update and ask for it again.'
         )
+        self.board = board
         self.file_path = file_path
 
 
 class FirmwareUpdatedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """The LED board's firmware was updated, and the board answers as the build installed.
+    """A board's firmware was updated, and the board answers as the build installed.
 
     Attributes:
+        board: The board updated.
         build: The build installed, as the board's firmware states it.
         backup: The folder holding the board's files as they were.
     """
@@ -1817,11 +1825,12 @@ class FirmwareUpdatedNotice(Notice, Exception):  # noqa: N818 -- a notice, not a
     notice_level = NoticeLevel.NONE
     causes: ClassVar[dict[str, RefusalCause | None]] = {'firmware_updated': None}
 
-    def __init__(self, *, build: str, backup: pathlib.Path):
+    def __init__(self, *, board: Board, build: str, backup: pathlib.Path):
         super().__init__(
-            f"The LED board's firmware was updated to build {build}, and the board answers as "
-            f"it. The board's files as they were are in {backup}."
+            f"The {BOARD_NAMED[board]} board's firmware was updated to build {build}, and the "
+            f"board answers as it. The board's files as they were are in {backup}."
         )
+        self.board = board
         self.build = build
         self.backup = backup
 

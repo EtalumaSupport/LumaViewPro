@@ -100,11 +100,11 @@ def main():
     if before is None:
         return
     # The outcome is held for the process until a session takes it.
-    firmware.take_update_at_start()
+    firmware.take_updates_at_start()
 
     second = open_session()
     try:
-        outcome = second.firmware_update_at_start
+        outcome = second.firmware_update_at_start(Board.LED)
         figure('update_at_start', repr(outcome))
         if HARDWARE:
             check(

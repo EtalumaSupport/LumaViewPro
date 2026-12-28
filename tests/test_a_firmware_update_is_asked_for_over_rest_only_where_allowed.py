@@ -20,7 +20,7 @@ from starlette.testclient import TestClient
 from _lumascope.modules.api_surface import api
 from _lumascope.modules.exceptions import ConfigurationDefectError
 from _lumascope.modules.lumascope_api import firmware
-from _lumascope.modules.lumascope_api.firmware import NEEDS_LVP
+from _lumascope.modules.lumascope_api.firmware import needs_lvp
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import PREFIX, build_app
@@ -28,7 +28,7 @@ from _lumascope.rest.problems import TYPE_PREFIX
 from tests.settings_fixtures import complete_settings, installation_of_its_own
 
 _REFUSED = TYPE_PREFIX + 'not_allowed_on_this_server'
-_REQUEST = {'board': 'led', 'confirmed_needs_lvp': NEEDS_LVP}
+_REQUEST = {'board': 'led', 'confirmed_needs_lvp': needs_lvp(Board.LED)}
 
 
 def _session(allowed: bool) -> ScopeSession:
@@ -48,7 +48,7 @@ def shipped():
     session = _session(False)
     yield session
     session.shutdown()
-    firmware.take_update_at_start()
+    firmware.take_updates_at_start()
 
 
 @pytest.mark.slow
@@ -64,10 +64,10 @@ def test_the_shipped_server_refuses_a_request_naming_the_key_and_records_nothing
 
 @pytest.mark.slow
 def test_the_shipped_server_refuses_a_withdrawal_and_the_request_still_waits(shipped):
-    waiting = shipped.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
+    waiting = shipped.request_firmware_update(Board.LED, confirmed_needs_lvp=needs_lvp(Board.LED))
 
     with TestClient(build_app(shipped)) as client:
-        answer = client.post(f'{PREFIX}/withdraw_firmware_update', json={})
+        answer = client.post(f'{PREFIX}/withdraw_firmware_update', json={'board': 'led'})
 
     assert answer.status_code == 403
     assert answer.json()['type'] == _REFUSED
@@ -85,7 +85,7 @@ def test_where_the_installation_allows_it_a_request_is_recorded():
         assert session.firmware_offer(Board.LED).waiting is not None
     finally:
         session.shutdown()
-        firmware.take_update_at_start()
+        firmware.take_updates_at_start()
 
 
 @pytest.mark.slow

@@ -474,7 +474,7 @@ Session things are its members; hardware is `scope`
 | [`end_control`](#ScopeSession.end_control) | End the control session named by its id: its taker ends it; the person at the scope uses `take_back_control`. |
 | [`engineering_mode`](#ScopeSession.engineering_mode) | Whether the session runs in engineering mode, as `create` began it or `set_engineering_mode` last set it. |
 | [`firmware_offer`](#ScopeSession.firmware_offer) | What an update of `board`'s firmware would install, and whether it may be asked for now. |
-| [`firmware_update_at_start`](#ScopeSession.firmware_update_at_start) | What the firmware install at this session's start ended in; None when none ran. |
+| [`firmware_update_at_start`](#ScopeSession.firmware_update_at_start) | What `board`'s firmware install at this session's start ended in; None when none ran. |
 | [`folder_to_load_protocol_from`](#ScopeSession.folder_to_load_protocol_from) | Where a window opens its question for the protocol to load: the remembered protocol's folder, else the live folder. |
 | [`folder_to_open`](#ScopeSession.folder_to_open) | The folder a person asking to see their saves is shown: the last save's, else the live folder. |
 | [`go_to_step`](#ScopeSession.go_to_step) | Go to step `step_index` of `protocol`; return once the camera holds the step's channel and the stage has arrived. |
@@ -567,7 +567,7 @@ Session things are its members; hardware is `scope`
 | [`unload_plugins`](#ScopeSession.unload_plugins) | Unload each loaded plugin, last loaded first. |
 | [`update_step`](#ScopeSession.update_step) | Rewrite a step of `protocol` from this session's settings and live position. |
 | [`user_settings_file`](#ScopeSession.user_settings_file) | The file the installation at `installation_path` keeps its user configuration in. |
-| [`withdraw_firmware_update`](#ScopeSession.withdraw_firmware_update) | Withdraw the firmware update waiting for the next start, if one is. |
+| [`withdraw_firmware_update`](#ScopeSession.withdraw_firmware_update) | Withdraw `board`'s firmware update waiting for the next start, if one is. |
 | [`zstack_slice_count`](#ScopeSession.zstack_slice_count) | How many slices the stored z-stack takes at each position: 0 when it takes none. |
 
 **Fields**
@@ -1807,19 +1807,28 @@ FirmwareOffer | None: The offer; None when the scope has no LED board an update 
 ### `ScopeSession.firmware_update_at_start`
 
 ```python
-firmware_update_at_start: UpdateAtStart | None  # property
+def firmware_update_at_start(self, board: UpdatableBoard) -> UpdateAtStart | None
 ```
 
 Marks: reads (changes nothing).  
 Route: `GET /api/v1/firmware_update_at_start`.  
 Raises nothing.
 
-What the firmware install at this session's start ended in; None when none ran.
+What `board`'s firmware install at this session's start ended in; None when none ran.
 
 An update asked for in an earlier session (`request_firmware_update`)
 is installed as the scope is built, before any board connects, and
 its outcome is reported then; this keeps it for the session's life,
-for a client that connects afterwards.
+for a client that connects afterwards. It answers for a board gone
+since, which `firmware_offer` offers nothing for.
+
+**Args**
+
+- `board`: The board, `led`.
+
+**Returns**
+
+UpdateAtStart | None: The notice, the failure or the refusal; None when no install of the board ran.
 
 <a id="ScopeSession.folder_to_load_protocol_from"></a>
 ### `ScopeSession.folder_to_load_protocol_from`
@@ -3196,7 +3205,7 @@ Ask for `board`'s firmware to be updated at LumaViewPro's next start.
 Nothing on the board changes in this session: the request is
 recorded, and the next start of any host on this installation
 installs it before the scope comes up, then reports the outcome
-(`firmware_update_at_start`). A second request replaces the first.
+(`firmware_update_at_start`). A second request for a board replaces its first.
 Nothing is held afterwards: a run started before the next start is
 stopped by the close, as every close stops one. Over REST it is
 served only where the installation's `rest_api.allow_firmware_update`
@@ -4984,15 +4993,19 @@ first. Nothing is read or created here.
 ### `ScopeSession.withdraw_firmware_update`
 
 ```python
-def withdraw_firmware_update(self) -> None
+def withdraw_firmware_update(self, board: UpdatableBoard) -> None
 ```
 
 Marks: enters: `guarded_write`.  
 Route: `POST /api/v1/withdraw_firmware_update`.
 
-Withdraw the firmware update waiting for the next start, if one is.
+Withdraw `board`'s firmware update waiting for the next start, if one is.
 
 Over REST it is served only where `request_firmware_update` is.
+
+**Args**
+
+- `board`: The board, `led`.
 
 **Raises**
 
@@ -12716,7 +12729,7 @@ An update asked for, as recorded for the next start.
 **Fields**
 
 - <a id="FirmwareUpdateRequest.build"></a>`build`: `str` -- The build the update installs, as the package states it.
-- <a id="FirmwareUpdateRequest.port"></a>`port`: `str` -- The serial port the LED board was on when it was asked for.
+- <a id="FirmwareUpdateRequest.port"></a>`port`: `str` -- The serial port the board was on when it was asked for.
 - <a id="FirmwareUpdateRequest.uid"></a>`uid`: `str | None` -- The board's `uid` as a 5.0 board states it; None for a board on the field or 3.0 firmware, which states none.
 
 <a id="FocusFailure"></a>
@@ -16646,7 +16659,7 @@ darkfield is transmitted light on a dark field.
 
 Returned by: [`Lumascope.unconnected_parts`](#Lumascope.unconnected_parts).  
 Held in: [`DisconnectFailure.board`](#DisconnectFailure.board), [`FirmwareOffer.board`](#FirmwareOffer.board), [`PartStatus.board`](#PartStatus.board), [`ProtocolRunRefusedError.unconnected_parts`](#ProtocolRunRefusedError.unconnected_parts), [`RunOutcome.unconnected_parts`](#RunOutcome.unconnected_parts), [`SimulatedScope.boards_without_firmware`](#SimulatedScope.boards_without_firmware).  
-Taken by: [`ScopeSession.firmware_offer`](#ScopeSession.firmware_offer), [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update), [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies).
+Taken by: [`ScopeSession.firmware_offer`](#ScopeSession.firmware_offer), [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start), [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update), [`ScopeSession.withdraw_firmware_update`](#ScopeSession.withdraw_firmware_update), [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies).
 
 A board a scope is brought up from, in the order bring-up connects them.
 
@@ -18523,6 +18536,7 @@ be read is removed by withdrawing the update.
 
 **Attributes**
 
+- `board`: The board the update is of.
 - `file_path`: The record's file.
 
 Reason `firmware_update_record_unusable`: no cause, REST 500.
@@ -18538,7 +18552,8 @@ A board's firmware update was offered, asked for or begun, and cannot be; nothin
 
 **Attributes**
 
-- `reason`: `'board_absent'` -- the board is not connected to this computer: none came up, or the one the update was asked for is gone. `'no_package'` -- the scope's LED is on no serial board of its own, as a Lumascope Classic's, so no firmware of LumaViewPro's runs it. `'needs_lvp_not_confirmed'` -- the request did not confirm the LumaViewPro version the board will need afterwards. `'not_released'` -- the update is not yet released, and is asked for only in engineering mode. `'package_changed'` -- the firmware this LumaViewPro carries is not the one the update was asked for with, as when another version of LumaViewPro started in its place.
+- `board`: The board the update is of.
+- `reason`: `'board_absent'` -- the board is not connected to this computer: none came up, or the one the update was asked for is gone. `'no_package'` -- the scope has no such board of its own, as a Lumascope Classic, its LED on the camera's USB, has no LED board, so no firmware of LumaViewPro's runs it. `'needs_lvp_not_confirmed'` -- the request did not confirm the LumaViewPro version the board will need afterwards. `'not_released'` -- the update is not yet released, and is asked for only in engineering mode. `'package_changed'` -- the firmware this LumaViewPro carries is not the one the update was asked for with, as when another version of LumaViewPro started in its place.
 
 | Reason | Cause | REST status |
 |---|---|---|
@@ -18555,10 +18570,11 @@ A notice; bases `Notice`, `Exception`.
 Returned by: [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start).  
 Held in: [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
 
-The LED board's firmware was updated, and the board answers as the build installed.
+A board's firmware was updated, and the board answers as the build installed.
 
 **Attributes**
 
+- `board`: The board updated.
 - `build`: The build installed, as the board's firmware states it.
 - `backup`: The folder holding the board's files as they were.
 
@@ -20138,7 +20154,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-firmware_mismatch"></a>`firmware_mismatch` | fault | -- | reported, never an answer | Firmware Mismatch | -- | -- | The board works, and no driver in this LumaViewPro speaks its firmware. |
 | <a id="reason-firmware_stopped"></a>`firmware_stopped` | fault | -- | REST 500 | Board Firmware Stopped | -- | [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError) | -- |
 | <a id="reason-firmware_update_record_unusable"></a>`firmware_update_record_unusable` | fault | -- | REST 500 | Firmware Update Not Recorded | -- | [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError) | -- |
-| <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice) | The LED board's firmware was updated, and the board answers as the build installed. |
+| <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice) | A board's firmware was updated, and the board answers as the build installed. |
 | <a id="reason-fit_impossible"></a>`fit_impossible` | refusal | request | REST 422 | Fit Not Possible | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) | -- |
 | <a id="reason-focus_kept"></a>`focus_kept` | notice | -- | reported, never an answer | Autofocus Scan Ended Early | caution | -- | An Autofocus All Steps scan ended before it finished: how many steps keep the focus it found. |
 | <a id="reason-focus_not_given"></a>`focus_not_given` | refusal | request | REST 422 | No Focus Given | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
