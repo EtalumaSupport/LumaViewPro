@@ -31,5 +31,10 @@
       "size": 2413,
       "sha256": "bf77250a40fcdff80033351f49ac9e4b3b6eca215ae805c21abcd46823d9108f"
     }
+  },
+  "image": {
+    "name": "RPI_PICO-20260824-v1.29.0.uf2",
+    "size": 680960,
+    "sha256": "e1160e602e277d85920adb5fe741435edccba9ba6ecadc85fdab75252eeff4e9"
   }
 }

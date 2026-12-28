@@ -4,7 +4,7 @@ LumaViewPro is distributed under the MIT License (see `docs/LICENSE`). It bundle
 
 This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §4(d) and comparable attribution requirements from BSD, LGPL, GPL and the other licenses that apply to bundled components.
 
-**Last updated**: 2026-12-26 (for LumaViewPro 4.1.0). The package list is every package the Windows build installs from `requirements-build.txt`, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes, macholib). Versions are not listed: each installed package's exact version and its own license files are in its `<name>-<version>.dist-info` folder in the installation folder.
+**Last updated**: 2026-12-28 (for LumaViewPro 4.1.0). The package list is every package the Windows build installs from `requirements-build.txt`, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes, macholib). Versions are not listed: each installed package's exact version and its own license files are in its `<name>-<version>.dist-info` folder in the installation folder.
 **Regenerating**: For each package `requirements-build.txt` pins for Windows, read the license its Windows wheel declares (`pip download --no-deps --platform win_amd64 --only-binary=:all: <name>==<pin>`, then the wheel's `METADATA` and its license files).
 
 ---
@@ -139,6 +139,27 @@ These ship inside the application folder after PyInstaller builds the Windows in
 | Tcl/Tk 8.6 (its libraries and script library) | Tcl/Tk license (BSD-style) | https://www.tcl-lang.org/ | Part of the Python runtime, collected with tkinter (the file pickers and the start-up splash). Its terms are in `docs/licenses/LICENSE.Python.txt`. |
 | Microsoft Visual C++ runtime (`vcruntime140.dll`, `vcruntime140_1.dll`) | Microsoft Distributable Code | https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files | Copied at the build from the build host's System32, where the Visual C++ Redistributable installs them; the runtime's other libraries come from the Redistributable the installer runs. The terms the Python runtime carries it under are in `docs/licenses/LICENSE.Python.txt`. |
 | MMDevice, Micro-Manager's device library, Copyright (c) 2007, Regents of the University of California | BSD-3-Clause | https://github.com/micro-manager/mmCoreAndDevices | Compiled into Etaluma's Micro-Manager device adapter, `mmgr_dal_Etaluma.dll`, shipped in the installation's `docs/guide/micromanager/` folder; its license text is `docs/licenses/LICENSE.BSD-3-Clause.txt`, under the copyright notice in this row. |
+
+## Bundled firmware for the microscope's boards (not pip-installed)
+
+LumaViewPro carries the MicroPython image a motor board's firmware update puts on the board, at `data/firmware/`, unmodified as micropython.org publishes it:
+
+| Component | Version | License | Upstream | Files |
+|---|---|---|---|---|
+| MicroPython for the Raspberry Pi Pico | 1.29.0 | MIT | https://micropython.org/download/RPI_PICO/ | `RPI_PICO-20260824-v1.29.0.uf2` |
+
+MicroPython's notice: "Copyright (c) 2013-2026 Damien P. George". Its port for this board builds in these components, each under its own license:
+
+| Component | License | Notice |
+|---|---|---|
+| Raspberry Pi Pico SDK | BSD-3-Clause | Copyright 2020 (c) 2020 Raspberry Pi (Trading) Ltd. |
+| TinyUSB | MIT | Copyright (c) 2012-2026, hathach (tinyusb.org) |
+| littlefs | BSD-3-Clause | Copyright (c) 2022, The littlefs authors. Copyright (c) 2017, Arm Limited. All rights reserved. |
+| FatFs (`oofatfs`) | BSD-1-Clause | Copyright (C) 2018, ChaN, all right reserved. |
+| uzlib | Zlib | Copyright (c) 2003 by Joergen Ibsen / Jibz. Copyright (c) 2014-2018 by Paul Sokolovsky. Copyright (c) 2023 by Jim Mussared |
+| Mbed TLS | Apache-2.0, chosen from its Apache-2.0 OR GPL-2.0-or-later | Copyright The Mbed TLS Contributors |
+
+MicroPython's own list of what its source tree holds, with each part's license, is https://github.com/micropython/micropython/blob/v1.29.0/LICENSE. The license texts are in `docs/licenses/`, except FatFs's, whose one condition is on its source code.
 
 ## Basler's USB camera driver, carried by the installer
 
