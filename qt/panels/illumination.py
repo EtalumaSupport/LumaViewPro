@@ -78,7 +78,6 @@ from qt.style import CHANNEL_BAR_NAME, SECTION_HEADERS, crowded
 
 if TYPE_CHECKING:
     from lumascope import LedReading, SettingsChanged, ShownChannel
-    from _lumascope.modules.channel_record import ChannelRecord
     from _lumascope.modules.operation import Operation
     from _lumascope.modules.protocol import ChannelSettings
     from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
@@ -275,16 +274,6 @@ _ACQUIRE_CHOICES: tuple[tuple[AcquireMode | None, str, str], ...] = (
     (AcquireMode.IMAGE, 'Image', 'Acquire image in Protocol'),
     (AcquireMode.VIDEO, 'Video', 'Acquire video in Protocol'),
 )
-
-
-def _drawer_title(record: ChannelRecord) -> str:
-    """A drawer's title, as Kivy's: a fluorescence channel's label is a bare wavelength
-    (``'488 nm'``), so its drawer says what that wavelength is; any other channel's
-    label is already its name. The label itself is what files record, so only the
-    title says more."""
-    if record.modality == channel_record.Modality.FLUORESCENCE:
-        return f'{record.label} Excitation'
-    return record.label
 
 
 def _swatch(color: tuple[float, float, float]) -> QIcon:
@@ -548,7 +537,8 @@ class IlluminationPanel(Panel):
         """A drawer's title bar per channel the unit has: its title beside a swatch of its color."""
         colors = self.session.channel_colors
         for index, record in enumerate(self.session.scope.channel_identity.channels):
-            bar = QPushButton(_swatch(colors[record.key_name]), _drawer_title(record))
+            title = channel_record.channel_title(record)
+            bar = QPushButton(_swatch(colors[record.key_name]), title)
             bar.setIconSize(QSize(*_SWATCH_SIZE))
             bar.setCheckable(True)
             # A section bar, as the left panel's: the swatch stands where its triangle stands.

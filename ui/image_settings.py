@@ -56,16 +56,6 @@ def _lightened(color: channel_record.Color) -> channel_record.Color:
     return tuple(weight + (1.0 - weight) * _CHROME_LIGHTENING for weight in color)
 
 
-def _drawer_title(record: channel_record.ChannelRecord) -> str:
-    """A drawer's title: a fluorescence channel's label is a bare wavelength
-    (``'488 nm'``), so its drawer says what that wavelength is; any other
-    channel's label is already its name. The label itself is what files
-    record, so only the title says more."""
-    if record.modality == channel_record.Modality.FLUORESCENCE:
-        return f'{record.label} Excitation'
-    return record.label
-
-
 # ============================================================================
 # ImageSettings -- Right Sidebar Panel (Channel Controls, LED, Exposure)
 # ============================================================================
@@ -135,9 +125,9 @@ class ImageSettings(BoxLayout):
 
         Visibility, titles and controls are per channel from the identity, so a
         filterset carrying only some channels (an Ex488-only unit) shows
-        exactly what the unit has. A drawer is titled by its channel's label
-        (``_drawer_title``) beside a swatch of its color, and has illumination controls where
-        the scope's capabilities name the channel one that lights an LED
+        exactly what the unit has. A drawer is titled by its channel's title
+        (``channel_record.channel_title``) beside a swatch of its color, and has
+        illumination controls where the scope's capabilities name the channel one that lights an LED
         (``ScopeCapabilities.led_channels``). Its Sum, auto-gain, False Color
         and composite threshold are shown where the API offers them
         (``ScopeSession.channel_settings`` reads None for one it does not).
@@ -154,7 +144,7 @@ class ImageSettings(BoxLayout):
             color = colors[channel]
             drawer.color_rgba = (*color, 1.0)
             drawer.chrome_rgba = (*_lightened(color), 1.0)
-            drawer.title = _drawer_title(record)
+            drawer.title = channel_record.channel_title(record)
             control = drawer.ids['control']
             control.illumination_support = channel in led_channels
             # The controls the API offers the channel: a setting it does not

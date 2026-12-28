@@ -44,11 +44,10 @@ import urllib.parse
 from PIL import Image
 
 from _lumascope.modules import host_resources
-from _lumascope.modules.channel_record import load_scope_models
+from _lumascope.modules.channel_record import channel_title, load_scope_models
 from _lumascope.modules.exceptions import SettingRefusedError
 from _lumascope.modules.settings_paths import _RANGES
 from tests.ast_seams import REPO_ROOT, tracked_files
-from ui.image_settings import _drawer_title
 from ui.microscope_settings import IMAGE_MODE_LABELS
 from ui.setting_controls import ALL as SETTING_CONTROLS, Picker
 
@@ -330,7 +329,7 @@ def test_every_marked_control_is_a_label_the_ui_shows():
 def test_every_marked_channel_is_a_drawer_lvp_titles():
     """A ``{.channel}`` is the drawer title of a layer some model has."""
     titles = {
-        _drawer_title(record) for model in load_scope_models().values() for record in model.channels
+        channel_title(record) for model in load_scope_models().values() for record in model.channels
     }
     unknown = [(page, text) for page, text in _marks('channel') if text not in titles]
     assert not unknown, f'channel drawers the manual names that no model has: {unknown}'

@@ -212,6 +212,19 @@ class ChannelRecord:
     label: str
 
 
+def channel_title(record: ChannelRecord) -> str:
+    """The title a person knows a channel by: its drawer's, and a notice's about it.
+
+    A fluorescence channel's label is a bare wavelength (``'488 nm'``), so the
+    title says what that wavelength is; any other channel's label is already
+    its name. The label itself is what files record, so only the title says
+    more.
+    """
+    if record.modality == Modality.FLUORESCENCE:
+        return f'{record.label} Excitation'
+    return record.label
+
+
 @api_fields('min', 'max', 'step', 'nudge')
 @dataclass(frozen=True)
 class SliderSpan:
