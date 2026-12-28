@@ -1,6 +1,22 @@
 # MATLAB
 
-The API from MATLAB, over REST or by calling LumaViewPro's Python in MATLAB: the two ways and which to choose, the request helper, JSON both ways, jobs, the control session, problems, a run's events and files, the live view, and why Octave does not run it.
+The API from MATLAB, by calling LumaViewPro's Python in MATLAB or over REST: examples of what people do with a microscope, the two ways and which to choose, Python in MATLAB, the request helper, JSON both ways, jobs, the control session, problems, a run's events and files, the live view, and why Octave does not run it.
+
+Start with an example. Each does one thing people do with a microscope, runs
+on the simulated scope as it comes, and leaves its images and numbers in
+MATLAB as ordinary variables:
+
+| What you want to do | File |
+|---|---|
+| Connect, home, see what the scope has, close it | [`connect_to_scope.m`](../api_examples/matlab/python/connect_to_scope.m) |
+| Take a picture, show it, save it as a TIFF and a `.mat` | [`take_a_picture.m`](../api_examples/matlab/python/take_a_picture.m) |
+| Watch the live picture, with a Start/Stop button | [`live_view.m`](../api_examples/matlab/python/live_view.m) |
+| Move the stage, the focus and the turret | [`move_the_scope.m`](../api_examples/matlab/python/move_the_scope.m) |
+| Work the microscope from one window | [`control_panel.m`](../api_examples/matlab/python/control_panel.m) |
+
+They call LumaViewPro's Python in MATLAB ([Python in
+MATLAB](#python-in-matlab)), and how to run them is [their
+README](../api_examples/README.md#in-matlab-with-python).
 
 MATLAB reaches LumaViewPro one of two ways
 ([Two ways, and which to choose](#two-ways-and-which-to-choose)). Over REST,
@@ -12,7 +28,7 @@ route, header and answer is [rest.md](rest.md)'s, and most of this page is
 what a MATLAB program does with them. Or it calls the API's Python itself,
 in MATLAB ([Python in MATLAB](#python-in-matlab)), and the program is the
 scope's one host.
-Five examples do a task each, as their Python and `curl` forms do:
+Over REST, five more examples do a task each, as their Python and `curl` forms do:
 [`first_still.m`](../api_examples/first_still.m),
 [`still_as_array.m`](../api_examples/still_as_array.m),
 [`scan.m`](../api_examples/scan.m),
@@ -35,9 +51,11 @@ The channels are named by LumaViewPro 4's names: LumaViewPro 3's `Blue`,
 
 ### Two ways, and which to choose
 
-- **Python in MATLAB** ([Python in MATLAB](#python-in-matlab)): fewer lines,
+- **Python in MATLAB** ([Python in MATLAB](#python-in-matlab)), the one to
+  choose when you can: fewer lines,
   and frames without the HTTP between, for a program on the computer the
-  scope is plugged into, with LumaViewPro's window closed. It needs MATLAB R2024b or later for
+  scope is plugged into, with LumaViewPro's window closed and its source installed (an installed
+  LumaViewPro gives MATLAB no Python to use). It needs MATLAB R2024b or later for
   LumaViewPro's Python 3.12, R2026a or later for 3.13
   ([MathWorks' table](https://www.mathworks.com/support/requirements/python-compatibility.html)). The program holds the scope while it runs, as LumaViewPro's
   window does. A real scope is opened by one program at a time: while
@@ -47,6 +65,63 @@ The channels are named by LumaViewPro 4's names: LumaViewPro 3's `Blue`,
 - **REST**: for a program beside LumaViewPro's open window, where the person
   at the window and the program share the scope, or on another computer;
   and for a program in any language, since the routes are the same for all.
+
+### Python in MATLAB
+
+MATLAB calls Python with `py.`
+([MATLAB's Python interface](https://www.mathworks.com/help/matlab/call-python-libraries.html)),
+and LumaViewPro's API is the Python package `lumascope`
+([python.md](python.md)), in the Python the install script set up (`venv`
+in the LumaViewPro folder). [`lvpy.m`](../api_examples/matlab/python/lvpy.m)
+sets that up and connects; everything after it is the API itself:
+
+```matlab
+addpath('/path/to/LumaViewPro/docs/api_examples/matlab/python');  % where lvpy.m is
+session = lvpy.connect();              % homes, as LumaViewPro does at its start
+scope = session.scope;
+
+scope.illumination.led_on('BF', 5);    % a channel, at 5 mA
+scope.camera.set_exposure_ms(2);       % an all-white picture is too bright: lower either
+still = session.capture_still();       % the camera and the LEDs as they are
+pixels = lvpy.picture(still);          % uint8, or uint16 where the camera's pixels are deeper
+imagesc(pixels); axis image; colormap gray;
+scope.motion.move_z_by(10);            % focus up 10 um, back once it is there
+scope.illumination.led_off('BF');
+
+lvpy.disconnect();                     % before LumaViewPro's window is opened
+```
+
+- `lvpy.connect('simulate')` opens the simulated scope. The session stays
+  open between scripts, and `connect` answers the same one at once, after
+  `clear all` too; `lvpy.disconnect()` turns the LEDs off and lets go of the
+  scope.
+- **A light left on.** A script that stops on an error leaves its light on.
+  Light the sample inside a function that starts with
+  `dark = onCleanup(@() lvpy.lights_off());`, and the light goes off however
+  the function ends, as in `take_a_picture.m`. From R2026b, Ctrl-C during a
+  Python call ends Python itself; `lvpy.lights_off()` then connects again to
+  turn the light off, and closes the scope.
+- **Whole numbers.** A MATLAB number is a `double`, which Python receives as
+  a `float`: a member that takes an `int` (a turret slot, a binning, a count)
+  refuses it `'wrong_argument_type'` unless it is given an integer, as in
+  `scope.motion.move_turret(int32(2))`.
+- **Changing channel.** `led_on` leaves a light that is on as it is: turn the
+  other off first, `scope.illumination.leds_off()`.
+- **Stills in a loop.** `session.capture_still()` in a loop kept 42 to 43
+  stills a second, 1900 x 1900 pixels at a 20 ms exposure, in MATLAB R2026a
+  on a Mac with Python 3.13, on a real scope, and 20 to 30 a second shown in
+  a figure. It waits for a move to end, so a live picture reads the camera's
+  frames instead, as `live_view.m` does.
+- **The record.** `lvpy.record(still)` is what the scope was when the still
+  was taken, as a MATLAB struct, which a `.mat` file can hold.
+
+LumaViewPro 3's `py.lumascope_api.Lumascope()` is gone; its calls are the
+scope's members here, and its channel names are 4's ([above](#matlab)).
+The other members are
+[python.md](python.md)'s and [outside-engines.md](outside-engines.md)'s:
+`led_on`, `set_exposure_ms` and `capture_still` write and read the scope as
+the program sets it, never a channel's stored settings. A call that is refused raises a
+Python error, which MATLAB raises as its own, its words the refusal's.
 
 ### The request helper
 
@@ -265,84 +340,6 @@ since a pause can miss a slow camera's frames. Any other refusal, such as a
 camera that is not connected, ends the script with its problem printed.
 
 A JPEG is for the eye. A frame to measure, saved nowhere, is `lvp.still`.
-
-### Python in MATLAB
-
-Run in MATLAB R2026a on a Mac, with Python 3.13, on a real scope:
-`capture_still` in a loop kept 42 to 43 stills a second, 1900 x 1900 pixels at
-a 20 ms exposure, and 20 to 30 a second shown in a figure. It needs MATLAB
-R2024b or later for Python 3.12, R2026a or later for 3.13. As written it
-opens the real scope;
-`simulate=true` in `create`'s arguments opens the simulated one. MATLAB calls Python with `py.`
-([MATLAB's Python interface](https://www.mathworks.com/help/matlab/call-python-libraries.html)),
-and LumaViewPro's API is the Python package `lumascope`
-([python.md](python.md)), in the Python the install script set up (`venv`
-in the LumaViewPro folder). LumaViewPro 3's `py.lumascope_api.Lumascope()`
-is gone; its calls are the scope's members below, and its channel names are
-4's ([above](#matlab)).
-
-```matlab
-% Once a MATLAB session, before any py. call: LumaViewPro's Python, run in a
-% process of its own (venv\Scripts\python.exe on Windows).
-folder = '/path/to/LumaViewPro';  % the folder holding lumaviewpro.py
-pyenv(Version=fullfile(folder, 'venv', 'bin', 'python'), ExecutionMode='OutOfProcess');
-
-fprintf('Starting LumaViewPro''s Python\n');
-lumascope = py.importlib.import_module('lumascope');
-fprintf('Connecting to the scope\n');
-session = lumascope.ScopeSession.create( ...
-    lumascope.ScopeSession.load_user_settings(folder), installation_path=folder);
-fprintf('Homing\n');
-session.startup_motion();          % homes, as LumaViewPro does at its start
-fprintf('Ready\n');
-scope = session.scope;
-
-scope.illumination.led_on('BF', 5);    % a channel, at 5 mA
-scope.camera.set_exposure_ms(2);       % an all-white picture is too bright: lower either
-still = session.capture_still();       % the camera and the LEDs as they are
-imagesc(double(still.image)); axis image; colormap gray;
-scope.motion.move_z_by(10);            % focus up 10 um, back once it is there
-scope.illumination.led_off('BF');
-
-session.shutdown();                    % before MATLAB lets go of the scope
-```
-
-`session.capture_still()`, called again and again, is the live view here: a
-frame a call, saved nowhere, at the camera's own depth
-(`still.significant_bits`), with its record (`still.record`). Changing the
-picture's `CData` is faster than a new `imagesc` each frame. With the session
-above still open and the channel lit, until the figure is closed:
-
-```matlab
-fig = figure('Name', 'Live view');
-still = session.capture_still();
-shown = imagesc(double(still.image)); axis image off; colormap gray;
-while true
-    drawnow;
-    if ~isvalid(fig)
-        break
-    end
-    still = session.capture_still();
-    shown.CData = double(still.image);
-end
-```
-
-`uint8(still.image)` takes an eighth of the memory of `double`, and is right
-only while `still.significant_bits` is 8: a deeper frame's pixels above 255
-all become 255.
-
-What the scope was when a still was taken, and the other members, are
-[python.md](python.md)'s and [outside-engines.md](outside-engines.md)'s:
-`led_on`, `set_exposure_ms` and `capture_still` write and read the scope as
-the program sets it, never a channel's stored settings. A record becomes a
-MATLAB struct through its `to_dict()`. A MATLAB number is a `double`, which
-Python receives as a `float`: a member that takes an `int` (a turret slot, a
-binning, a count) refuses it `'wrong_argument_type'` unless it is given an
-integer, as in `scope.motion.move_turret(int32(2))`. A call that is refused raises a
-Python error, which MATLAB raises as its own, its words the refusal's.
-`session.shutdown()` turns the LEDs off and lets go of the scope; a program
-that ends without it holds the scope until MATLAB's Python ends
-(`terminate(pyenv)`).
 
 ### Octave
 
