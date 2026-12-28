@@ -60,6 +60,7 @@ BARE = Words({'min', 'max', 'step', 'nudge'})
 
 # A number no word can give its unit, each with why. Ruled 2026-12-06.
 EXEMPT = {
+    'NumberField.default': "the plugin's own number, whose unit its label says",
     'CameraAPI.black_level': "the camera's own units for its current pixel format",
     'CameraAPI.read_black_level': "the camera's own units for its current pixel format",
     'CameraAPI.set_black_level(level)': "the camera's own units for its current pixel format",

@@ -34,7 +34,7 @@ import pathlib
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -92,6 +92,9 @@ if TYPE_CHECKING:
     from _lumascope.modules.activity_claim import ActivityClaim
     from _lumascope.modules.api_surface import ProgressCallback
     from _lumascope.modules.channel_record import ChannelColors
+    from _lumascope.modules.plugins import PluginRegistry, ProcessorResult
+    from _lumascope.modules.plugins.panel import PanelValue
+    from _lumascope.modules.plugins.processor import DescribedProcessor
     from _lumascope.modules.post_processing import CellCountImage
     from _lumascope.modules.quick_enhance import QuickEnhanceSettings
     from _lumascope.modules.sequenced_capture_runner import FilesStillWriting
@@ -543,6 +546,7 @@ _BUILD_WORDS = {
     'enhance': 'Enhancing',
     'count_cells': 'Counting cells',
     'graph': 'Graphing',
+    'start_processor': 'Running a plugin',
     'run_hyperstack': "Building a run's hyperstacks",
     'run_composite': "Merging a run's composites",
     'recording_hyperstack': "Building a recording's hyperstack",
@@ -561,6 +565,34 @@ def _the_runs_own() -> contextlib.AbstractContextManager[None]:
     scope, which a control session admits only for its holder.
     """
     return contextlib.nullcontext()
+
+
+def _a_folder_for_its_files(folder: pathlib.Path, name: str) -> pathlib.Path:
+    """A new folder in *folder* named *name*, or the next free numbered name after it.
+
+    Raises:
+        PostProcessingRefusedError: ``'capture_location_unusable'``, it
+            cannot be made there; ``'names_exhausted'``, every name is taken.
+    """
+    try:
+        return path_utils.allocate_directory(folder / name)
+    except path_utils.CaptureLocationError as refused:
+        if refused.reason == 'names_exhausted':
+            message = (
+                f'{folder} already holds "{name}" and every numbered folder after it. Please '
+                'move or remove some of them, or choose another folder.'
+            )
+        else:
+            message = (
+                f'A folder for the results could not be made in {folder} '
+                f'({system_words(refused.__cause__)}). Please choose a folder that can be '
+                'written to.'
+            )
+        raise PostProcessingRefusedError(
+            operation=PostProcessingOperation.PLUGIN_PROCESSING,
+            reason=refused.reason,
+            message=message,
+        ) from refused
 
 
 def _a_waiter() -> concurrent.futures.Future:
@@ -671,6 +703,7 @@ _BUILT_FROM_PROTOCOL_DATA = frozenset(
         PostProcessingOperation.STITCH,
         PostProcessingOperation.COMPOSITE,
         PostProcessingOperation.VIDEO,
+        PostProcessingOperation.PLUGIN_PROCESSING,
     }
 )
 
@@ -691,6 +724,7 @@ class PostProcessingAPI:
         files_still_writing: Callable[[str], FilesStillWriting | None],
         on_saved: Callable[[pathlib.Path], None],
         claim: Callable[[], ActivityClaim | None],
+        plugins: Callable[[], PluginRegistry | None],
     ):
         """
         Args:
@@ -716,9 +750,12 @@ class PostProcessingAPI:
             claim: The session's activity claim, whose control session
                 admits a caller's build and file write, or None for a
                 scope no session composes; asked as each one starts.
+            plugins: The session's plugins, whose post-processors a person
+                runs, or None while none are loaded; read at each ask.
         """
         self._on_saved = on_saved
         self._claim = claim
+        self._plugins = plugins
         self.lane = lane
         self._tiling_grids = tiling_grids
         self._has_turret = has_turret
@@ -846,8 +883,8 @@ class PostProcessingAPI:
     def folder_to_choose_from(self, operation: PostProcessingOperation) -> pathlib.Path:
         """Where a window opens its question for the folder, or the one image, ``operation`` is to build from.
 
-        Where that build's captures land: a stitch, a composite or a video
-        at the live folder's ``ProtocolData``, where a protocol writes its
+        Where that build's captures land: a stitch, a composite, a video or
+        a plugin's processing at the live folder's ``ProtocolData``, where a protocol writes its
         runs. A z-projection at the one of ``Manual/Z-Stacks`` (the Z-Stack
         button's) and ``ProtocolData`` (a protocol's) that is there; when
         both are, at the live folder, so neither hides the other's stacks.
@@ -2238,6 +2275,141 @@ class PostProcessingAPI:
             reads=path_utils.existing_file,
         )
 
+    @api
+    @property
+    def processors(self) -> tuple[DescribedProcessor, ...]:
+        """The post-processors a person can run on a folder, one per plugin that described one, in the order they loaded.
+
+        A plugin that registered a plain callable is not among them: nothing
+        says what a person could set.
+
+        Raises:
+            Nothing.
+        """
+        from _lumascope.modules.plugins.processor import DescribedProcessor
+
+        plugins = self._plugins()
+        if plugins is None:
+            return ()
+        return tuple(
+            DescribedProcessor(
+                plugin_name=name,
+                title=described.title,
+                button=described.button,
+                controls=described.controls,
+            )
+            for name, described in plugins.post_processing.described().items()
+        )
+
+    @api(stop='Operation.stop', admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
+    def start_processor(
+        self,
+        plugin_name: str,
+        folder: ExistingPath,
+        *,
+        values: Mapping[str, PanelValue] | None = None,
+        on_progress: ProgressCallback | None = None,
+    ) -> Operation[ProcessorResult]:
+        """Start a plugin's post-processor on ``folder``; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
+
+        One task on the post-processing lane, as a build is. The plugin
+        writes into a new folder inside ``folder``, named for the plugin and
+        numbered when that name is taken, so a run never overwrites
+        another's files; it is removed again when the run leaves nothing in
+        it. The operation is done with what the plugin answered. Its
+        ``stop()`` tells the plugin, which ends between its images, and the
+        operation raises ``PostProcessingStoppedError`` naming the files it
+        made; stopped while it waits, it never starts. A plugin that failed
+        is told as failed, a stop asked before that or not. The admission's
+        refusals (``'scope_held'``, ``'files_writing'`` and the rest) are
+        judged on the lane, so the operation raises them, never the call. A
+        control session another client holds refuses the call itself, before
+        anything is queued.
+
+        Args:
+            plugin_name: The plugin, by a ``processors`` item's
+                ``plugin_name``.
+            folder: The folder it processes.
+            values: Its controls' values by key, as a window holds them: a
+                choice's option, a number box's text (or a number), a text
+                box's text, a checkbox's bool. A key left out is its
+                control's default; None for every default.
+            on_progress: As for ``build``.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'``, no plugin of that name
+                described a post-processor, a key none of its controls
+                holds, a choice not among its options or a checkbox given
+                other than a bool; ``'not_a_number'``, a number box's text
+                spells no number, or is empty where the box has a default,
+                naming the box; ``'wrong_kind'``, a text box given other than
+                text. Nothing was queued.
+            PluginRunRefusedError: ``'plugin_unloaded'``, the plugin has been
+                unloaded; nothing was queued.
+            PathRefusedError: ``'path_not_found'``, nothing is at ``folder``;
+                ``'not_a_folder'``, a file is; the operation raises it, never
+                the call.
+            PostProcessingRefusedError: ``'capture_location_unusable'``, no
+                folder can be made in ``folder``; ``'names_exhausted'``, the
+                plugin's folder name and every numbered name after it are
+                taken there; the operation raises it, never the call. Its
+                ``post_processing`` door is asked on the lane, so the door's
+                refusals are the operation's too, never the call's.
+            PluginFailedError: ``'plugin_failed'``, the plugin raised, or
+                answered a failure or other than a ``ProcessorResult``; its
+                words say where files it wrote were left; kept in the
+                plugin's health; the operation raises it, never the call. An
+                LVP outcome the plugin raised is raised as itself.
+            PostProcessingStoppedError: ``'stopped'``, ``stop()`` ended it;
+                ``produced_paths`` names what it made; the operation raises
+                it, never the call.
+            SessionClosingError: ``'session_closing'``, the session's close
+                is running or has finished; nothing was started.
+        """
+        plugins = self._plugins()
+        if plugins is None:
+            raise ArgumentRefusedError(
+                'not_offered', argument='plugin_name', value=plugin_name, offered=()
+            )
+        run = plugins.processor_run(plugin_name, {} if values is None else values)
+        stop = threading.Event()
+        return Operation.following(
+            self._run(
+                functools.partial(self._process, run, plugin_name),
+                'start_processor',
+                pathlib.Path(folder),
+                operation=PostProcessingOperation.PLUGIN_PROCESSING,
+                writes_beside=True,
+                saved_in=None,
+                on_progress=on_progress,
+                waiter=_a_waiter(),
+                stop=stop,
+            ),
+            stop=stop.set,
+        )
+
+    def _process(
+        self,
+        run: Callable[..., ProcessorResult],
+        plugin_name: str,
+        folder: pathlib.Path,
+        *,
+        on_progress: Callable[[float, str | None], None],
+        stop_requested: Callable[[], bool],
+    ) -> ProcessorResult:
+        """A plugin's processor run into a folder of its own inside *folder*, which is the last save however it ends."""
+        output_dir = _a_folder_for_its_files(folder, plugin_name)
+        try:
+            result = run(folder, output_dir, on_progress=on_progress, stop_requested=stop_requested)
+        finally:
+            # Removes an empty folder alone: one that holds anything stays.
+            with contextlib.suppress(OSError):
+                output_dir.rmdir()
+            if path_utils.what_is_at(output_dir) is path_utils.At.FOLDER:
+                self._on_saved(output_dir)
+        # The window's popup and the lane's log line show the message.
+        return result if result.message else dataclasses.replace(result, message='Done.')
+
     def _refuse_while_busy(
         self, operation: PostProcessingOperation, beside: FilePath | None
     ) -> None:
@@ -2300,7 +2472,7 @@ class PostProcessingAPI:
         folder,
         *args,
         operation: PostProcessingOperation,
-        saved_in: Callable[[Any], pathlib.Path | None],
+        saved_in: Callable[[Any], pathlib.Path | None] | None,
         writes_beside: bool,
         reads=path_utils.existing_folder,
         waiter: concurrent.futures.Future | None = None,
@@ -2331,7 +2503,8 @@ class PostProcessingAPI:
         it wrote none; that folder, or the folder of the last file a build
         that failed part way did write, is told to ``on_saved`` on the lane
         before the build answers, so a caller that reads the session's last
-        save after its answer reads its own.
+        save after its answer reads its own. A *saved_in* of None is an
+        *action* that tells it itself.
         The build is a guarded write from its entry until it is on the
         lane, on the caller's thread: refused ``'control_session_held'``
         while another client holds the control session, before anything
@@ -2354,7 +2527,7 @@ class PostProcessingAPI:
             return result
 
         return self._on_lane(
-            saving,
+            action if saved_in is None else saving,
             member,
             folder,
             *args,

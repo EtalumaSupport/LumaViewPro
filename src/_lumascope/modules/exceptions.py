@@ -3345,6 +3345,7 @@ class PostProcessingOperation(StrEnum):
     GRAPHING = 'graphing', 'Graphing'
     TRENDLINE = 'trendline', 'Trendline'
     QUICK_ENHANCE = 'quick_enhance', 'Quick Enhance'
+    PLUGIN_PROCESSING = 'plugin_processing', 'Plugin Processing'
     # Several builds in one call (PostProcessingAPI.build), for its own refusals.
     POST_PROCESSING = 'post_processing', 'Post-Processing'
 
@@ -4714,14 +4715,15 @@ class PluginError(_Umbrella, Exception):
     carries on. A fault is chained from the plugin's exception when there is
     one, so the log record carries that traceback. Where the plugin host has
     no caller to raise to (a load, a post-processor, a callback) it reports
-    the fault; a panel's run that failed raises ``PluginFailedError`` from
-    its ``Operation``, to whoever started it.
+    the fault; a panel's run, or a post-processor's a person or client
+    started, that failed raises ``PluginFailedError`` from its ``Operation``,
+    to whoever started it.
 
     The refusals are raised to the caller: ``PluginRegistrationError`` to
     the plugin's ``register(ctx)``, by a namespace it asked for what this
     release does not give, which the loader reports as that plugin's load
-    failure; ``PluginRunRefusedError`` to whoever asked for a panel's run
-    that was not started.
+    failure; ``PluginRunRefusedError`` to whoever asked for a run that was
+    not started.
 
     Each kind's title is its class's; the words name the plugin.
     """
@@ -4766,19 +4768,40 @@ class PluginFailedError(Fault, PluginError):
     causes: ClassVar[dict[str, RefusalCause | None]] = {'plugin_failed': None}
     title = 'Plugin Error'
 
-    # What became of the work a hook's failure happened in, by hook: these two
+    # What became of the work a hook's failure happened in, by hook: these
     # only tell the plugin or are told by it, so the work goes on without them.
     _went_on: ClassVar[dict[str, str]] = {
         'on_stop': 'the stop went on',
         'progress': 'the run went on',
+        'processor_progress': 'the run went on',
     }
 
-    def __init__(self, plugin_name: str, hook: str, detail: str = ''):
+    def __init__(
+        self,
+        plugin_name: str,
+        hook: str,
+        detail: str = '',
+        *,
+        files_left: int = 0,
+        left_in: str = '',
+        then_stopped: bool = False,
+    ):
+        """
+        Args:
+            plugin_name: The plugin that failed.
+            hook: What the host was calling the plugin for.
+            detail: The plugin's own account of the failure.
+            files_left: How many files it wrote before it failed.
+            left_in: The folder they are in.
+            then_stopped: Whether its stop had been asked too.
+        """
         went_on = self._went_on.get(hook)
         became = f', and {went_on}' if went_on else ', so that action did not complete'
         said = f' It said: {ended(detail)}' if detail else ''
+        left = f' {files_left} file(s) it wrote are in {left_in}.' if files_left else ''
+        asked = ' It had been asked to stop.' if then_stopped else ''
         super().__init__(
-            f'The "{plugin_name}" plugin failed ({hook}){became}. '
+            f'The "{plugin_name}" plugin failed ({hook}){became}.{left}{asked} '
             f'The rest of LumaViewPro is unaffected.{said}'
         )
         self.plugin_name = plugin_name
@@ -4819,7 +4842,7 @@ class PluginProcessorSkippedError(Fault, PluginError):
 
 @api_fields('plugin_name', 'run_label', 'live_plugin_name', 'live_run_label')
 class PluginRunRefusedError(Refusal, PluginError):
-    """A run of a plugin's panel was not started (``PanelRegistry.start_run``); nothing was started.
+    """A plugin's run was not started: a panel's (``PanelRegistry.start_run``) or its post-processor's (``PostProcessingAPI.start_processor``); nothing was started.
 
     Attributes:
         reason: ``'plugin_run_live'`` -- a plugin's run is already live, in
@@ -4830,7 +4853,7 @@ class PluginRunRefusedError(Refusal, PluginError):
             plugin's own test builds one: it registers and checks panels,
             and runs none.
         plugin_name: The plugin whose run was asked for.
-        run_label: The label of the run asked for.
+        run_label: The label of the run asked for, or the post-processor's title.
         live_plugin_name: For ``'plugin_run_live'``, the plugin whose run is
             live; None otherwise.
         live_run_label: For ``'plugin_run_live'``, the live run's label; None

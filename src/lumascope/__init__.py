@@ -354,6 +354,7 @@ from _lumascope.modules.plugins import (
 from _lumascope.modules.plugins.panel import (
     Check,
     Choice,
+    ControlKind,
     Facts,
     Folded,
     NumberField,
@@ -366,6 +367,11 @@ from _lumascope.modules.plugins.panel import (
     RunButton,
     Tab,
     TextField,
+)
+from _lumascope.modules.plugins.processor import (
+    DescribedProcessor,
+    PostProcessor,
+    ProcessorInputs,
 )
 from _lumascope.modules.post_processing import (
     CellCountImage,
@@ -573,6 +579,7 @@ __all__ = [
     'CompositeFailedError',
     'ConfigError',
     'ConfigurationDefectError',
+    'ControlKind',
     'ControlSession',
     'ControlSessionRefusedError',
     'ControlTaken',
@@ -582,6 +589,7 @@ __all__ = [
     'DegradedOutput',
     'DeliveredRate',
     'DepthAdvisories',
+    'DescribedProcessor',
     'DiagnosticRefusedError',
     'DiagnosticsAPI',
     'DisconnectFailure',
@@ -741,6 +749,8 @@ __all__ = [
     'PostProcessingRefusedError',
     'PostProcessingRegistry',
     'PostProcessingStoppedError',
+    'PostProcessor',
+    'ProcessorInputs',
     'ProcessorResult',
     'ProgramCpu',
     'Protocol',

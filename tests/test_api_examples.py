@@ -1080,27 +1080,22 @@ HELLO_POSTPROC = EXAMPLES_DIR / 'hello_postproc'
 TUTORIAL = REPO_ROOT / 'docs' / 'plugin-tutorial.md'
 
 
-def test_the_plugin_tutorials_files_are_the_shipped_hello_postproc():
-    """The tutorial shows the two files api_examples/hello_postproc ships, byte for byte, so neither drifts."""
+def test_the_plugin_tutorials_files_are_the_shipped_packages():
+    """The tutorial shows the two files of each plugin api_examples ships, byte for byte, so neither drifts."""
     import re
 
     page = TUTORIAL.read_text(encoding='utf-8')
-    shown = {
-        'hello_postproc/__init__.py': re.search(
-            r'### `hello_postproc/__init__.py`\n\n```python\n(.*?)```\n', page, re.S
-        ).group(1),
-        'pyproject.toml': re.search(
-            r'A minimum `pyproject.toml` for the `hello_postproc` package above:\n\n```toml\n(.*?)```\n',
-            page,
-            re.S,
-        ).group(1),
-    }
-    differ = [
-        name
-        for name, text in shown.items()
-        if (HELLO_POSTPROC / name).read_text(encoding='utf-8') != text
-    ]
-    assert not differ, f'the tutorial and api_examples/hello_postproc differ in: {differ}'
+    differ = []
+    for plugin in ('hello_postproc', 'image_table'):
+        shown = {
+            f'{plugin}/__init__.py': rf'### `{plugin}/__init__.py`\n\n```python\n(.*?)```\n',
+            'pyproject.toml': rf'for the `{plugin}` package above:\n\n```toml\n(.*?)```\n',
+        }
+        for name, block in shown.items():
+            text = re.search(block, page, re.S).group(1)
+            if (EXAMPLES_DIR / plugin / name).read_text(encoding='utf-8') != text:
+                differ.append(f'{plugin}/{name}')
+    assert not differ, f'the tutorial and api_examples differ in: {differ}'
 
 
 def test_the_hello_postproc_plugin_writes_its_summary_into_a_full_protocols_folder(tmp_path):

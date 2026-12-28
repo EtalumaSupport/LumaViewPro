@@ -135,6 +135,7 @@ def test_processor_returns_processor_result_on_missing_folder(
         scope_holder=lambda: None,
         files_still_writing=lambda before: None,
         claim=lambda: None,
+        plugins=lambda: None,
     )
     stitcher_plugin.register(harness_ctx)
     processor = harness_ctx.plugins.post_processing.get('stitcher')

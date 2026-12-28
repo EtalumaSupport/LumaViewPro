@@ -32,6 +32,7 @@ import importlib.metadata
 import logging
 import math
 import os
+import pathlib
 import re
 import threading
 from dataclasses import dataclass
@@ -53,6 +54,8 @@ from _lumascope.modules.exceptions import (
     PluginNotLoadedError,
     PluginProcessorSkippedError,
     PluginRunRefusedError,
+    PostProcessingOperation,
+    PostProcessingStoppedError,
     Quiet,
     Refusal,
     RefusalCause,
@@ -69,9 +72,15 @@ from _lumascope.modules.plugins.panel import (
     PanelRunResult,
     PanelRunState,
     PanelValue,
+    ProgressFigures,
     checked_values,
     description_refused,
     run_button_in,
+)
+from _lumascope.modules.plugins.processor import (
+    PostProcessor,
+    ProcessorInputs,
+    processor_refused,
 )
 from _lumascope.modules.run_outcome import FilesOutcome
 from _lumascope.modules.sequential_io_executor import slow_task_budget
@@ -103,7 +112,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # it runs on as its module's PLUGIN_API_LEVEL_NEEDED, a constant and not a
 # PluginSpec field: a host that does not know a field fails the plugin's
 # import with a TypeError, before it can say which LumaViewPro it needs.
-PLUGIN_API_LEVEL = 403
+PLUGIN_API_LEVEL = 404
 
 
 class UIMountPoint(enum.StrEnum):
@@ -149,7 +158,12 @@ class PluginRegistrationError(Refusal, PluginError):
             ``'key_taken'`` -- a key or run name names two of its controls,
             so a run's values would collide; ``'option_repeated'`` -- a
             choice lists an option twice; ``'default_not_offered'`` -- a
-            choice's default is not among its options.
+            choice's default is not among its options; ``'default_not_a_number'``
+            -- a number box's default is not a number of its kind. A
+            post-processor's description refused
+            (``PostProcessingRegistry.register``): the reasons of its
+            controls, as a panel's, and ``'name_not_a_folder'`` -- the
+            plugin's name cannot name the folder its files go into.
     """
 
     title = 'Plugin Not Registered'
@@ -167,6 +181,8 @@ class PluginRegistrationError(Refusal, PluginError):
             'key_taken',
             'option_repeated',
             'default_not_offered',
+            'default_not_a_number',
+            'name_not_a_folder',
         ),
         RefusalCause.REQUEST,
     )
@@ -275,8 +291,8 @@ class PluginRuntimeFailure:
         plugin_name: The plugin that failed.
         namespace: The namespace the plugin is registered in.
         hook: What the host was calling the plugin for, such as
-            ``auto_run_on_protocol_complete``, ``panel_run``, ``mount`` or
-            ``ui_event``.
+            ``auto_run_on_protocol_complete``, ``processor``, ``panel_run``,
+            ``mount`` or ``ui_event``.
         exc_type: The name of the exception's class, or '' when the plugin
             failed by what it returned rather than by raising.
         message: The account of the failure given with it (a failed
@@ -338,7 +354,9 @@ class ProcessorResult:
     a failure to the person with its message.
 
     Attributes:
-        success: Whether the processor completed.
+        success: Whether the processor did what it was asked. One cut short
+            by its stop (``ProcessorInputs.is_stopping``) answers True with
+            what it made: False is a failure, told as one even after a stop.
         outputs: The absolute paths of the files it wrote.
         message: A one-line summary for the person using the microscope.
     """
@@ -462,22 +480,36 @@ class PostProcessingRegistry(_BaseNamespace):
     Each registers a processor, which the host hands every folder
     ``start_protocol`` makes when the plugin's spec asks
     (``PluginSpec.auto_run_on_protocol_complete``), and which any caller
-    can fetch with ``get`` and call itself.
+    can fetch with ``get`` and call itself. One registered as a
+    ``PostProcessor`` also says its title and controls, so a person or a
+    client runs it on a folder they choose
+    (``PostProcessingAPI.start_processor``).
     """
 
     NAMESPACE = 'post_processing'
+
+    def __init__(self, *, failed: Callable[..., None]) -> None:
+        super().__init__()
+        self._failed = failed
 
     @api(in_process=True)
     def register(
         self,
         spec: PluginSpec,
-        processor: Callable[[str, dict, str], ProcessorResult],
+        processor: Callable[[str, dict, str], ProcessorResult] | PostProcessor,
     ) -> None:
         """Register a processor of saved files.
 
+        A ``PostProcessor``'s description is checked here, never when it is
+        drawn.
+
         Args:
             spec: The plugin.
-            processor: Called ``processor(input_dir, manifest, output_dir)``
+            processor: A ``PostProcessor``, which a person can run, or a
+                callable, which only a protocol's end and ``get``'s caller
+                run. After a run a ``PostProcessor`` is run with its
+                controls' defaults. The callable is called
+                ``processor(input_dir, manifest, output_dir)``
                 with the folder to read, the run's manifest and the folder to
                 write into; answers a ``ProcessorResult``. After a run
                 ``start_protocol`` started, ``input_dir`` is the run's
@@ -489,8 +521,16 @@ class PostProcessingRegistry(_BaseNamespace):
 
         Raises:
             PluginRegistrationError: ``'name_taken'``, the namespace already
-                holds a plugin of that name.
+                holds a plugin of that name; ``'not_a_control'``,
+                ``'key_empty'``, ``'key_taken'``, ``'option_repeated'``,
+                ``'default_not_offered'``, ``'default_not_a_number'`` or
+                ``'name_not_a_folder'``, a ``PostProcessor``'s description
+                is refused, saying where.
         """
+        if isinstance(processor, PostProcessor):
+            refused = processor_refused(spec.name, processor)
+            if refused is not None:
+                raise PluginRegistrationError(*refused)
         with self._lock:
             self._assert_unique(spec)
             # Store (spec, processor) so .handlers() can hand the spec
@@ -505,15 +545,69 @@ class PostProcessingRegistry(_BaseNamespace):
             name: The plugin's name.
 
         Returns:
-            Callable | None: The processor, or None when no plugin of that
-                name is registered here.
+            Callable | None: The processor, called
+                ``processor(input_dir, manifest, output_dir)``, or None when
+                no plugin of that name is registered here. A
+                ``PostProcessor`` is answered as such a callable, which runs
+                it with its controls' defaults.
 
         Raises:
             Nothing.
         """
         with self._lock:
             entry = self._entries.get(name)
-            return entry[1] if entry is not None else None
+        return self._called_with_a_manifest(*entry) if entry is not None else None
+
+    def _called_with_a_manifest(
+        self, spec: PluginSpec, processor: Callable | PostProcessor
+    ) -> Callable[[str, dict, str], ProcessorResult]:
+        """What was registered as ``processor(input_dir, manifest, output_dir)``: a callable as it is, a ``PostProcessor`` run with its defaults."""
+        if not isinstance(processor, PostProcessor):
+            return processor
+
+        def with_its_defaults(input_dir: str, manifest: dict, output_dir: str) -> ProcessorResult:
+            return processor.process(
+                self.inputs_of(
+                    spec.name,
+                    input_folder=input_dir,
+                    output_folder=output_dir,
+                    manifest=manifest,
+                    values=checked_values(processor.controls, {}),
+                )
+            )
+
+        return with_its_defaults
+
+    def inputs_of(
+        self,
+        plugin_name: str,
+        *,
+        input_folder: FilePath,
+        output_folder: FilePath,
+        manifest: dict,
+        values: dict[str, PanelValue],
+        on_progress: Callable[[float, str | None], None] | None = None,
+        stop_requested: Callable[[], bool] = lambda: False,
+    ) -> ProcessorInputs:
+        """What one run of the plugin's ``PostProcessor`` is handed; one nobody follows has no progress and no stop."""
+        return ProcessorInputs(
+            input_folder=pathlib.Path(input_folder),
+            output_folder=pathlib.Path(output_folder),
+            manifest=manifest,
+            values=values,
+            on_progress=on_progress,
+            stop_requested=stop_requested,
+            figures=ProgressFigures(plugin_name, 'processor_progress', self._failed),
+        )
+
+    def described(self) -> dict[str, PostProcessor]:
+        """Each ``PostProcessor`` registered here, by its plugin's name, in the order they registered."""
+        with self._lock:
+            return {
+                name: processor
+                for name, (_spec, processor) in self._entries.items()
+                if isinstance(processor, PostProcessor)
+            }
 
     @api(in_process=True)
     def names(self) -> tuple[str, ...]:
@@ -530,10 +624,12 @@ class PostProcessingRegistry(_BaseNamespace):
 
         Snapshot semantics: subsequent registrations won't appear in
         the returned tuple. Consumers iterate and apply per-plugin
-        gates (e.g. spec.auto_run_on_protocol_complete).
+        gates (e.g. spec.auto_run_on_protocol_complete). Each processor is
+        answered as ``get`` answers it.
         """
         with self._lock:
-            return tuple(self._entries.values())
+            entries = tuple(self._entries.values())
+        return tuple((spec, self._called_with_a_manifest(spec, it)) for spec, it in entries)
 
 
 class LiveProcessingRegistry(_BaseNamespace):
@@ -661,8 +757,9 @@ class PanelRegistry(_BaseNamespace):
                 registered a panel; ``'panel_empty'``, ``'not_a_tab'``,
                 ``'tab_empty'``, ``'folded_empty'``, ``'folded_in_folded'``,
                 ``'not_a_control'``, ``'key_empty'``, ``'key_taken'``,
-                ``'option_repeated'`` or ``'default_not_offered'``, the description
-                is refused, saying where. A record built with a field of
+                ``'option_repeated'``, ``'default_not_offered'`` or
+                ``'default_not_a_number'``, the description is refused,
+                saying where. A record built with a field of
                 another type was refused as it was built
                 (``ArgumentTypeRefusedError``).
         """
@@ -726,7 +823,8 @@ class PanelRegistry(_BaseNamespace):
                 no run of that name, a key no control of the run's tab
                 holds, a choice not among its options or a checkbox given
                 other than a bool; ``'not_a_number'``, a number box's text
-                spells no number, naming the box; ``'wrong_kind'``, a text
+                spells no number, or is empty where the box has a default,
+                naming the box; ``'wrong_kind'``, a text
                 box given other than text. Nothing was started.
             PluginRunRefusedError: ``'plugin_run_live'``, a plugin run is
                 live; ``'plugin_unloaded'``, the plugin has been unloaded;
@@ -741,7 +839,7 @@ class PanelRegistry(_BaseNamespace):
         """
         panel = self._panel_of(plugin_name)
         tab, button = run_button_in(panel, run_name)
-        checked = checked_values(tab, values)
+        checked = checked_values(tab.controls, values)
         if self._run_starter is None:
             raise PluginRunRefusedError('runs_not_hosted', plugin_name, button.label)
         live = LiveRun(
@@ -1044,7 +1142,7 @@ class PluginRegistry:
             # that runs anything listens: the session's, built once.
             scope.motion.add_stop_press_listener(self.panels._stop_for_press)
         self.ui = UIRegistry()
-        self.post_processing = PostProcessingRegistry()
+        self.post_processing = PostProcessingRegistry(failed=self.record_runtime_error)
         self.live_processing = LiveProcessingRegistry(scope)
         self.rest = RESTRegistry()
         self._loaded_plugins: list[tuple[str, Any]] = []  # (name, module)
@@ -1445,6 +1543,99 @@ class PluginRegistry:
                     spec.name, 'auto_run_on_protocol_complete', detail=result.message
                 )
 
+    def processor_run(
+        self, plugin_name: str, values: Mapping[str, PanelValue]
+    ) -> Callable[..., ProcessorResult]:
+        """The plugin's ``PostProcessor`` ready to run with ``values``, judged now; ``PostProcessingAPI`` puts it on its lane.
+
+        What is answered is called ``run(input_folder, output_folder,
+        on_progress=..., stop_requested=...)`` and ends as
+        ``_end_of_processor`` decides.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'``, no ``PostProcessor`` of
+                that plugin; and ``checked_values``'s, for the values.
+            PluginRunRefusedError: ``'plugin_unloaded'``, the plugin has been
+                unloaded.
+        """
+        offered = self.post_processing.described()
+        if plugin_name not in offered:
+            raise ArgumentRefusedError(
+                'not_offered', argument='plugin_name', value=plugin_name, offered=tuple(offered)
+            )
+        processor = offered[plugin_name]
+        checked = checked_values(processor.controls, values)
+        if self._is_unloaded(plugin_name):
+            raise PluginRunRefusedError('plugin_unloaded', plugin_name, processor.title)
+
+        def run(
+            input_folder: pathlib.Path,
+            output_folder: pathlib.Path,
+            *,
+            on_progress: Callable[[float, str | None], None],
+            stop_requested: Callable[[], bool],
+        ) -> ProcessorResult:
+            inputs = self.post_processing.inputs_of(
+                plugin_name,
+                input_folder=input_folder,
+                output_folder=output_folder,
+                manifest={},
+                values=checked,
+                on_progress=on_progress,
+                stop_requested=stop_requested,
+            )
+            return self._end_of_processor(plugin_name, processor, inputs)
+
+        return run
+
+    def _end_of_processor(
+        self, plugin_name: str, processor: PostProcessor, inputs: ProcessorInputs
+    ) -> ProcessorResult:
+        """Run the processor and decide once how it ended, a failure first.
+
+        A failure is never told as the stop that was asked before it. What
+        was made is read from the output folder: a raise answers nothing.
+
+        Raises:
+            PluginFailedError: ``'plugin_failed'``, for hook ``processor``:
+                it answered a failure or other than a ``ProcessorResult``, or
+                raised other than an LVP outcome. Kept in the plugin's
+                health, and told by whoever asked for the run.
+            PostProcessingStoppedError: ``'stopped'``, its stop was asked,
+                and it answered a success or raised a quiet outcome.
+            LumascopeError: The LVP outcome it raised, as itself.
+        """
+        raised = answered = None
+        try:
+            answered = processor.process(inputs)
+        except BaseException as e:
+            raised = e
+        was_stopped = inputs.is_stopping
+        made = _files_under(inputs.output_folder)
+        stopped = PostProcessingStoppedError(
+            operation=PostProcessingOperation.PLUGIN_PROCESSING,
+            produced_paths=map(str, made),
+            output_folder=str(inputs.output_folder),
+        )
+        if was_stopped and isinstance(raised, Quiet):
+            raise stopped from raised
+        if isinstance(raised, LumascopeError) and isinstance(raised, Exception):
+            raise raised
+        why = _why_it_failed(raised, answered)
+        if why is not None:
+            self._record_runtime_failure(plugin_name, 'processor', raised, why)
+            raise PluginFailedError(
+                plugin_name,
+                'processor',
+                why,
+                files_left=len(made),
+                left_in=str(inputs.output_folder),
+                then_stopped=was_stopped,
+            ) from raised
+        if was_stopped:
+            raise stopped
+        return answered
+
     def _namespaces(self) -> tuple[_BaseNamespace, ...]:
         return (self.panels, self.ui, self.post_processing, self.live_processing, self.rest)
 
@@ -1468,7 +1659,25 @@ _HOOK_NAMESPACES = {
     'mount': UIRegistry.NAMESPACE,
     'ui_event': UIRegistry.NAMESPACE,
     'auto_run_on_protocol_complete': PostProcessingRegistry.NAMESPACE,
+    'processor': PostProcessingRegistry.NAMESPACE,
+    'processor_progress': PostProcessingRegistry.NAMESPACE,
 }
+
+
+def _files_under(folder: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """Every file in ``folder`` and the folders inside it, in order; none when the plugin removed it."""
+    return tuple(
+        sorted(pathlib.Path(root, name) for root, _, names in os.walk(folder) for name in names)
+    )
+
+
+def _why_it_failed(raised: BaseException | None, answered: object) -> str | None:
+    """A processor's failure in its plugin's words, '' when it gave none; None when it succeeded."""
+    if raised is not None:
+        return str(raised) or type(raised).__name__
+    if not isinstance(answered, ProcessorResult):
+        return f'its processor returned {type(answered).__name__}, not a ProcessorResult'
+    return None if answered.success else answered.message
 
 
 def _what_it_made(outputs: tuple[FilePath, ...]) -> str:

@@ -297,7 +297,7 @@ what it ended with kept:
 | move another command superseded | `error`: kind `quiet`, reason `superseded`, title "Move Superseded" |
 | recording | `result`, its `end_reason` `stopped` |
 | run | `result`, its `status` `aborted`, its `reason` `stopped` or `stage_stopped` |
-| post-processing build, enhance, cell count | `error`: kind `notice`, reason `stopped`, its words the count of files made, which stay in the folder |
+| post-processing build, enhance, cell count, plugin's post-processor | `error`: kind `notice`, reason `stopped`, its words the count of files made, which stay in the folder |
 
 A move the lid stopped did not end by a command: its job is `failed`. A run
 that ended any other way is `completed`, its `result` saying how it ended. A
@@ -334,6 +334,27 @@ answered what the first was, with `Idempotent-Replayed: true`. A key sent with
 another request is refused `422` (`'idempotency_key_reused'`). A refusal is
 replayed too: retry a `409` with a new key. How long a key is held is
 [Limits](#limits).
+
+## A plugin's post-processor
+
+`GET /api/v1/post_processing/processors` lists the post-processors a client can
+run on a folder, one per plugin that described one: its `plugin_name`, its
+`title`, and its `controls`, each with its `key`, `label`, `kind` (`choice`,
+`number`, `text` or `checkbox`) and, a text box aside, its default. `POST
+/api/v1/post_processing/start_processor` starts one and answers its job:
+
+```json
+{"plugin_name": "image_table", "folder": "ProtocolData/20261029_114756",
+ "values": {"min_exposure_ms": 10, "subfolders": true}}
+```
+
+`folder` is a name in the live folder, as every path is, and a key left out of
+`values` is its control's default. A value its control cannot take is refused
+`422` before anything starts (`'not_a_number'`, `'not_offered'`). The plugin
+writes into a new folder of its own inside `folder`. Its job's `result` is the
+plugin's `ProcessorResult`, and a plugin that failed ends it `failed`, reason
+`plugin_failed`. How to write one is the plugin tutorial's
+[A post-processor a person runs](../plugin-tutorial.md#a-post-processor-a-person-runs).
 
 ## Limits
 

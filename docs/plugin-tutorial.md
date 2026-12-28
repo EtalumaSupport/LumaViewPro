@@ -28,8 +28,9 @@ Five namespaces are defined for 4.x:
 | `live_processing` | Per-frame listeners on the live camera stream | live; see **Live frame listeners** below |
 | `rest` | HTTP sub-routers mounted under `/plugins/<name>/` | reserved: a plugin cannot add REST routes in this release |
 
-This tutorial covers `post_processing` end-to-end, then `panels`
-([A panel](#a-panel)). The other three are under **Lifecycle and namespaces**: **Live frame listeners**, **The
+This tutorial covers `post_processing` end-to-end, a processor that runs after
+a protocol and then one [a person runs](#a-post-processor-a-person-runs), then
+`panels` ([A panel](#a-panel)). The other three are under **Lifecycle and namespaces**: **Live frame listeners**, **The
 reserved namespace**, and **UI mounts**, which says why `ui` is not yours
 to register in this release.
 
@@ -325,6 +326,253 @@ def test_unregister_does_not_raise(session):
 Run them with the Python LumaViewPro's install script set up
 ([Where it runs](guide/python.md#where-it-runs)), which imports `lumascope`
 from any folder.
+
+## A post-processor a person runs
+
+`hello_postproc` runs after a protocol, or from code that calls it. A plugin
+whose processor a person or a client starts on a folder of their choice, with
+values they set, registers a `PostProcessor` in the callable's place. It
+describes the title and the controls as data, from the four kinds that hold a
+value (`Choice`, `NumberField`, `TextField` and `Check`), so the plugin
+writes no window code. The description is checked when it is registered: a key
+that is empty or used twice, a choice that lists an option twice or does not
+offer its default, a number box whose default is not a number of its kind, or a
+plugin name that cannot name a folder is refused then
+(`PluginRegistrationError`).
+
+Its function, `process(inputs)`, is handed a `ProcessorInputs`:
+
+- `input_folder`, the folder to read, and `output_folder`, the folder to write
+  into: a new one inside the folder chosen, named for the plugin and numbered
+  when that name is taken, so a second run never overwrites the first. It is
+  removed again when the run leaves nothing in it;
+- `values`: each control's value by its key, already checked. A number box
+  with a `default` always holds a number: letters in it, or nothing, are
+  refused `not_a_number`, naming the box, before the function is called. A box
+  with no default may be left empty, and is handed as None;
+- `progress(progress_pct, status)`: how far it has got, 0 to 100; a figure that
+  is not a number from 0 to 100 is dropped and reported once, and the run goes on;
+- `is_stopping`: whether a stop has been asked. Read it between images, and
+  end when it is True;
+- `manifest`: the run's, after a protocol; empty otherwise.
+
+It answers a `ProcessorResult`, as `hello_postproc` does. One cut short by a
+stop answers `success=True` with what it made, and the person is told it was
+stopped and how many files it left. `success=False` and any exception are the
+plugin's failure, told with your `message` or the exception's words, even
+when a stop was asked first; an outcome LumaViewPro's own member raised, such as
+`read_file_record` refusing a damaged file, is told as itself. It cannot ask the
+person anything while it runs: what it needs is a control.
+
+It runs on the post-processing lane, one at a time with LumaViewPro's own builds,
+and is refused as they are: while a run or a recording holds the scope, while a
+run's files are still being written, or with too little room on the drive. Three
+things follow for your function:
+
+- LumaViewPro's close waits for it and does not ask it to stop, so a function
+  that never ends holds the close.
+- It must not start a build and wait for its result
+  (`start_build(...).result()`): that build waits behind it on the same lane, for
+  ever. Call the form that waits, `ctx.post_processing.build`, `stitch` and the
+  rest, which runs inside yours; a stop does not reach inside it.
+- `unregister` may be called while it is still running, so `unregister` must not
+  release anything it uses.
+
+With `auto_run_on_protocol_complete=True` in its spec it also runs after a
+protocol, with its controls' defaults ([After a
+protocol](#after-a-protocol-optional)).
+
+The example lists a folder's images in a table. Its two files are in
+[`api_examples/image_table/`](api_examples/image_table), as this page shows
+them.
+
+### `image_table/__init__.py`
+
+```python
+"""A post-processor a person runs, for LumaViewPro: a table of a folder's images.
+
+Writes a row per image LumaViewPro saved in the folder: its file, channel,
+exposure, gain and time, read from the record each file carries.
+"""
+
+from __future__ import annotations
+
+import csv
+from typing import Any
+
+from lumascope import (
+    Check,
+    Choice,
+    NumberField,
+    PluginSpec,
+    PostProcessor,
+    ProcessorInputs,
+    ProcessorResult,
+    read_file_record,
+)
+
+__version__ = '0.1.0'
+
+
+spec = PluginSpec(
+    name='image_table',
+    version=__version__,
+    requires_lvp_version='>=4.1.0',
+    description="Lists a folder's images in a table.",
+)
+
+_COLUMNS = ('channel', 'exposure_ms', 'gain_db', 'timestamp_iso')
+
+
+def _process(inputs: ProcessorInputs) -> ProcessorResult:
+    """The run: a row per image, saying how far it has got and ending early when stopped."""
+    found = inputs.input_folder.glob('**/*' if inputs.values['subfolders'] else '*')
+    images = sorted(path for path in found if path.suffix.lower() in ('.tif', '.tiff'))
+    tabs = inputs.values['separator'] == 'tab'
+    table = inputs.output_folder / ('images.tsv' if tabs else 'images.csv')
+    listed = 0
+    with table.open('w', newline='', encoding='utf-8') as fh:
+        rows = csv.writer(fh, delimiter='\t' if tabs else ',')
+        rows.writerow(('file', *_COLUMNS))
+        for done, image in enumerate(images):
+            if inputs.is_stopping:
+                break
+            inputs.progress(100 * done / len(images), image.name)
+            record = read_file_record(image)
+            # An image another program saved carries no record.
+            if record is None or record.get('exposure_ms', 0) < inputs.values['min_exposure_ms']:
+                continue
+            name = image.relative_to(inputs.input_folder).as_posix()
+            rows.writerow((name, *(record.get(column, '') for column in _COLUMNS)))
+            listed += 1
+    return ProcessorResult(
+        success=True,
+        outputs=(str(table),),
+        message=f'Listed {listed} of {len(images)} image(s).',
+    )
+
+
+PROCESSOR = PostProcessor(
+    'Image Table',
+    _process,
+    (
+        NumberField('min_exposure_ms', 'Shortest exposure (ms)', default=0.0),
+        Choice('separator', 'Separator', ('comma', 'tab'), 'comma'),
+        Check('subfolders', 'Include subfolders'),
+    ),
+)
+
+#: The plugin API level that brought the post-processor names this plugin uses.
+PLUGIN_API_LEVEL_NEEDED = 404
+
+
+def register(ctx: Any) -> None:
+    """Called once at app startup. Registers the post-processor."""
+    ctx.plugins.post_processing.register(spec, PROCESSOR)
+```
+
+Its `pyproject.toml`, for the `image_table` package above:
+
+```toml
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "image-table"
+version = "0.1.0"
+description = "Lists a folder's images in a table, for LumaViewPro."
+requires-python = ">=3.12"
+authors = [{name = "Your Name", email = "you@example.com"}]
+
+[project.entry-points."lvp.plugins"]
+image_table = "image_table"
+
+[tool.setuptools.packages.find]
+where = ["."]
+```
+
+### Starting it
+
+`session.post_processing.processors` lists each plugin that registered a
+`PostProcessor`, with its title and controls; a plugin that registered a callable
+is not in it. `start_processor` starts one and returns its `Operation`, whose
+`stop()` is the stop `is_stopping` reads:
+
+```python
+operation = session.post_processing.start_processor(
+    'image_table', folder, values={'min_exposure_ms': '10', 'subfolders': True}
+)
+print(operation.result().message)
+```
+
+A key left out of `values` is its control's default. REST has the same two members
+([A plugin's post-processor](guide/rest.md#a-plugins-post-processor)).
+
+Its tests, in `tests/test_image_table.py`, start it as a script does, with the
+session fixture of [Testing your plugin](#testing-your-plugin):
+
+```python
+"""Tests for image_table. Run with: pytest tests/test_image_table.py"""
+from __future__ import annotations
+
+import pytest
+
+import lumascope
+from lumascope import ArgumentRefusedError, ScopeSession
+
+
+@pytest.fixture
+def session(tmp_path):
+    """A simulated session per test, its plugins loaded as LumaViewPro loads them."""
+    lumascope.configure_logging(log_files=False)
+    session = ScopeSession.create(
+        {"simulator_tier": "fast", "live_folder": str(tmp_path / "capture")},
+        simulate=True,
+    )
+    try:
+        session.load_plugins()
+        yield session
+    finally:
+        session.shutdown()
+
+
+@pytest.fixture
+def still(session):
+    """An image saved as a person saves one."""
+    question = session.objective_question
+    session.confirm_objective(question.proposed, slot=question.turret_slot)
+    session.show_channel("BF")
+    session.light_shown_channel(True)
+    saving = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
+    saved = saving.result(30)[0].file
+    session.light_shown_channel(False)
+    return saved
+
+
+def test_the_table_lists_the_folders_images(session, still):
+    run = session.post_processing.start_processor("image_table", still.parent)
+    result = run.result(30)
+    assert result.message == "Listed 1 of 1 image(s)."
+    table = still.parent / "image_table" / "images.csv"
+    assert f"{still.name},BF," in table.read_text(encoding="utf-8")
+
+
+def test_a_shorter_exposure_than_asked_is_left_out(session, still):
+    run = session.post_processing.start_processor(
+        "image_table", still.parent, values={"min_exposure_ms": "100000"}
+    )
+    assert run.result(30).message == "Listed 0 of 1 image(s)."
+
+
+def test_an_emptied_box_is_refused_before_the_run(session, still):
+    with pytest.raises(ArgumentRefusedError) as refused:
+        session.post_processing.start_processor(
+            "image_table", still.parent, values={"min_exposure_ms": ""}
+        )
+    assert refused.value.reason == "not_a_number"
+    assert not (still.parent / "image_table").exists()
+```
 
 ## A panel
 
@@ -718,7 +966,7 @@ Your `spec.requires_lvp_version` excludes the running LumaViewPro. Either
 loosen the requirement (`>=4.0.0`), update LumaViewPro, or accept
 that your plugin is gated to a future LumaViewPro.
 
-### Startup notification: `The "foo" plugin did not load: it needs plugin API level 410, and this LumaViewPro has 403`
+### Startup notification: `The "foo" plugin did not load: it needs plugin API level 410, and this LumaViewPro has 404`
 
 Your `PLUGIN_API_LEVEL_NEEDED` is above the running LumaViewPro's level
 ([The plugin API level](#the-plugin-api-level)). Update LumaViewPro, or lower
@@ -736,8 +984,9 @@ your processor closing over a missing module-level binding.
 
 ### `TypeError` when host invokes your processor
 
-`ctx.plugins.post_processing` calls processors with three positional
-arguments: `(input_dir: str, manifest: dict, output_dir: str)`. A
+`ctx.plugins.post_processing` calls a processor registered as a callable with
+three positional arguments (a `PostProcessor`'s function takes one, its
+`ProcessorInputs`): `(input_dir: str, manifest: dict, output_dir: str)`. A
 method registered from its class (`MyProcessor._process`, where an
 instance's `processor._process` was meant), or a callable of a different
 positional shape, raises when the host calls it, not at registration.
