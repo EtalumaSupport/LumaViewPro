@@ -616,10 +616,10 @@ def _setting_limits_of(driver: Camera, capabilities: ScopeCapabilities) -> Camer
     Raises:
         HardwareError: A read of the range failed.
     """
-    gain_max = _a_number(driver.get_max_gain())
+    gain_max = _a_number(driver.max_gain)
     gain_max = gain_max if gain_max is not None and gain_max > 0 else None
-    exposure_min = driver.get_min_exposure()
-    exposure_max = driver.get_max_exposure()
+    exposure_min = driver.min_exposure
+    exposure_max = driver.max_exposure
     analog_max = capabilities.camera_analog_gain_max_db
     if analog_max is None and not capabilities.camera_gain_has_digital:
         analog_max = gain_max

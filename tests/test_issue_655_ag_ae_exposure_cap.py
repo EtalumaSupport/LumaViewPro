@@ -100,9 +100,9 @@ def test_unknown_layer_takes_the_fluorescence_cap():
 
 def _bounded_camera(node_min=30.0, node_max=1_000_000.0, sensor_min=20.0):
     cam = bare_pylon_camera()
-    cam.active.AutoExposureTimeLowerLimit.Min = sensor_min
-    cam.active.AutoExposureTimeUpperLimit.Min = node_min
-    cam.active.AutoExposureTimeUpperLimit.Max = node_max
+    cam.active.AutoExposureTimeLowerLimit.GetMin.return_value = sensor_min
+    cam.active.AutoExposureTimeUpperLimit.GetMin.return_value = node_min
+    cam.active.AutoExposureTimeUpperLimit.GetMax.return_value = node_max
     return cam
 
 

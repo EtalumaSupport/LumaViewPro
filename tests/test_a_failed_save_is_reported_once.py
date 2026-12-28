@@ -118,6 +118,8 @@ class _FailingCamera:
                 raise CameraReadFailedError(f'{name}: the camera did not answer')
 
             return unanswered
+        if name in ('min_gain', 'max_gain', 'min_exposure', 'max_exposure'):
+            raise CameraReadFailedError(f'{name}: the camera did not answer')
         raise AttributeError(name)
 
 

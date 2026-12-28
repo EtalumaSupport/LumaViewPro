@@ -696,7 +696,7 @@ class TestSimulatedCamera:
         does too, so the refusal is reachable without a bench."""
         cam = SimulatedCamera()
         cam.exposure_t(50.0)
-        floor_ms = cam.get_min_exposure()
+        floor_ms = cam.min_exposure
         assert floor_ms is not None and floor_ms > 0.001, 'the test needs a camera with a floor'
 
         with pytest.raises(CameraWriteFailedError):

@@ -57,7 +57,7 @@ def test_the_reported_gain_cap_loses_its_float_tail(modes):
     """The bench symptom: a typed 48 dB read back as 48.00000004350822."""
     node = _Node(0.0, 48.00000004350822, 0.01, modes.fixedIncrement)
 
-    low, high = _accepted_range(node, 'Gain')
+    low, high = _accepted_range(node)
 
     assert high == 48.0
     assert low == 0.0
@@ -67,7 +67,7 @@ def test_the_cap_is_floored_to_the_grid_not_rounded(modes):
     """Rounding to nearest can land above the ceiling the camera enforces."""
     node = _Node(0.0, 47.999, 0.01, modes.fixedIncrement)
 
-    _, high = _accepted_range(node, 'Gain')
+    _, high = _accepted_range(node)
 
     assert high == 47.99
 
@@ -76,7 +76,7 @@ def test_exposure_is_quantised_too(modes):
     """The sibling node, same shape -- and the one the first draft missed."""
     node = _Node(20.0, 10000.000000731, 1.0, modes.fixedIncrement)
 
-    low, high = _accepted_range(node, 'ExposureTime')
+    low, high = _accepted_range(node)
 
     assert high == 10000.0
     assert low == 20.0
@@ -89,7 +89,7 @@ def test_a_node_without_a_fixed_step_is_published_as_reported(modes, mode_name):
     mode = getattr(modes, mode_name)
     node = _Node(0.0, 48.00000004350822, None, mode, inc_raises=True)
 
-    low, high = _accepted_range(node, 'Gain')
+    low, high = _accepted_range(node)
 
     assert high == 48.00000004350822
     assert low == 0.0
@@ -101,13 +101,13 @@ def test_a_node_whose_increment_cannot_be_read_publishes_no_range():
     node = _Node(0.0, 42.1, None, None)
 
     with pytest.raises(genicam.RuntimeException, match='increment mode unreadable'):
-        _accepted_range(node, 'Gain')
+        _accepted_range(node)
 
 
 def test_an_already_exact_range_is_returned_unchanged(modes):
     node = _Node(0.0, 48.0, 0.01, modes.fixedIncrement)
 
-    assert _accepted_range(node, 'Gain') == (0.0, 48.0)
+    assert _accepted_range(node) == (0.0, 48.0)
 
 
 @pytest.mark.parametrize(
@@ -119,7 +119,7 @@ def test_the_published_max_is_never_above_the_reported_max(modes, low, high, inc
     the failure this exists to prevent."""
     node = _Node(low, high, increment, modes.fixedIncrement)
 
-    got_low, got_high = _accepted_range(node, 'n')
+    got_low, got_high = _accepted_range(node)
 
     assert got_high <= high
     assert got_low >= low
@@ -130,7 +130,7 @@ def test_the_published_max_lands_on_the_increment_grid(modes):
     """The point of the exercise: the cap must be a value the node accepts."""
     node = _Node(0.0, 48.00000004350822, 0.01, modes.fixedIncrement)
 
-    _, high = _accepted_range(node, 'Gain')
+    _, high = _accepted_range(node)
 
     steps = (high - 0.0) / 0.01
     assert abs(steps - round(steps)) < 1e-9
@@ -141,7 +141,7 @@ def test_an_inverted_range_is_not_made_worse(modes):
     turn that into a bound above the reported max."""
     node = _Node(10.0, 5.0, 0.01, modes.fixedIncrement)
 
-    low, high = _accepted_range(node, 'Gain')
+    low, high = _accepted_range(node)
 
     assert (low, high) == (10.0, 5.0)
 
@@ -149,7 +149,7 @@ def test_an_inverted_range_is_not_made_worse(modes):
 def test_a_zero_increment_does_not_divide_by_zero(modes):
     node = _Node(0.0, 48.0, 0.0, modes.fixedIncrement)
 
-    assert _accepted_range(node, 'Gain') == (0.0, 48.0)
+    assert _accepted_range(node) == (0.0, 48.0)
 
 
 def test_the_helper_matches_a_hand_computed_grid(modes):
@@ -158,7 +158,7 @@ def test_the_helper_matches_a_hand_computed_grid(modes):
     low, high, increment = 0.5, 15.567, 0.25
     node = _Node(low, high, increment, modes.fixedIncrement)
 
-    _, got = _accepted_range(node, 'n')
+    _, got = _accepted_range(node)
 
     expected = low + math.floor((high - low) / increment) * increment
     assert got == pytest.approx(expected)

@@ -32,8 +32,6 @@ on a read the setter only uses to skip a redundant write is tolerated, and one
 on the read-back after the write took is the write applied, its value unknown.
 """
 
-from unittest.mock import PropertyMock
-
 import pytest
 from pypylon import genicam
 
@@ -476,9 +474,7 @@ def _black_level_probe_unread(cam):
 
 def _gain_limits_range_unread(cam):
     """The auto-gain limits' range, read for a bound left to the camera's own end."""
-    type(cam.active.AutoGainLowerLimit).Min = PropertyMock(
-        side_effect=_timeout('AutoGainLowerLimit.Min')
-    )
+    cam.active.AutoGainLowerLimit.GetMin.side_effect = _timeout('AutoGainLowerLimit.GetMin')
     return cam.update_auto_gain_min_max(None, 12.0)
 
 

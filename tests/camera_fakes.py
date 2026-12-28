@@ -135,6 +135,21 @@ def contains_what_get_node_answers(nodemap: MagicMock) -> None:
     nodemap.Contains.side_effect = contains
 
 
+class _Ranged:
+    """A range node's ``GetMin`` and ``GetMax``, from its ``Min`` and ``Max``, with no fixed increment."""
+
+    def GetMin(self):
+        return self.Min
+
+    def GetMax(self):
+        return self.Max
+
+    def GetIncMode(self):
+        from pypylon import genicam
+
+        return genicam.noIncrement
+
+
 def _float_node(genicam, low: float, high: float) -> MagicMock:
     """A float node reporting ``low`` to ``high``, with no fixed increment."""
     node = MagicMock()
@@ -330,7 +345,7 @@ class FakeAutoRoiCamera:
         self._roi_w_cap = roi_w_cap if roi_w_cap is not None else sensor_w
         self._roi_h_cap = roi_h_cap if roi_h_cap is not None else sensor_h
 
-        class _Sensor:
+        class _Sensor(_Ranged):
             Min = 0
 
             def __init__(self, maximum):
@@ -349,11 +364,11 @@ class FakeAutoRoiCamera:
             def GetValue(self):
                 return self._value
 
-        class _GainLimit(_Recorder):
+        class _GainLimit(_Ranged, _Recorder):
             Min = 0.0
             Max = 24.0
 
-        class _WidthNode:
+        class _WidthNode(_Ranged):
             Min = 0
 
             @property
@@ -368,7 +383,7 @@ class FakeAutoRoiCamera:
                 cam._roi_w = value
                 cam.calls.append(('AutoFunctionROIWidth', value))
 
-        class _HeightNode:
+        class _HeightNode(_Ranged):
             Min = 0
 
             @property
@@ -383,7 +398,7 @@ class FakeAutoRoiCamera:
                 cam._roi_h = value
                 cam.calls.append(('AutoFunctionROIHeight', value))
 
-        class _OffsetXNode:
+        class _OffsetXNode(_Ranged):
             Min = 0
 
             @property
@@ -398,7 +413,7 @@ class FakeAutoRoiCamera:
                 cam._off_x = value
                 cam.calls.append(('AutoFunctionROIOffsetX', value))
 
-        class _OffsetYNode:
+        class _OffsetYNode(_Ranged):
             Min = 0
 
             @property
@@ -426,7 +441,7 @@ class FakeAutoRoiCamera:
         self.AutoFunctionROIOffsetY = _OffsetYNode()
         self.AutoFunctionROIUseBrightness = _Recorder('AutoFunctionROIUseBrightness')
 
-        class _ExposureLimit(_Recorder):
+        class _ExposureLimit(_Ranged, _Recorder):
             """An AutoExposureTime limit, in us, refusing a value that would
             put the lower limit above the upper, as the SDK refuses it."""
 

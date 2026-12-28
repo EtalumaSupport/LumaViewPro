@@ -2449,7 +2449,7 @@ class TestANewCaptureLeavesTheStreamToTheWorker:
 
 
 class TestLiveExposureMinimum:
-    """get_min_exposure must report the camera's LIVE ExposureTime node
+    """min_exposure must report the camera's LIVE ExposureTime node
     minimum, not the value cached in the profile at connect.
 
     The node minimum moves from the connect-time value as the readout
@@ -2468,7 +2468,7 @@ class TestLiveExposureMinimum:
         cam.profile = SimpleNamespace(exposure_min_us=31.0)
 
         # ms: live 0.037171717, NOT the cached 0.031.
-        assert cam.get_min_exposure() == pytest.approx(0.037171717)
+        assert cam.min_exposure == pytest.approx(0.037171717)
 
     def test_falls_back_to_cached_floor_when_inactive(self):
         from types import SimpleNamespace
@@ -2477,7 +2477,7 @@ class TestLiveExposureMinimum:
         cam.active = False
         cam.profile = SimpleNamespace(exposure_min_us=31.0)
 
-        assert cam.get_min_exposure() == pytest.approx(0.031)
+        assert cam.min_exposure == pytest.approx(0.031)
 
     def test_a_failed_node_read_raises_rather_than_answering_the_cached_floor(self):
         """The cached floor answered in its place would be told as the live
@@ -2495,7 +2495,7 @@ class TestLiveExposureMinimum:
         cam.profile = SimpleNamespace(exposure_min_us=31.0)
 
         with pytest.raises(CameraReadFailedError, match="ExposureTime's range"):
-            cam.get_min_exposure()
+            _ = cam.min_exposure
 
 
 def _unanswered() -> Exception:

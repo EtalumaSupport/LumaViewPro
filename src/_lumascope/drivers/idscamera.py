@@ -1099,6 +1099,17 @@ class IDSCamera(NamedNodeCamera):
     def _transport_name(self) -> str | None:
         return self._read_first_offered(('DeviceTLType',))
 
+    # The IDS Gain node is a linear multiplier (min ~1.0x) on the IMX676
+    # bodies, but LVP's gain model is dB (shared with the Pylon driver), so
+    # the node is answered in dB: dB = 20 * log10(factor). The
+    # linear-multiplier assumption is per-body: SFNC permits Gain to be
+    # expressed natively in dB, and a body that does so would be
+    # double-converted here. Reading the Gain node's reported unit to branch
+    # the conversion is the robust fix but needs a bench body to confirm the
+    # unit string -- deferred until one is available; gain stays correct on
+    # the IMX676 bodies meanwhile. The range is the selected GainSelector
+    # entry's: connect selects the analog entry, and every gain write
+    # selects it again before writing.
     def _gain_in_db(self, held: float) -> float:
         """The IDS Gain node holds a linear factor: dB = 20 * log10(factor).
 
@@ -1534,22 +1545,7 @@ class IDSCamera(NamedNodeCamera):
             except HardwareError as e:
                 logger.debug(f'[CAM Class ] Could not pre-select GainSelector: {e}')
 
-        # The gain and exposure ranges are not stored: they move with the
-        # readout (binning 2 lowers the exposure floor on the U3-34LxXLS-M),
-        # so they are read from the camera when asked (min_gain, max_gain,
-        # min_exposure, max_exposure). The range the camera came
-        # up with is logged, the record of the camera as it connected.
-        try:
-            logger.info(f'[CAM Class ] Gain range: {self.min_gain:.1f} - {self.max_gain:.1f} dB')
-        except HardwareError as e:
-            _cam_log.warning(f'[CAM Class ] Could not query gain range: {e}')
-        try:
-            logger.info(
-                f'[CAM Class ] Exposure range: {self.get_min_exposure() * 1000:.0f} - '
-                f'{self.get_max_exposure() * 1000:.0f} us'
-            )
-        except HardwareError as e:
-            _cam_log.warning(f'[CAM Class ] Could not query exposure range: {e}')
+        self._log_setting_ranges()
 
         # Sensor pixel pitch (micrometers). Read live so the micron scale
         # bar and click-to-center distance are correct for ANY IDS body,
@@ -2524,78 +2520,6 @@ class IDSCamera(NamedNodeCamera):
         )
         logger.debug(f'[CAM Class ] Exposure set to {exposure_ms}ms')
         return us_value
-
-    @property
-    def min_exposure(self) -> float | None:
-        """Return the shortest exposure the camera takes now, in milliseconds.
-
-        Read from the ExposureTime node each call: its minimum moves with the
-        readout (on the U3-34LxXLS-M it falls at binning 2). A read that
-        fails raises: a held floor in its place could be the stale value the
-        read exists to replace.
-
-        Raises:
-            CameraReadFailedError: The node's range could not be read, or
-                the camera does not offer the node.
-            CameraNoAnswerError: The camera did not answer the read in time.
-        """
-        if not self.active:
-            return super().min_exposure
-        return float(self._bounds('ExposureTime')[0]) / 1000.0
-
-    @property
-    def max_exposure(self) -> float:
-        """Return the longest exposure the camera takes now, in milliseconds,
-        read as ``min_exposure`` is.
-
-        Raises:
-            CameraReadFailedError: The node's range could not be read, or
-                the camera does not offer the node.
-            CameraNoAnswerError: The camera did not answer the read in time.
-        """
-        if not self.active:
-            return super().max_exposure
-        return float(self._bounds('ExposureTime')[1]) / 1000.0
-
-    # The IDS Gain node is a linear multiplier (min ~1.0x) on the IMX676
-    # bodies, but LVP's gain model is dB (shared with the Pylon driver), so
-    # the range is answered in dB: dB = 20 * log10(factor). The
-    # linear-multiplier assumption is per-body: SFNC permits Gain to be
-    # expressed natively in dB, and a body that does so would be
-    # double-converted here. Reading the Gain node's reported unit to branch
-    # the conversion is the robust fix but needs a bench body to confirm the
-    # unit string -- deferred until one is available; gain stays correct on
-    # the IMX676 bodies meanwhile. The range is the selected GainSelector
-    # entry's: connect selects the analog entry, and every gain write
-    # selects it again before writing.
-
-    @property
-    def min_gain(self) -> float | None:
-        """The least gain the camera takes now, in dB, read from the Gain node.
-
-        Raises:
-            CameraReadFailedError: The node's range could not be read, or
-                the camera does not offer the node.
-            CameraNoAnswerError: The camera did not answer the read in time.
-        """
-        if not self.active:
-            return super().min_gain
-        factor = float(self._bounds('Gain')[0])
-        return 20.0 * math.log10(factor) if factor > 0 else 0.0
-
-    @property
-    def max_gain(self) -> float:
-        """The most gain the camera takes now, in dB, read as ``min_gain`` is.
-
-        Raises:
-            CameraReadFailedError: The node's range could not be read, or
-                the camera does not offer the node.
-            CameraNoAnswerError: The camera did not answer the read in time.
-        """
-        if not self.active:
-            return super().max_gain
-        factor = float(self._bounds('Gain')[1])
-        return 20.0 * math.log10(factor) if factor > 0 else 0.0
 
     def auto_exposure_t(self, state: bool = True) -> NoReturn:
         raise no_hardware_auto_mode('IDS', 'auto_exposure_t', 'auto-exposure')

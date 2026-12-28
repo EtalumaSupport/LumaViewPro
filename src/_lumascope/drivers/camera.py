@@ -1995,8 +1995,8 @@ class Camera(ABC):
         pass
 
     @property
-    def max_exposure(self) -> float:
-        """Maximum exposure cap in milliseconds.
+    def max_exposure(self) -> float | None:
+        """Maximum exposure cap in milliseconds, or None if a camera reports none.
 
         The profile's documented ceiling (``profile.exposure_max_us``). A
         driver whose camera reports its range overrides this to read the
@@ -2005,14 +2005,6 @@ class Camera(ABC):
         if self.profile and self.profile.exposure_max_us:
             return self.profile.exposure_max_us / 1000.0
         return float(default_max_exposure)
-
-    def get_max_exposure(self) -> float:
-        """Return the maximum exposure cap in milliseconds.
-
-        Returns:
-            float: Same value as the ``max_exposure`` property.
-        """
-        return self.max_exposure
 
     @property
     def min_exposure(self) -> float | None:
@@ -2028,18 +2020,9 @@ class Camera(ABC):
             return self.profile.exposure_min_us / 1000.0
         return None
 
-    def get_min_exposure(self) -> float | None:
-        """Return the minimum exposure floor in milliseconds.
-
-        Returns:
-            float | None: Same value as the ``min_exposure`` property
-            (None when the profile declares no floor).
-        """
-        return self.min_exposure
-
     @property
-    def max_gain(self) -> float:
-        """Maximum gain cap in dB.
+    def max_gain(self) -> float | None:
+        """Maximum gain cap in dB, or None if the profile declares none.
 
         The profile's documented ceiling (``profile.gain.total_max_db``). A
         driver whose camera reports its range overrides this to read it
@@ -2047,29 +2030,20 @@ class Camera(ABC):
         """
         if self.profile and self.profile.gain and self.profile.gain.total_max_db is not None:
             return float(self.profile.gain.total_max_db)
-        return 48.0  # legacy kv default -- kept for cameras without a profile
+        return None
 
     @property
     def min_gain(self) -> float | None:
         """Minimum gain in dB, or None if the profile declares none.
 
         The profile's documented floor (``profile.gain.total_min_db``),
-        overridden as ``max_gain`` is. Unlike `max_gain` there is no
-        fallback: a missing floor is
+        overridden as ``max_gain`` is. A missing floor is
         not a floor of zero, and a caller checking a request against one
         must be able to tell that it has no floor to check.
         """
         if self.profile and self.profile.gain and self.profile.gain.total_min_db is not None:
             return float(self.profile.gain.total_min_db)
         return None
-
-    def get_max_gain(self) -> float:
-        """Return the maximum gain cap in dB.
-
-        Returns:
-            float: Same value as the ``max_gain`` property.
-        """
-        return self.max_gain
 
     def get_resulting_frame_rate(self) -> float | None:
         """Read the frame rate the camera reports its current settings

@@ -92,6 +92,38 @@ class _PylonUnansweredRange(genicam.IFloat):
         return self.Min
 
 
+class _PylonRange(genicam.IFloat):
+    """A range in steps of 0.01, as a Basler gain node reports it."""
+
+    def __init__(self, low, high):
+        super().__init__(low)
+        self.Min, self.Max = low, high
+
+    def GetMin(self):
+        return self.Min
+
+    def GetMax(self):
+        return self.Max
+
+    def GetIncMode(self):
+        return genicam.fixedIncrement
+
+    def GetInc(self):
+        return 0.01
+
+
+class _IdsRange(ids_peak.FloatNode):
+    def __init__(self, low, high):
+        super().__init__(low)
+        self._low, self._high = low, high
+
+    def Minimum(self):
+        return self._low
+
+    def Maximum(self):
+        return self._high
+
+
 class _IdsUnansweredRange(ids_peak.FloatNode):
     def Minimum(self):
         raise ids_peak.TimeoutException('timed out')
@@ -118,6 +150,7 @@ class _Brand:
         self.selector = _PylonSelector if pylon else _IdsSelector
         self.sensors = _PylonSensors if pylon else _IdsSensors
         self.unanswered_range = _PylonUnansweredRange if pylon else _IdsUnansweredRange
+        self.range = _PylonRange if pylon else _IdsRange
         self.timeout = genicam.TimeoutException if pylon else ids_peak.TimeoutException
 
     def camera(self, nodes):
@@ -177,6 +210,29 @@ def test_a_black_level_range_the_camera_does_not_answer_is_a_failed_read(brand):
     cam = brand.camera({'BlackLevel': brand.unanswered_range(1.0)})
     with pytest.raises(CameraReadFailedError, match='timed out'):
         cam.read_black_level_range()
+
+
+_RANGES = ('min_gain', 'max_gain', 'min_exposure', 'max_exposure')
+
+
+def test_a_gain_or_exposure_range_the_camera_does_not_answer_is_a_failed_read(brand):
+    # A write that needs the range is refused on this type alone.
+    unanswered = brand.unanswered_range(1.0)
+    cam = brand.camera({'Gain': unanswered, 'ExposureTime': unanswered})
+    for name in _RANGES:
+        with pytest.raises(CameraReadFailedError, match='timed out'):
+            getattr(cam, name)
+
+
+def test_a_camera_with_no_gain_has_no_gain_range_and_keeps_its_exposure_range(brand):
+    # The two are read together, so a raise for the gain would refuse every exposure write.
+    cam = brand.camera({'ExposureTime': brand.range(20.0, 1_000_000.0)})
+    assert [getattr(cam, name) for name in _RANGES] == [None, None, 0.02, 1000.0]
+
+
+def test_a_basler_maximum_past_its_last_step_is_not_a_bound_a_setter_uses():
+    cam = _Brand('pylon').camera({'AutoGainUpperLimit': _PylonRange(0.0, 48.00000004350822)})
+    assert cam._bounds('AutoGainUpperLimit') == (0.0, 48.0)
 
 
 def test_formats_the_camera_does_not_answer_are_a_failed_read(brand):

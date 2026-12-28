@@ -29,6 +29,7 @@ from _lumascope.drivers.exceptions import (
     _PartAbsentError,
 )
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
+from _lumascope.lib.log_helpers import logger
 from _lumascope.lib.real_numbers import is_integer_number
 
 
@@ -183,6 +184,105 @@ class NamedNodeCamera(Camera):
             return -1
         return self._read_offered(*self._EXPOSURE_NODES) / 1000  # microseconds -> milliseconds
 
+    # The gain and exposure ranges are read each time they are asked, never
+    # held: they move with the readout (Mono12 raises the exposure floor on
+    # the a2A3536 and the daA3840, binning 2 lowers it on the U3-34LxXLS-M)
+    # and with the camera's firmware. A read that fails raises: a held range
+    # in its place could be the stale one the read exists to replace.
+
+    def _range_now(self, name: str) -> tuple[float, float] | None:
+        """The ``(minimum, maximum)`` the node takes now; None when the camera lacks it.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
+        return self._read_part_to_answer(name, self._limits_of, 'range', absent=None)
+
+    def _exposure_range_ms(self) -> tuple[float, float] | None:
+        """``_range_now`` of the exposure, in ms."""
+        span = self._range_now('ExposureTime')
+        return None if span is None else (span[0] / 1000.0, span[1] / 1000.0)
+
+    def _gain_range_db(self) -> tuple[float, float] | None:
+        """``_range_now`` of the gain, in dB."""
+        span = self._range_now('Gain')
+        if span is None:
+            return None
+        return self._gain_in_db(float(span[0])), self._gain_in_db(float(span[1]))
+
+    @property
+    def min_exposure(self) -> float | None:
+        """The shortest exposure the camera takes now, in ms; None when it has no ExposureTime.
+
+        The profile's when not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
+        if not self.active:
+            return super().min_exposure
+        span = self._exposure_range_ms()
+        return None if span is None else span[0]
+
+    @property
+    def max_exposure(self) -> float | None:
+        """The longest exposure the camera takes now, in ms, read as ``min_exposure`` is."""
+        if not self.active:
+            return super().max_exposure
+        span = self._exposure_range_ms()
+        return None if span is None else span[1]
+
+    @property
+    def min_gain(self) -> float | None:
+        """The least gain the camera takes now, in dB; None when it has no Gain.
+
+        The profile's when not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
+        if not self.active:
+            return super().min_gain
+        span = self._gain_range_db()
+        return None if span is None else span[0]
+
+    @property
+    def max_gain(self) -> float | None:
+        """The most gain the camera takes now, in dB, read as ``min_gain`` is."""
+        if not self.active:
+            return super().max_gain
+        span = self._gain_range_db()
+        return None if span is None else span[1]
+
+    def _log_setting_ranges(self) -> None:
+        """Log the ranges the camera came up with, the record of it as it connected.
+
+        A range that cannot be read is logged and passed over: the read each
+        write needs is made again when it is asked.
+        """
+        try:
+            gain = self._gain_range_db()
+            if gain is None:
+                logger.info('[CAM Class ] Gain not offered by this camera')
+            else:
+                logger.info(f'[CAM Class ] Gain range: {gain[0]:.1f} - {gain[1]:.1f} dB')
+        except HardwareError as e:
+            _cam_log.warning(f'[CAM Class ] Could not query gain range: {e}')
+        try:
+            exposure = self._exposure_range_ms()
+            if exposure is None:
+                logger.info('[CAM Class ] ExposureTime not offered by this camera')
+            else:
+                logger.info(
+                    f'[CAM Class ] Exposure range: {exposure[0] * 1000:.0f} - '
+                    f'{exposure[1] * 1000:.0f} us'
+                )
+        except HardwareError as e:
+            _cam_log.warning(f'[CAM Class ] Could not query exposure range: {e}')
+
     def _hardware_frame_size(self) -> dict | None:
         """The frame the sensor is set to, ``{'width', 'height'}``; None when not connected.
 
@@ -260,7 +360,7 @@ class NamedNodeCamera(Camera):
         """BlackLevel's minimum and maximum, live. See ``Camera.read_black_level_range``."""
         if not self.active:
             return None
-        span = self._read_part_to_answer('BlackLevel', self._limits_of, 'range', absent=None)
+        span = self._range_now('BlackLevel')
         return None if span is None else (float(span[0]), float(span[1]))
 
     def supports_temperature(self) -> bool:
