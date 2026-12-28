@@ -19,6 +19,11 @@ scripts/appBuild/build_exe/fx2_driver/Lumascope_Classic.cat -text
 # The Classic's Windows libusb is committed as the build workflow produced
 # it; the folder's README names its SHA-256.
 src/_lumascope/drivers/libusb_windows/libusb-1.0.dll -text
+# The firmware LumaViewPro carries is committed as built, byte for byte: each
+# manifest states its files' sizes and hashes, so a checkout that changed a
+# build's line endings would have every file it changed refused.
+data/firmware/el0940/** -text
+data/firmware/*.uf2 -text
 # A shell script keeps LF line ends in every checkout: from a Git for
 # Windows clone made CRLF, bash reads each line's \r into its command, and the
 # script fails at its first one.
