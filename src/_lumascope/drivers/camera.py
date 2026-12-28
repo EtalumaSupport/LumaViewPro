@@ -1641,7 +1641,6 @@ class Camera(ABC):
         """
         pass
 
-    @abstractmethod
     def auto_exposure_t(self, state: bool = True) -> None:
         """Enable or disable hardware auto-exposure.
 
@@ -1649,6 +1648,8 @@ class Camera(ABC):
             state: True to enable, False to disable.
 
         Raises:
+            NotImplementedError: Always, on a camera with no hardware
+                auto-exposure (``no_hardware_auto_mode``).
             CameraWriteFailedError: The camera does not offer it or did not
                 take it, or no camera is open.
             CameraNoAnswerError: The camera did not answer a write, or a
@@ -1656,7 +1657,7 @@ class Camera(ABC):
             CameraReadFailedError: A read the write needs failed; nothing
                 was written.
         """
-        pass
+        raise no_hardware_auto_mode(type(self).__name__, 'auto_exposure_t', 'auto-exposure')
 
     @property
     def device_serial(self) -> str | None:
@@ -2416,7 +2417,6 @@ class Camera(ABC):
         """
         raise NotImplementedError(f'{type(self).__name__} offers no black level setting')
 
-    @abstractmethod
     def auto_gain(
         self,
         state: bool = True,
@@ -2445,6 +2445,8 @@ class Camera(ABC):
             profile: Which axis the loop moves first.
 
         Raises:
+            NotImplementedError: Always, on a camera with no hardware
+                auto-gain (``no_hardware_auto_mode``).
             CameraWriteFailedError: The camera does not offer it or did not
                 take it, or no camera is open.
             CameraNoAnswerError: The camera did not answer a write, or a
@@ -2452,7 +2454,7 @@ class Camera(ABC):
             CameraReadFailedError: A read the write needs failed; nothing
                 was written.
         """
-        pass
+        raise no_hardware_auto_mode(type(self).__name__, 'auto_gain', 'auto-gain')
 
     def get_auto_gain_mode(self) -> str:
         """Read the camera's auto-gain mode from the camera: ``'Off'``,
@@ -2476,7 +2478,6 @@ class Camera(ABC):
         """
         raise no_hardware_auto_mode(type(self).__name__, 'get_auto_exposure_mode', 'auto-exposure')
 
-    @abstractmethod
     def auto_gain_once(
         self,
         state: bool = True,
@@ -2501,6 +2502,8 @@ class Camera(ABC):
             profile: Which axis the loop moves first.
 
         Raises:
+            NotImplementedError: Always, on a camera with no hardware
+                auto-gain (``no_hardware_auto_mode``).
             CameraWriteFailedError: The camera does not offer it or did not
                 take it, or no camera is open.
             CameraNoAnswerError: The camera did not answer a write, or a
@@ -2508,7 +2511,7 @@ class Camera(ABC):
             CameraReadFailedError: A read the write needs failed; nothing
                 was written.
         """
-        pass
+        raise no_hardware_auto_mode(type(self).__name__, 'auto_gain_once', 'auto-gain')
 
     def set_test_pattern(self, enabled: bool = False, pattern: str = 'Black') -> None:
         """Enable or disable the SDK's test pattern generator.

@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from typing import Any, ClassVar, NoReturn
+from typing import Any, ClassVar
 
 # ids_peak_ipl first: its package __init__ registers the DLL directory the
 # core binding and the ipl-extension bridge resolve against. The stack is
@@ -28,7 +28,6 @@ from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 
 from _lumascope.drivers.camera import (
-    AutoGainProfile,
     CameraNodeHasNoValue,
     CameraNodeValue,
     FrameGrid,
@@ -37,7 +36,6 @@ from _lumascope.drivers.camera import (
     NOTHING_OWED,
     OwedReverse,
     copy_oriented,
-    no_hardware_auto_mode,
     node_snapshot_value,
     orientation_owed,
     sum_of_averaged,
@@ -2521,9 +2519,6 @@ class IDSCamera(NamedNodeCamera):
         logger.debug(f'[CAM Class ] Exposure set to {exposure_ms}ms')
         return us_value
 
-    def auto_exposure_t(self, state: bool = True) -> NoReturn:
-        raise no_hardware_auto_mode('IDS', 'auto_exposure_t', 'auto-exposure')
-
     def get_sdk_info(self) -> dict:
         """IDS peak SDK provenance (name + version) for diagnostics.
 
@@ -2825,30 +2820,6 @@ class IDSCamera(NamedNodeCamera):
         _cam_log.info(f'ids BlackLevel.SetValue({float(value):g})')
         self.write_node('BlackLevel', float(value))
         return self._read_back('BlackLevel', value)
-
-    def auto_gain(
-        self,
-        state: bool = True,
-        target_brightness: float = 0.5,
-        min_gain_db: float | None = None,
-        max_gain_db: float | None = None,
-        ae_max_exposure_ms: float | None = None,
-        ae_min_exposure_ms: float | None = None,
-        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
-    ) -> NoReturn:
-        raise no_hardware_auto_mode('IDS', 'auto_gain', 'auto-gain')
-
-    def auto_gain_once(
-        self,
-        state: bool = True,
-        target_brightness: float = 0.5,
-        min_gain_db: float | None = None,
-        max_gain_db: float | None = None,
-        ae_max_exposure_ms: float | None = None,
-        ae_min_exposure_ms: float | None = None,
-        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
-    ) -> NoReturn:
-        raise no_hardware_auto_mode('IDS', 'auto_gain_once', 'auto-gain')
 
 
 def _buffer_requeue(data_stream: ids_peak.DataStream) -> Callable[[object], None]:

@@ -107,13 +107,11 @@ from _lumascope.lib.log_helpers import VERBOSE
 
 from _lumascope.drivers import libusb_windows
 from _lumascope.drivers.camera import (
-    AutoGainProfile,
     Camera,
     FrameGrid,
     HandOver,
     ImageHandlerBase,
     link_info,
-    no_hardware_auto_mode,
 )
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
@@ -3289,9 +3287,6 @@ class FX2Camera(Camera):
         start = (1944 - h) // 2 + 54
         return start + start % 2
 
-    def auto_exposure_t(self, state: bool = True) -> NoReturn:
-        raise no_hardware_auto_mode('FX2', 'auto_exposure_t', 'auto-exposure')
-
     # -- Gain --------------------------------------------------------------
 
     def gain(self, g: float) -> float:
@@ -3355,30 +3350,6 @@ class FX2Camera(Camera):
             raise CameraReadFailedError(f'Link speed read failed: {type(e).__name__}: {e}') from e
         # libusb answers no speed while it does not know one.
         return link_info(transport='USB2', link_speed=None if speed is None else (speed, 'Mbps'))
-
-    def auto_gain(
-        self,
-        state: bool = True,
-        target_brightness: float = 0.5,
-        min_gain_db: float | None = None,
-        max_gain_db: float | None = None,
-        ae_max_exposure_ms: float | None = None,
-        ae_min_exposure_ms: float | None = None,
-        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
-    ) -> NoReturn:
-        raise no_hardware_auto_mode('FX2', 'auto_gain', 'auto-gain')
-
-    def auto_gain_once(
-        self,
-        state: bool = True,
-        target_brightness: float = 0.5,
-        min_gain_db: float | None = None,
-        max_gain_db: float | None = None,
-        ae_max_exposure_ms: float | None = None,
-        ae_min_exposure_ms: float | None = None,
-        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
-    ) -> NoReturn:
-        raise no_hardware_auto_mode('FX2', 'auto_gain_once', 'auto-gain')
 
     # -- Misc (no-op or trivial) ------------------------------------------
 
