@@ -22,7 +22,6 @@ import importlib
 import inspect
 import pkgutil
 import types
-import typing
 from functools import cache
 
 from _lumascope.modules import wire_encoding
@@ -132,7 +131,7 @@ def declared_classes() -> dict[str, type]:
     handed_out = {
         cls
         for item in marked_functions().values()
-        for hint in typing.get_type_hints(item.value, localns=namespace).values()
+        for hint in wire_encoding.resolved_hints(item.value, namespace).values()
         for cls in wire_encoding._classes_in(hint)
         if cls.__module__.partition('.')[0] in wire_encoding.PROJECT_PACKAGES
     }

@@ -119,15 +119,20 @@ jobs:
           exit $rc
 
   test:
-    runs-on: ubuntu-latest
+    # The floor runs on the Ubuntu whose own Python it is: setup-python has no
+    # 3.12.3 for a newer one, which ubuntu-latest becomes.
+    runs-on: ${{ matrix.python-version == '3.12.3' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     # A hung run ends here, not at GitHub's six-hour default: on 2026-10-30
     # both jobs reached 99% in 53 minutes and then sat silent for four hours.
     timeout-minutes: 90
     # 3.12 is the FLOOR: the oldest interpreter we promise to work on, so it
-    # fails first. 3.13 is the newest the installers accept, what the
-    # Windows installer is built on and what development runs. 3.14 runs
-    # here ahead of the install scripts accepting it, so the code keeps
-    # running on it while it is tried on hardware.
+    # fails first. It is 3.12.3 by name, Ubuntu 24.04's own: '3.12' is the
+    # newest 3.12, which resolves annotations 3.12.3 does not, so it was
+    # green while LumaViewPro did not import there. 3.13 is the newest the
+    # installers accept, what the Windows installer is built on and what
+    # development runs. 3.14 runs here ahead of the install scripts
+    # accepting it, so the code keeps running on it while it is tried on
+    # hardware.
     # Keep the floor in step with scripts/_find_python.py, both install
     # scripts, and lumaviewpro.py's startup gate; a dependency floor that
     # outruns these is what made this job unable to install anything at all.
@@ -140,7 +145,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ fromJSON(github.event_name == 'push' && '["3.13"]' || '["3.12", "3.13", "3.14"]') }}
+        python-version: ${{ fromJSON(github.event_name == 'push' && '["3.13"]' || '["3.12.3", "3.13", "3.14"]') }}
         shard: ["0", "1", "2", "3"]
     env:
       # The fast check's selection; empty selects every test.
