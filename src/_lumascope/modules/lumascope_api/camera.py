@@ -2965,7 +2965,7 @@ class CameraAPI:
                 that write was not sent.
         """
         self._refuse_unusable_binning(binning, 'set_binning')
-        # One lane task restarts the grab twice: the binning, then the frame.
+        # Two geometry writes in one lane task, each given its whole limit.
         return self._dispatch_camera(
             self._bin_and_save_impl,
             'set_binning',
@@ -2975,19 +2975,25 @@ class CameraAPI:
         )
 
     def _bin_and_save_impl(self, size: int) -> int:
-        """On the camera lane: bin by ``size`` and save it, then frame the saved region at it; the binning taken."""
-        native = self._native_frame()
-        self._set_binning_impl(size)
-        # The frame the camera holds at the new binning, saved beside it; one
-        # whose read-back failed is unknown, and the frame apply below saves
-        # the frame it writes.
-        held = self._held('frame_size')
-        saved = {'binning.size': binning.binning_size_int_to_str(size)}
-        if held is not None:
-            saved.update({'frame.width': int(held['width']), 'frame.height': int(held['height'])})
-        self._scope._store_settings(saved)
-        self._apply_frame_impl(native, self._target_frame(native, size))
-        return size
+        """On the camera lane: bin by ``size`` and save it, then frame the saved region at it; the binning taken.
+
+        The grab restarts once, after the frame.
+        """
+        with self._driver.one_grab_restart():
+            native = self._native_frame()
+            self._set_binning_impl(size)
+            # The frame the camera holds at the new binning, saved beside it; one
+            # whose read-back failed is unknown, and the frame apply below saves
+            # the frame it writes.
+            held = self._held('frame_size')
+            saved = {'binning.size': binning.binning_size_int_to_str(size)}
+            if held is not None:
+                saved.update(
+                    {'frame.width': int(held['width']), 'frame.height': int(held['height'])}
+                )
+            self._scope._store_settings(saved)
+            self._apply_frame_impl(native, self._target_frame(native, size))
+            return size
 
     @api(sets='frame_size', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
@@ -4827,7 +4833,8 @@ class CameraAPI:
         """
         stored = snapshot.get('stored')
         try:
-            self._restore_camera_geometry(snapshot)
+            with self._driver.one_grab_restart():
+                self._restore_camera_geometry(snapshot)
         except Exception:
             # Whatever stopped it -- a refused write, a failed compare read
             # after an earlier write landed -- the camera may have changed,

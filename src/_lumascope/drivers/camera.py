@@ -814,6 +814,11 @@ class Camera(ABC):
         # Protected by ``_state_lock``; only the outermost level
         # toggles the grab loop.
         self._update_config_depth = 0
+        # ``one_grab_restart()``'s nesting level, and whether a write inside
+        # it stopped the grab and left the restart to its end. Both change
+        # only under _lifecycle_lock.
+        self._one_restart_depth = 0
+        self._restart_owed = False
 
         # The window set_frame_size planned, None until one is; the handler
         # holds the same one, to cut each frame to it.
@@ -1150,7 +1155,8 @@ class Camera(ABC):
         failed by the restart after it: a restart that raises
         ``CameraStreamStartFailedError`` leaves the grab wanted and is kept as
         ``failed_restart``, which the imaging API's stream check reports, and
-        a body that raised keeps its own exception.
+        a body that raised keeps its own exception. Inside
+        ``one_grab_restart()`` the restart is left to that block's end.
         """
         with self._lifecycle_lock:
             self._update_config_depth += 1
@@ -1165,16 +1171,47 @@ class Camera(ABC):
             finally:
                 self._update_config_depth -= 1
                 end_depth = self._update_config_depth
-                if end_depth == 0 and was_grabbing:
-                    try:
-                        self.start_grabbing()
-                    except CameraStreamStartFailedError as fault:
-                        _cam_log.warning(f'update_camera_config: the restart did not take: {fault}')
-                        self._hold_failed_restart(fault)
+                restarts = was_grabbing and end_depth == 0
+                left_to_the_block = restarts and self._one_restart_depth > 0
+                if left_to_the_block:
+                    self._restart_owed = True
+                elif restarts:
+                    self._restart_after_a_write()
                 _cam_log.info(
                     f'update_camera_config:exit depth={depth} '
-                    f'restarted={was_grabbing and end_depth == 0}'
+                    f'restarted={restarts and not left_to_the_block}'
                 )
+
+    @contextlib.contextmanager
+    def one_grab_restart(self) -> Iterator[None]:
+        """Run several configuration writes with at most one stop and restart of the grab.
+
+        It stops nothing itself: the first write inside that needs the grab
+        stopped stops it (``update_camera_config``), later ones find it
+        stopped, and it restarts here, at the end, whether or not the block
+        raised. Writes that change nothing leave the grab running. A restart
+        that does not take is held as ``failed_restart``, as after one write.
+        No frame arrives between the first such write and the end. Holds
+        ``_lifecycle_lock`` throughout, so no other thread's write or
+        teardown runs inside it.
+        """
+        with self._lifecycle_lock:
+            self._one_restart_depth += 1
+            try:
+                yield
+            finally:
+                self._one_restart_depth -= 1
+                if self._one_restart_depth == 0 and self._restart_owed:
+                    self._restart_owed = False
+                    self._restart_after_a_write()
+
+    def _restart_after_a_write(self) -> None:
+        """Restart the grab a configuration write stopped, holding a restart that does not take."""
+        try:
+            self.start_grabbing()
+        except CameraStreamStartFailedError as fault:
+            _cam_log.warning(f'the grab restart after a camera write did not take: {fault}')
+            self._hold_failed_restart(fault)
 
     def open_and_start(self) -> bool:
         """Release the start gate: begin streaming exactly once.
