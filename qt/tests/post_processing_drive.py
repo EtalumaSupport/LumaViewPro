@@ -359,6 +359,15 @@ def main() -> None:
 
         files.next.append(str(slices[0]))
         _press(counting, 'Load Image')
+
+        def count_ended() -> bool:
+            # Its button has its own words again once no image is being read or counted.
+            return any(
+                b.text() == 'Apply Method to Preview' and b.isEnabled()
+                for b in counting.findChildren(QPushButton)
+            )
+
+        load_counted = _wait_for(app, count_ended, 60)
         loaded_preview = counting.preview.image
         preview_size = (
             None if loaded_preview is None else [loaded_preview.width(), loaded_preview.height()]
@@ -386,6 +395,7 @@ def main() -> None:
         counting._threshold.set_by_hand.emit()  # as a person lets go of it
         unchanged_by_threshold = counting.preview.image == loaded_preview
         _press(counting, 'Apply Method to Preview')
+        apply_counted = _wait_for(app, count_ended, 60)
         reapplied = counting.preview.image == qimage_of(expected_preview)
         counting._threshold.setValue(35)
         counting._threshold.set_by_hand.emit()
@@ -572,6 +582,7 @@ def main() -> None:
                     'preview_size': preview_size,
                     'area_on_image': area_on_image,
                     'unchanged_by_threshold': unchanged_by_threshold,
+                    'preview_counts_ended': [load_counted, apply_counted],
                     'reapplied': reapplied,
                     'typed_scale': typed_scale,
                     'refused_scale': refused_scale,

@@ -214,6 +214,7 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         assert shown['preview_size'] == [1900, 1900]
         bound, on_image, with_no_image = shown['area_on_image']
         assert bound == pytest.approx(on_image) and on_image != pytest.approx(with_no_image)
+        assert shown['preview_counts_ended'] == [True, True]
         assert shown['unchanged_by_threshold']
         assert shown['reapplied']
         assert shown['typed_scale'] == 4
