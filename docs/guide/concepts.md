@@ -576,7 +576,7 @@ its `data/current.json`, with LumaViewPro and the REST server closed.
   `data\current.json` into the new folder with LumaViewPro closed; its
   `live_folder`, stored whole, still names the earlier folder's `capture\`.
 - **A program run from source** has the source folder, the one holding
-  `lumaviewpro.py`, as its installation
+  `lumaviewpro_qt.py`, as its installation
   ([Where it runs](python.md#where-it-runs)).
 
 ### Settings by path

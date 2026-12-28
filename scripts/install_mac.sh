@@ -44,14 +44,14 @@ write_run_scripts() {
     cat > "$PROJECT_DIR/run.sh" << 'RUNEOF'
 #!/bin/bash
 cd "$(dirname "$0")"
-"./venv/bin/python" lumaviewpro.py "$@"
+"./venv/bin/python" lumaviewpro_qt.py "$@"
 RUNEOF
     chmod +x "$PROJECT_DIR/run.sh"
 
     cat > "$PROJECT_DIR/run_simulate.sh" << 'RUNEOF'
 #!/bin/bash
 cd "$(dirname "$0")"
-"./venv/bin/python" lumaviewpro.py --simulate "$@"
+"./venv/bin/python" lumaviewpro_qt.py --simulate "$@"
 RUNEOF
     chmod +x "$PROJECT_DIR/run_simulate.sh"
 }
@@ -183,11 +183,11 @@ echo "  Venv:    $VENV_DIR"
 echo ""
 echo "  To run LumaViewPro:"
 echo "    ./run.sh"
-echo "    or: venv/bin/python lumaviewpro.py"
+echo "    or: venv/bin/python lumaviewpro_qt.py"
 echo ""
 echo "  To run in simulate mode (no hardware):"
 echo "    ./run_simulate.sh"
-echo "    or: venv/bin/python lumaviewpro.py --simulate"
+echo "    or: venv/bin/python lumaviewpro_qt.py --simulate"
 echo ""
 echo "  For a scope with a Basler camera, install its SDK, Basler pylon, separately:"
 echo "    https://docs.baslerweb.com/pylon-software-suite"

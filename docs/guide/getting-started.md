@@ -8,7 +8,7 @@ real scope.
 ## The LumaViewPro folder and its Python
 
 Every command on this page is typed in a terminal whose current folder is
-**the LumaViewPro folder**: the folder holding `lumaviewpro.py` and `data/`.
+**the LumaViewPro folder**: the folder holding `lumaviewpro_qt.py` and `data/`.
 A downloaded ZIP unpacks to one named for what you downloaded, as
 `LumaViewPro-main`; a clone is `LumaViewPro`. On Windows, Extract All puts it
 inside a folder of the same name: the LumaViewPro folder is the inner one.
@@ -89,21 +89,18 @@ or `is not recognized as an internal or external command` (Windows) means the
 command was not typed in the LumaViewPro folder, or the install script has
 not run there.
 
-On macOS, this and every later command may first print two lines beginning
+On macOS, this and every later command, starting LumaViewPro's window
+included, may first print two lines beginning
 `objc[...]: Class AVFFrameReceiver` and `objc[...]: Class AVFAudioReceiver`,
 `is implemented in both`, ending `This may cause spurious casting failures and
-mysterious crashes`; starting LumaViewPro's window prints about seventeen more,
-`Class SDLApplication`, `Class SDLWindow`, `Class METAL_RenderData` and the
-like. They are noise: no failure has been seen from them. macOS warns
-when two loaded libraries define the same class, and OpenCV (image
-processing) carries its own copy of FFmpeg, and with it SDL, beside PyAV's
-FFmpeg (writing recordings as MP4) and Kivy's SDL (the window). The first
-two classes are FFmpeg's capture of a camera or microphone on the Mac, which
-LumaViewPro never uses: its cameras are read through their own SDKs. The SDL
-ones are OpenCV's copy of what draws a window, which OpenCV never opens:
-Kivy draws LumaViewPro's window. No package can be dropped (OpenCV's FFmpeg
-cannot write the H.264 recordings PyAV does), and only rebuilding OpenCV
-would remove its copies, so the lines stay.
+mysterious crashes`. They are noise: no failure has been seen from them. macOS
+warns when two loaded libraries define the same class, and OpenCV (image
+processing) carries its own copy of FFmpeg beside PyAV's (writing recordings
+as MP4). The two classes are FFmpeg's capture of a camera or microphone on the
+Mac, which LumaViewPro never uses: its cameras are read through their own SDKs.
+Neither package can be dropped (OpenCV's FFmpeg cannot write the H.264
+recordings PyAV does), and only rebuilding OpenCV would remove its copy, so the
+lines stay.
 
 ## 3. A simulated scope
 

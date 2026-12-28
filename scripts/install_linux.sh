@@ -17,24 +17,37 @@ MIN_MINOR=12
 MAX_MINOR=13
 
 # --- Install system dependencies ---
+# Beside Python, the system libraries Qt loads to open the window and PySide6's
+# wheel does not carry: OpenGL, fonts, the keyboard, and X11 or Wayland.
 echo "Checking system dependencies..."
 
 if command -v apt-get &> /dev/null; then
     echo "Detected apt package manager (Debian/Ubuntu)"
     sudo apt-get update
     sudo apt-get install -y python3 python3-pip python3-venv \
-        libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
+        libegl1 libgl1 libdbus-1-3 libfontconfig1 libfreetype6 libglib2.0-0 \
+        libx11-6 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 \
+        libxcb-cursor0 libxcb-glx0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+        libxcb-randr0 libxcb-render0 libxcb-render-util0 libxcb-shape0 libxcb-shm0 \
+        libxcb-sync1 libxcb-util1 libxcb-xfixes0 libxcb-xkb1 \
+        libwayland-client0 libwayland-cursor0 libwayland-egl1
 elif command -v dnf &> /dev/null; then
     echo "Detected dnf package manager (Fedora/RHEL)"
     sudo dnf install -y python3 python3-pip \
-        SDL2-devel SDL2_image-devel SDL2_mixer-devel SDL2_ttf-devel
+        libglvnd-egl libglvnd-glx dbus-libs fontconfig freetype glib2 \
+        libX11 libX11-xcb libxkbcommon libxkbcommon-x11 libxcb \
+        xcb-util xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil \
+        xcb-util-wm libwayland-client libwayland-cursor libwayland-egl
 elif command -v pacman &> /dev/null; then
     echo "Detected pacman package manager (Arch)"
     sudo pacman -S --needed python python-pip \
-        sdl2 sdl2_image sdl2_mixer sdl2_ttf
+        libglvnd mesa dbus fontconfig freetype2 glib2 \
+        libx11 libxkbcommon libxkbcommon-x11 libxcb \
+        xcb-util xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil \
+        xcb-util-wm wayland
 else
     echo "Warning: Could not detect package manager."
-    echo "Please ensure Python 3.12+ and SDL2 development libraries are installed."
+    echo "Please ensure Python 3.12 or 3.13 and Qt 6's system libraries (OpenGL, xkbcommon, libxcb-cursor and the other xcb libraries) are installed."
 fi
 
 # --- Check Python version ---
@@ -82,14 +95,14 @@ fi
 cat > "$PROJECT_DIR/run.sh" << 'RUNEOF'
 #!/bin/bash
 cd "$(dirname "$0")"
-"./venv/bin/python" lumaviewpro.py "$@"
+"./venv/bin/python" lumaviewpro_qt.py "$@"
 RUNEOF
 chmod +x "$PROJECT_DIR/run.sh"
 
 cat > "$PROJECT_DIR/run_simulate.sh" << 'RUNEOF'
 #!/bin/bash
 cd "$(dirname "$0")"
-"./venv/bin/python" lumaviewpro.py --simulate "$@"
+"./venv/bin/python" lumaviewpro_qt.py --simulate "$@"
 RUNEOF
 chmod +x "$PROJECT_DIR/run_simulate.sh"
 
@@ -100,11 +113,11 @@ echo "========================================="
 echo ""
 echo "  To run LumaViewPro:"
 echo "    ./run.sh"
-echo "    or: venv/bin/python lumaviewpro.py"
+echo "    or: venv/bin/python lumaviewpro_qt.py"
 echo ""
 echo "  To run in simulate mode (no hardware):"
 echo "    ./run_simulate.sh"
-echo "    or: venv/bin/python lumaviewpro.py --simulate"
+echo "    or: venv/bin/python lumaviewpro_qt.py --simulate"
 echo ""
 echo "  For a scope with a Basler or IDS camera, install that camera's SDK separately:"
 echo "    Basler pylon: https://docs.baslerweb.com/pylon-software-suite"

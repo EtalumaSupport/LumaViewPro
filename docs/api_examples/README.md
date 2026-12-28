@@ -89,7 +89,7 @@ A Python example needs LumaViewPro's source: it imports the API from
    [Getting started](../guide/getting-started.md) says; the Python it
    installed into runs the examples.
 2. Open a terminal in the source folder, the one holding
-   `lumaviewpro.py`
+   `lumaviewpro_qt.py`
    ([The LumaViewPro folder and its Python](../guide/getting-started.md#the-lumaviewpro-folder-and-its-python)).
 3. Run the example by its path, with the Python the script installed into,
    `venv/` in the source folder:

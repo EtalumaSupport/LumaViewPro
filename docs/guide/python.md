@@ -32,8 +32,8 @@ packages install into the same Python (`venv/bin/python -m pip install ...`);
 one that moves a pinned package to another version makes the import refuse,
 so a program that needs its own environment drives the scope over
 [REST](rest.md) instead. The source folder, the one
-holding `lumaviewpro.py` and `data/`, is your program's installation (`root` below),
-and the shipped live folder `./capture` is under it. The logs are under the
+holding `lumaviewpro_qt.py` and `data/`, is your program's installation
+(`root` below), and the shipped live folder `./capture` is under it. The logs are under the
 source folder `lumascope` is imported from ([Logging](#logging)).
 
 ### Settings

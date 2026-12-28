@@ -717,7 +717,8 @@ class LumaViewProApp(TooltipMixin, App):
 
         self.icon = build_file('data/icons/icon.png')
 
-        # Window title: version + build timestamp
+        # Window title: version + build timestamp, and which window this is,
+        # since the one a person runs is Qt's.
         _title_version = version
         try:
             _build_ts = _env.build_timestamp
@@ -725,7 +726,7 @@ class LumaViewProApp(TooltipMixin, App):
                 _title_version = f'{version} ({_build_ts})'
         except AttributeError:
             pass
-        self.title = f'LumaViewPro {_title_version}'
+        self.title = f'LumaViewPro {_title_version} (Kivy)'
         logger.info(f'[LVP Main  ] Window title: {self.title}')
 
         from kivy.core.window import Window

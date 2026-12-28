@@ -103,13 +103,13 @@ REM --- Create run.bat using venv Python ---
 >"%PROJECT_DIR%\run.bat" (
     echo @echo off
     echo cd /d "%%~dp0"
-    echo call "%%~dp0venv\Scripts\python.exe" lumaviewpro.py %%*
+    echo call "%%~dp0venv\Scripts\python.exe" lumaviewpro_qt.py %%*
 )
 
 >"%PROJECT_DIR%\run_simulate.bat" (
     echo @echo off
     echo cd /d "%%~dp0"
-    echo call "%%~dp0venv\Scripts\python.exe" lumaviewpro.py --simulate %%*
+    echo call "%%~dp0venv\Scripts\python.exe" lumaviewpro_qt.py --simulate %%*
 )
 
 :done

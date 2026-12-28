@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""LumaViewPro's experimental Qt window (PySide6).
+"""LumaViewPro's window, in Qt (PySide6).
 
     python lumaviewpro_qt.py --simulate
 
@@ -280,7 +280,7 @@ def main(argv: list[str]) -> int:
             host = QtHost(
                 HostOptions(
                     installation_path=installation_path,
-                    title=f'LumaViewPro {title_version} (Qt)',
+                    title=f'LumaViewPro {title_version}',
                     simulate=arguments.simulate,
                     simulated=simulated,
                     skip_motion=arguments.skip_startup_motion,
