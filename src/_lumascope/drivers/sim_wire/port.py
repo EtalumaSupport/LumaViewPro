@@ -205,14 +205,12 @@ class _Process:
             os.close(faults_r)
 
     def end(self) -> None:
+        """End the process and close its pipes but its output, which its
+        reader closes (`_read_loop`)."""
         if self.proc.poll() is None:
             self.proc.kill()
         self.proc.wait()
-        for close in (
-            lambda: os.close(self.faults_w),
-            self.proc.stdin.close,
-            self.proc.stdout.close,
-        ):
+        for close in (lambda: os.close(self.faults_w), self.proc.stdin.close):
             try:
                 close()
             except OSError:
@@ -237,16 +235,19 @@ class _Life:
 
 
 def _read_loop(board_ref: 'weakref.ref[EmulatedBoard]', process: _Process) -> None:
-    fd = process.proc.stdout.fileno()
-    while True:
-        try:
-            chunk = os.read(fd, 4096)
-        except OSError:
-            chunk = b''
-        board = board_ref()
-        if board is None or not board._from_process(process, chunk):
-            return
-        del board
+    """Read the process's output until it ends, then close it. Closed by
+    anyone else while this reader was still to read, its number would go to
+    the next board's pipe, and this reader would take that board's output."""
+    with process.proc.stdout as output:
+        while True:
+            try:
+                chunk = os.read(output.fileno(), 4096)
+            except OSError:
+                chunk = b''
+            board = board_ref()
+            if board is None or not board._from_process(process, chunk):
+                return
+            del board
 
 
 class EmulatedBoard:
