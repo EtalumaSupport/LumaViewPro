@@ -49,7 +49,14 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers.firmware_packages import FirmwarePackage
 from _lumascope.drivers.serial_backend import SERIAL_PORT_ERRORS, SerialBackend
-from _lumascope.drivers.unit_file import migrated, unit_file_bytes
+from _lumascope.drivers.unit_file import (
+    FIELD_UNIT_FILE,
+    MOTOR_UNIT_FILE,
+    judged,
+    migrated,
+    stated_in,
+    unit_file_bytes,
+)
 from _lumascope.lib.lumascope_error import system_words
 
 # Under LVP, never ``__name__``: a session's logging hangs the bundle on
@@ -66,11 +73,6 @@ TRIED = 'tried'
 
 # The board's calibration, which the 5.0 LED build states it took as ``cal=1``.
 _CALIBRATION = 'cal.json'
-
-# The unit's file, the one the 5.0 motor build reads (its ``UNIT_FILE``).
-MOTOR_UNIT_FILE = 'motorconfig2.json'
-# The field firmware's, which stays on the board, unread by a 5.0 build.
-_FIELD_UNIT_FILE = 'motorconfig.json'
 
 _CODE_SUFFIXES = ('.py', '.mpy')
 
@@ -172,19 +174,26 @@ def install_motor_build(
 
 def read_unit_file(folder: pathlib.Path) -> bytes:
     """The unit's ``motorconfig2.json`` in ``folder``, which may be a
-    backup's ``files`` folder: no other file of it is read.
+    backup's ``files`` folder: no other file of it is read. It is judged
+    (`unit_file.judged`) and given as the board is to hold it.
 
     Raises:
-        FirmwareUpdateFailedError: ``no_unit_file``, before any board is
-            touched.
+        FirmwareUpdateFailedError: ``no_unit_file`` or
+            ``unit_file_refused``, before any board is touched.
     """
     try:
-        return (folder / MOTOR_UNIT_FILE).read_bytes()
+        data = (folder / MOTOR_UNIT_FILE).read_bytes()
     except OSError as ex:
         raise FirmwareUpdateFailedError(
             'no_unit_file',
             f'{folder / MOTOR_UNIT_FILE} cannot be read ({system_words(ex)})',
             board='motor',
+        ) from ex
+    try:
+        return unit_file_bytes(judged(data))
+    except ValueError as ex:
+        raise FirmwareUpdateFailedError(
+            'unit_file_refused', f'{folder / MOTOR_UNIT_FILE}: {ex}', board='motor'
         ) from ex
 
 
@@ -203,11 +212,11 @@ def board_unit_file(backend: SerialBackend, port: str) -> tuple[bytes, tuple[str
     """
     with _session(backend, port, 'motor') as files:
         held = _read(files, 'motor').names
-        name = MOTOR_UNIT_FILE if MOTOR_UNIT_FILE in held else _FIELD_UNIT_FILE
+        name = MOTOR_UNIT_FILE if MOTOR_UNIT_FILE in held else FIELD_UNIT_FILE
         if name not in held:
             raise FirmwareUpdateFailedError(
                 'no_unit_file',
-                f'the board holds no {MOTOR_UNIT_FILE} and no {_FIELD_UNIT_FILE} to make it from',
+                f'the board holds no {MOTOR_UNIT_FILE} and no {FIELD_UNIT_FILE} to make it from',
                 board='motor',
             )
         try:
@@ -217,13 +226,10 @@ def board_unit_file(backend: SerialBackend, port: str) -> tuple[bytes, tuple[str
     if name == MOTOR_UNIT_FILE:
         return data, ()
     try:
-        field = json.loads(data)
-        if not isinstance(field, dict):
-            raise ValueError('it is not an object')
-        made = migrated(field)
+        made = migrated(stated_in(data))
     except ValueError as ex:
         raise FirmwareUpdateFailedError(
-            'unit_file_not_made', f"the board's {_FIELD_UNIT_FILE}: {ex}", board='motor'
+            'unit_file_not_made', f"the board's {FIELD_UNIT_FILE}: {ex}", board='motor'
         ) from ex
     return unit_file_bytes(made.unit), made.notes
 

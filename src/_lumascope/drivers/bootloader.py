@@ -453,7 +453,7 @@ def bring_up(
 
     Raises:
         FirmwareUpdateFailedError: ``no_unit_file``,
-            ``unit_file_not_made``, ``backup_failed`` or
+            ``unit_file_refused``, ``unit_file_not_made``, ``backup_failed`` or
             ``board_holds_a_folder`` before anything on the board changes,
             or the install's step that failed.
         BoardBootloaderError: the runtime image refused before anything is

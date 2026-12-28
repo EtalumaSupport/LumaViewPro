@@ -41,7 +41,7 @@ except (OSError, ValueError):
 
 
 def _config(arguments):
-    if 'axes' not in _unit:
+    if 'Axis Present' not in _unit:
         raise wire.Refused(wire.SAFETY, 'no axes')
     return ''
 

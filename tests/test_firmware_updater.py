@@ -35,12 +35,18 @@ from _lumascope.drivers.firmware_updater import (
     restore_board,
 )
 from _lumascope.drivers.serial_backend import PYSERIAL, PyserialBackend
+from _lumascope.drivers.unit_file import unit_file_bytes
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.protocol_scripted import ScriptedBoard
 from tests.board_file_ports.stub_builds import STUB_BUILD, STUB_LED, STUB_UID, stub_package
 
-# A unit's file the motor stub takes: Z marked present.
-UNIT_FILE = b'{"axes": ["Z"]}'
+# A unit's file the motor stub takes, as `read_unit_file` gives one.
+UNIT = {
+    'Axis Present': {'X': 0, 'Y': 0, 'Z': 1, 'T': 0},
+    'Z Module': 'EL-1210',
+    'Fan': {'HiLo': 'fitted', 'PWM': 'none'},
+}
+UNIT_FILE = unit_file_bytes(UNIT)
 
 
 class _FilePorts(PyserialBackend):
@@ -363,6 +369,17 @@ def test_a_unit_folder_without_its_unit_file_is_refused(tmp_path):
     assert str(told.value).startswith("The motor board's firmware was not updated")
 
 
+def test_a_unit_folder_whose_unit_file_the_board_could_not_take_is_refused(tmp_path):
+    (tmp_path / MOTOR_UNIT_FILE).write_text(json.dumps({**UNIT, 'Z Module': 'EL-1200'}))
+
+    with pytest.raises(FirmwareUpdateFailedError) as told:
+        read_unit_file(tmp_path)
+
+    assert told.value.reason == 'unit_file_refused'
+    assert 'EL-1200' in str(told.value)
+    assert 'Nothing on the board was changed' in str(told.value)
+
+
 @pytest.mark.firmware_tier
 def test_a_bare_motor_board_ends_holding_the_build_and_the_unit_file_alone(board, tmp_path):
     """The unit's folder is a backup's: of its code, markers, other unit
@@ -426,7 +443,8 @@ def test_a_motor_board_that_runs_the_build_and_cannot_be_used_fails_the_install(
     nothing: its unit file was not taken, told in the board's own reason, or
     a motor driver failed its check, told by axis."""
     told = {}
-    for unit_file in (b'not a unit file', b'{"axes": ["Z"], "drivers": "X:uv_cp,Y:uv_cp"}'):
+    drivers_failed = json.dumps({**UNIT, 'drivers': 'X:uv_cp,Y:uv_cp'}).encode()
+    for unit_file in (b'not a unit file', drivers_failed):
         with pytest.raises(FirmwareUpdateFailedError) as raised:
             install_motor_build(
                 _FilePorts(),

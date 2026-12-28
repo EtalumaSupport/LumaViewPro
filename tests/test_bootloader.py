@@ -35,6 +35,13 @@ from tests.uf2_images import (
 
 INFO_RP2350 = 'UF2 Bootloader v1.0\nModel: Raspberry Pi RP2350\nBoard-ID: RP2350\n'
 
+# A unit's file the board would take.
+_UNIT_FILE = b"""{
+    "Axis Present": {"X": 0, "Y": 0, "Z": 1, "T": 0},
+    "Z Module": "EL-1210",
+    "Fan": {"HiLo": "fitted", "PWM": "none"}
+}"""
+
 # A firmware no session enters: it catches the Ctrl-C the entry sends, as
 # the 5.0 builds before the Ctrl-C build did.
 CATCHES_CTRL_C = b"""import time
@@ -442,7 +449,7 @@ def test_bring_up_given_the_erase_image_as_its_runtime_is_refused_before_any_boa
     tmp_path,
 ):
     (tmp_path / 'unit').mkdir()
-    (tmp_path / 'unit' / 'motorconfig2.json').write_text('{}')
+    (tmp_path / 'unit' / 'motorconfig2.json').write_bytes(_UNIT_FILE)
     said = []
 
     with pytest.raises(BoardBootloaderError) as told:
@@ -466,7 +473,7 @@ def test_a_board_holding_a_folder_is_refused_before_it_is_sent_to_its_bootloader
     (motor_board / 'main.py').write_bytes(b'pass\n')
     (motor_board / 'lib').mkdir()
     (tmp_path / 'unit').mkdir()
-    (tmp_path / 'unit' / 'motorconfig2.json').write_text('{}')
+    (tmp_path / 'unit' / 'motorconfig2.json').write_bytes(_UNIT_FILE)
 
     with pytest.raises(FirmwareUpdateFailedError) as told:
         bootloader.bring_up(

@@ -428,7 +428,7 @@ class CameraFirmwareMissingError(Fault, Exception):
 
 
 # What each way a board's firmware update can fail says, by its reason: the
-# first six leave the board as it was, the rest come after the install has
+# first seven leave the board as it was, the rest come after the install has
 # begun. ``{board}`` is the board, ``{detail}`` what failed, in the drivers'
 # words.
 _UPDATE_FAILED_WORDS: Mapping[str, str] = {
@@ -436,6 +436,11 @@ _UPDATE_FAILED_WORDS: Mapping[str, str] = {
         "The {board} board's firmware was not updated: it needs the unit's file the firmware "
         'reads, and {detail}. Nothing on the board was changed. Please send a support report to '
         'Etaluma support.'
+    ),
+    'unit_file_refused': (
+        "The {board} board's firmware was not updated: the unit's file prepared for it is not one "
+        'the firmware can use ({detail}). Nothing on the board was changed. Please correct the '
+        'file, then try again.'
     ),
     'unit_file_not_made': (
         "The {board} board's firmware was not updated: the unit's file the firmware reads could "
@@ -532,9 +537,11 @@ class FirmwareUpdateFailedError(Fault, Exception):
     computer fails it too. The words say whether the board was changed and,
     once its files are backed up, where the backup is.
 
-    Outcomes, the first six with nothing on the board changed:
+    Outcomes, the first seven with nothing on the board changed:
         ``'no_unit_file'`` -- the unit's file the build reads could not be
             read from the folder named for it, or the board holds none.
+        ``'unit_file_refused'`` -- the unit's file in the folder named for
+            it is not one the board would take.
         ``'unit_file_not_made'`` -- the unit's file could not be made from
             the field one the board holds.
         ``'backup_failed'`` -- the port could not be opened, the board could

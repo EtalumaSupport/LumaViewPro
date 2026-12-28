@@ -18244,9 +18244,11 @@ Not a `HardwareError`: a backup that cannot be written to this
 computer fails it too. The words say whether the board was changed and,
 once its files are backed up, where the backup is.
 
-Outcomes, the first six with nothing on the board changed:
+Outcomes, the first seven with nothing on the board changed:
     `'no_unit_file'` -- the unit's file the build reads could not be
         read from the folder named for it, or the board holds none.
+    `'unit_file_refused'` -- the unit's file in the folder named for
+        it is not one the board would take.
     `'unit_file_not_made'` -- the unit's file could not be made from
         the field one the board holds.
     `'backup_failed'` -- the port could not be opened, the board could
@@ -18293,7 +18295,7 @@ Outcomes, the first six with nothing on the board changed:
 - `board`: The board updated, as its build names it (`led`, `motor`).
 - `backup`: The folder holding the board's files as they were, or None when the update failed before it held them.
 
-Reasons `backup_damaged`, `backup_failed`, `board_holds_a_folder`, `calibration_not_taken`, `drivers_not_ok`, `firmware_did_not_answer`, `firmware_did_not_start`, `folders_not_restored`, `install_failed`, `install_not_begun`, `no_unit_file`, `not_the_board_asked`, `not_the_build_installed`, `not_the_firmware_restored`, `runtime_differs`, `runtime_not_changed`, `runtime_not_supported`, `unit_file_not_made`, `unit_file_not_taken`: no cause, REST 500.
+Reasons `backup_damaged`, `backup_failed`, `board_holds_a_folder`, `calibration_not_taken`, `drivers_not_ok`, `firmware_did_not_answer`, `firmware_did_not_start`, `folders_not_restored`, `install_failed`, `install_not_begun`, `no_unit_file`, `not_the_board_asked`, `not_the_build_installed`, `not_the_firmware_restored`, `runtime_differs`, `runtime_not_changed`, `runtime_not_supported`, `unit_file_not_made`, `unit_file_not_taken`, `unit_file_refused`: no cause, REST 500.
 
 <a id="FirmwareUpdateRecordError"></a>
 ### `lumascope.FirmwareUpdateRecordError`
@@ -20195,6 +20197,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-unexpected_error"></a>`unexpected_error` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- | The sweep raised; its cause is chained. |
 | <a id="reason-unit_file_not_made"></a>`unit_file_not_made` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-unit_file_not_taken"></a>`unit_file_not_taken` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
+| <a id="reason-unit_file_refused"></a>`unit_file_refused` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-unit_file_unusable"></a>`unit_file_unusable` | fault | -- | reported, never an answer | Motor Controller Unit File Not Usable | -- | -- | The motor board is up and cannot take its axes from its unit file. |
 | <a id="reason-unknown_save_encoding"></a>`unknown_save_encoding` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) | -- |
 | <a id="reason-unreadable_input_frame"></a>`unreadable_input_frame` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- | A frame could not be read. |
