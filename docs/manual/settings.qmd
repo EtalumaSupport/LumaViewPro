@@ -230,12 +230,6 @@ Max. The camera and the live image aren't slowed.
 [1 to 3600]{.range setting="video.max_duration_s"} seconds, default [300]{.default setting="video.max_duration_s"}. Recording stops automatically at the limit;
 press Record again to stop sooner.
 
-#### The fastest frame rate on screen
-
-[Display max FPS]{.guilabel} is the maximum frame rate of the live image display: 1 to 60, or Max, which
-draws every frame. Default: [30]{.default setting="live_view_fps"}. Lower values reduce the load on the
-computer. Recordings and captures aren't affected.
-
 #### How long a captured image stays on screen {#sec-capture-shown}
 
 [Capture shown (s)]{.guilabel} is how many seconds a still or a composite
