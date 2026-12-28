@@ -280,7 +280,7 @@ def door_for(function: Callable, *, bound: bool) -> _Door:
         NameError: an annotation names something no module under
             ``src/_lumascope/modules/`` defines.
     """
-    hints = typing.get_type_hints(function, localns=_names())
+    hints = wire_encoding.resolved_hints(function, _names())
     member = function.__qualname__
     parameters = list(inspect.signature(function).parameters.values())
     positional: list[tuple[str, _Check, str] | None] = []
@@ -344,7 +344,7 @@ def refuse_fields_of_another_type(record: object) -> None:
     cls = type(record)
     checks = _field_checks.get(cls)
     if checks is None:
-        hints = typing.get_type_hints(cls, localns=_names())
+        hints = wire_encoding.resolved_hints(cls, _names())
         checks = tuple(
             (field.name, _check(hints[field.name]), _declared(hints[field.name]))
             for field in dataclasses.fields(cls)
