@@ -27,7 +27,7 @@ from _lumascope.modules.protocol_post_processing_helper import (
 from _lumascope.modules.tiling_config import TilingGrids
 
 from _lumascope.lvp_logger import logger
-from _lumascope.modules.cell_count import CellCount
+from _lumascope.modules.cell_count import CellCount, DenoisedImage
 from _lumascope.modules.cell_count_method import CellCountMethod, from_saved_form, saved_form
 from _lumascope.modules.common_utils import causes_in_words, read_table
 from _lumascope.modules.python_values import python_values
@@ -169,7 +169,9 @@ class CellCountImage:
     with them.
 
     Attributes:
-        pixels: The stored pixels, values verbatim (right-aligned, dtype kept).
+        pixels: The stored pixels, values verbatim (right-aligned, dtype
+            kept). Not to be changed in place: what a count made of them is
+            kept with the image for the next count of it.
         significant_bits: Their payload depth, by which a 16-bit image is
             scaled to the 8 bits the count reads.
         channel: The key name of the channel the image was taken in, or
@@ -184,6 +186,12 @@ class CellCountImage:
     significant_bits: int
     channel: str | None
     pixel_size_um: float | None
+    # The image denoised, by fluorescent setting, each made at the first
+    # count that needs it. It depends on nothing else a method holds, and a
+    # new image, a ``replace`` of this one included, starts with none.
+    _denoised: dict[bool, DenoisedImage] = dataclasses.field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
 
 def read_cell_count_image(path: str | os.PathLike) -> CellCountImage:
@@ -504,13 +512,20 @@ class PostProcessing:
         """
         if pixels_per_um is None:
             _refuse_size_filters_without_a_scale(method, name)
+        fluorescent = method.fluorescent_mode
+        denoised = image._denoised.get(fluorescent)
+        if denoised is None:
+            denoised = image._denoised[fluorescent] = self._cell_count.denoise(
+                image.pixels,
+                image.significant_bits,
+                baked=image.channel in channel_record.release_catalog(),
+                fluorescent=fluorescent,
+            )
         return self._cell_count.process_image(
-            image=image.pixels,
+            image=denoised,
             settings=saved_form(method),
-            significant_bits=image.significant_bits,
             pixels_per_um=pixels_per_um,
             include_images=include_images,
-            baked=image.channel in channel_record.release_catalog(),
             color=color,
         )
 

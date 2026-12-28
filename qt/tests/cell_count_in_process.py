@@ -71,8 +71,8 @@ def _asking_buttons(panel) -> list:
     return [by_words[words] for words in _ASKING]
 
 
-class _HeldDenoise:
-    """The count's own denoise, held at its start until ``let_go``, so a check acts while a count is going."""
+class _HeldCount:
+    """The count's search for outlines, which every count makes, held at its start until ``let_go``, so a check acts while a count is going."""
 
     def __init__(self, real) -> None:
         self._real = real
@@ -102,11 +102,11 @@ def test_a_press_returns_while_its_count_is_going(session, panel, image_file, mo
     assert outlined != plain
     buttons = _asking_buttons(panel)
     apply = buttons[1]
-    real = cv2.fastNlMeansDenoising
+    real = cv2.findContours
 
     def press_and_look(press, shown_meanwhile) -> None:
-        held = _HeldDenoise(real)
-        monkeypatch.setattr(cv2, 'fastNlMeansDenoising', held)
+        held = _HeldCount(real)
+        monkeypatch.setattr(cv2, 'findContours', held)
         try:
             press()
             pump_until(app, held.reached.is_set)

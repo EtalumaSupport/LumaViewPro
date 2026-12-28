@@ -1,5 +1,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 
+import dataclasses
 import math
 from collections.abc import Mapping
 
@@ -10,6 +11,22 @@ import skimage
 import _lumascope.modules.image_utils as image_utils
 from _lumascope.modules.channel_record import GRAY, Color
 from _lumascope.modules.settings_transformer import SettingsTransformer
+
+
+@dataclasses.dataclass(frozen=True)
+class DenoisedImage:
+    """An image as a count reads it, its denoise done: all a count takes from the image and its fluorescent setting.
+
+    Attributes:
+        shown: The image in 8 bits, which the outlines are drawn on a copy of.
+        gray: Its mono, inverted when the image is not fluorescent, so the
+            objects are bright; the intensities are measured on it.
+        denoised: ``gray`` denoised, which the threshold is taken on.
+    """
+
+    shown: np.ndarray
+    gray: np.ndarray
+    denoised: np.ndarray
 
 
 class CellCount:
@@ -150,24 +167,44 @@ class CellCount:
 
         return filtered_region_info, filtered_contours
 
-    def process_image(
-        self,
-        image: np.ndarray,
-        settings: Mapping,
-        significant_bits: int,
-        pixels_per_um: float | None,
-        include_images: list[str] | str | None = None,
-        *,
-        baked: bool,
-        color: Color | None,
-    ) -> tuple[dict, dict]:
-        """Count the objects in *image* and answer the images asked for.
+    def denoise(
+        self, image: np.ndarray, significant_bits: int, *, baked: bool, fluorescent: bool
+    ) -> DenoisedImage:
+        """The steps of a count from the stored pixels to the denoised mono: the slow part, and the same for every threshold and filter.
 
         Args:
             baked: The image is one channel's, so a color image's planes are
                 that channel's mono times its color and it is read by its
                 brightest plane; else as ``rgb_image_to_gray`` reads any
                 color image, by its one populated plane or its luminance.
+            fluorescent: The objects are bright on a dark background; else
+                the mono is inverted.
+        """
+        if image.dtype != np.uint8:
+            if image.dtype == np.uint16:
+                image = image_utils.convert_to_8bit(image, significant_bits=significant_bits)
+            else:
+                raise NotImplementedError(f'Unable to process image of type {image.dtype}')
+
+        gray = image_utils.rgb_image_to_gray(image=image, baked=baked)
+        if not fluorescent:
+            gray = cv2.bitwise_not(gray)
+        return DenoisedImage(shown=image, gray=gray, denoised=cv2.fastNlMeansDenoising(gray))
+
+    def process_image(
+        self,
+        image: DenoisedImage,
+        settings: Mapping,
+        pixels_per_um: float | None,
+        include_images: list[str] | str | None = None,
+        *,
+        color: Color | None,
+    ) -> tuple[dict, dict]:
+        """Count the objects in *image* and answer the images asked for.
+
+        Args:
+            image: The image as ``denoise`` made it, for the fluorescent
+                setting of *settings*.
             color: The color of the channel the image was taken in, which a
                 mono image is shown in, or None when it states none (shown
                 gray). The outlines are drawn in the color that stands out
@@ -175,12 +212,6 @@ class CellCount:
         """
         if include_images is None:
             include_images = ['filtered_contours']
-
-        if image.dtype != np.uint8:
-            if image.dtype == np.uint16:
-                image = image_utils.convert_to_8bit(image, significant_bits=significant_bits)
-            else:
-                raise NotImplementedError(f'Unable to process image of type {image.dtype}')
 
         if include_images == 'all':
             include_images = [
@@ -197,17 +228,10 @@ class CellCount:
             settings=settings, pixels_per_um=pixels_per_um
         )
 
-        gray_image = image_utils.rgb_image_to_gray(image=image, baked=baked)
-
-        if digital_settings['context']['fluorescent_mode'] is False:
-            # Invert the image
-            gray_image = cv2.bitwise_not(gray_image)
+        gray_image, denoised_img = image.gray, image.denoised
 
         if 'gray' in include_images:
             return_images['gray'] = gray_image
-
-        # Denoise
-        denoised_img = cv2.fastNlMeansDenoising(gray_image)
 
         if 'denoised' in include_images:
             return_images['denoised'] = denoised_img
@@ -229,7 +253,7 @@ class CellCount:
         )
 
         if 'unfiltered_contours' in include_images:
-            return_images['unfiltered_contours'] = _outlined(image, contours, color)
+            return_images['unfiltered_contours'] = _outlined(image.shown, contours, color)
 
         # Labeling
         # int32: a 16-bit label stops at 65,535 and folds every object past
@@ -255,7 +279,7 @@ class CellCount:
         )
 
         if 'filtered_contours' in include_images:
-            return_images['filtered_contours'] = _outlined(image, filtered_contours, color)
+            return_images['filtered_contours'] = _outlined(image.shown, filtered_contours, color)
 
         return return_images, filtered_region_info
 

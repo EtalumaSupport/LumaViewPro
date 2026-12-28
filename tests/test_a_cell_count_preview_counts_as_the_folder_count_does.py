@@ -16,6 +16,7 @@ import datetime
 import csv
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 
@@ -62,6 +63,39 @@ def _capture(path, pixel_size_um):
         white_bits=None,
     )
     return path
+
+
+def test_a_threshold_change_recounts_the_image_denoised_once(session, monkeypatch):
+    """The denoise, the count's slow part, is made once per fluorescent setting and kept with the image."""
+    denoised = []
+    real = cv2.fastNlMeansDenoising
+
+    def counted(gray, *args, **kwargs):
+        denoised.append(gray)
+        return real(gray, *args, **kwargs)
+
+    # Two objects of two brightnesses, so each threshold keeps its own.
+    field = np.full((64, 64), 20, dtype=np.uint8)
+    field[8:20, 8:20] = 120
+    field[30:56, 30:56] = 230
+    kept = CellCountImage(field, 8, LED1, 0.5)
+    methods = [
+        CellCountMethod(fluorescent_mode=fluorescent, threshold_pct=threshold)
+        for fluorescent in (True, False)
+        for threshold in (20, 70)
+    ]
+    fresh = [
+        session.post_processing.preview_cell_count(CellCountImage(field, 8, LED1, 0.5), method)
+        for method in methods
+    ]
+    assert fresh[0].counts != fresh[1].counts
+
+    monkeypatch.setattr(cv2, 'fastNlMeansDenoising', counted)
+    again = [session.post_processing.preview_cell_count(kept, method) for method in methods]
+    assert len(denoised) == 2
+    for a, b in zip(again, fresh, strict=True):
+        assert a.counts == b.counts
+        assert np.array_equal(a.image, b.image)
 
 
 def test_a_preview_of_a_color_image_leaves_its_pixels_as_they_were(session):

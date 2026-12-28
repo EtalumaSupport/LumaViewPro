@@ -28,7 +28,7 @@ def _significant_bits_param(func):
 
 SEAM_FUNCS = [
     CellCountImage,
-    CellCount.process_image,
+    CellCount.denoise,
     image_save.prepare_image_for_saving,
     image_save.save_image,
 ]
