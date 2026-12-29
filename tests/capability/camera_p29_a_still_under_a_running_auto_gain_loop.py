@@ -29,8 +29,6 @@ loop and the LED are off at the end. Nothing is saved.
 
 The simulated camera's loop follows the light at about the pace an LS850T's did,
 so the probe runs whole there; how a body's loop moves, only a body answers.
-A still straight after a light change is wrong today, on the simulator as on
-the scope: a void on the simulator, a failed check on a scope.
 """
 
 import argparse
@@ -41,7 +39,7 @@ import threading
 import time
 import traceback
 
-from harness import HARDWARE, check, figure, hardware_session, make_session, report, void
+from harness import HARDWARE, check, figure, hardware_session, make_session, report
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.frame_validity import Counter, Credit, FrameValiditySource
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
@@ -323,8 +321,7 @@ def _probe(session, args):
                 }
             )
         figure('todays_still_after_a_light_change', still_rows)
-        judged = check if HARDWARE else void
-        judged(
+        check(
             f"today's still straight after a light change is within {STILL_PCT} % of a settled one",
             all(abs(r['off_settled_pct']) < STILL_PCT for r in still_rows),
             f'worst {_worst([r["off_settled_pct"] for r in still_rows])} %',

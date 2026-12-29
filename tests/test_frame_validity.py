@@ -116,10 +116,14 @@ class TestMultipleSources:
         fv = FrameValidity(_frames)
         for source in FrameValidity.SKIP_FRAMES:
             fv.invalidate(source, began_ns=None)
-        max_skip = max(FrameValidity.SKIP_FRAMES.values())
-        assert fv.owed().frames == max_skip
-        for _ in range(max_skip):
+        # Auto-gain's settle is counted once every other change is in force.
+        ceiling = FrameValidity.SKIP_FRAMES['auto_gain']
+        others = max(n for s, n in FrameValidity.SKIP_FRAMES.items() if s != 'auto_gain')
+        assert fv.owed().frames == ceiling
+        for _ in range(others + ceiling - 1):
             fv.count_frame(_f(), by=Counter.GRAB)
+        assert fv.owed().frames == 1
+        fv.count_frame(_f(), by=Counter.GRAB)
         assert fv.owed().frames == 0
 
 
@@ -482,7 +486,8 @@ class TestAutoGainSettle:
         assert judged.fields()['steady_after'] == change.credits[-1].seq - change.at_seq
 
     def test_a_loop_still_ringing_at_its_ceiling_is_met_by_the_ceiling(self):
-        fv, credited = _arm_under(_V3_2X_RINGS)
+        # The recorded ringing, over and over: on the bench it died down at 31.
+        fv, credited = _arm_under(_V3_2X_RINGS[5:21] * 4)
         change = fv.changes()['auto_gain']
 
         assert credited == change.rule.skip
@@ -498,7 +503,7 @@ class TestAutoGainSettle:
         assert credited is not None and credited > 4, credited
 
     def test_frames_reporting_only_their_gain_meet_it_at_its_ceiling(self):
-        _, credited = _arm_under(((6.28, 100000.0),) * 25, chunks=('Gain',))
+        _, credited = _arm_under(((6.28, 100000.0),) * 65, chunks=('Gain',))
 
         assert credited == FrameValidity.SKIP_FRAMES['auto_gain']
 
@@ -524,6 +529,68 @@ class TestAutoGainSettle:
 
         assert rule.skip == 24
         assert rule.steady == FrameValidity.STEADY_RULES['auto_gain']
+
+
+class TestARunningLoopsSettle:
+    """While the auto-gain loop runs, any other change starts its settle afresh."""
+
+    def _settled(self):
+        """A loop armed and held still: nothing owed."""
+        fv = FrameValidity(_frames)
+        fv.invalidate('auto_gain', began_ns=None)
+        self._steady(fv, 5)
+        assert fv.owed().frames == 0
+        return fv
+
+    @staticmethod
+    def _steady(fv, count):
+        for _ in range(count):
+            frame = delivered_frame(
+                _PIXELS, seq=_frames.arrive(), chunks={'Gain': 0.0, 'ExposureTime': 5000.0}
+            )
+            fv.count_frame(frame, by=Counter.GRAB)
+
+    def test_a_light_change_is_followed_by_a_whole_settle_counted_once_it_is_in_force(self):
+        """The frames the light itself waits show the scene as it was, so
+        none of them counts toward the loop holding still on the new one."""
+        fv = self._settled()
+        fv.invalidate('led', began_ns=None)
+
+        self._steady(fv, FrameValidity.SKIP_FRAMES['led'])
+        assert fv.changes()['auto_gain'].credits == ()
+        self._steady(fv, 4)
+        assert fv.owed().frames > 0
+        self._steady(fv, 1)
+        assert fv.owed().frames == 0
+
+    def test_a_gain_write_does_not_hold_the_settle_back(self):
+        """The settle reads gain from the frame, so an arm's own gain change
+        adds no frame to it."""
+        fv = self._settled()
+        fv.invalidate('gain', began_ns=None)
+        self._steady(fv, 5)
+        assert fv.owed().frames == 0
+
+    def test_a_moves_stop_starts_it_again(self):
+        """Frames taken as the axis moves show no settled scene."""
+        fv = self._settled()
+        fv.set_settle_check(lambda source: idle[0])
+        idle = [False]
+        fv.invalidate('xy_move', began_ns=None)
+        self._steady(fv, 10)
+        idle[0] = True
+        fv.motion_settled('xy_move', host_clock.steady_ns(), moving_seen_ns=None)
+
+        self._steady(fv, FrameValidity.SKIP_FRAMES['xy_move'] + 4)
+        assert fv.owed().frames > 0
+        self._steady(fv, 1)
+        assert fv.owed().frames == 0
+
+    def test_a_change_after_the_loops_end_waits_for_itself_alone(self):
+        fv = self._settled()
+        fv.end('auto_gain')
+        fv.invalidate('led', began_ns=None)
+        assert fv.owed().frames == FrameValidity.SKIP_FRAMES['led']
 
 
 class TestCaptureTimeChunkVerification:

@@ -438,6 +438,10 @@ class FrameValidity:
     Each hardware state change source has a configurable number of frames
     that must be skipped before the camera output reflects the new state.
     Motion sources additionally require physical completion (axis stopped).
+
+    While the camera's auto-gain loop runs, every other change starts its
+    settle afresh: the loop then moves to a new exposure, so a settle met
+    on the scene before the change says nothing of the scene after it.
     """
 
     # Per-source shipped frame counts (camera pipeline flush), and the
@@ -462,8 +466,9 @@ class FrameValidity:
         # dark frame. At 10 a dim brightfield scene (low LED current, gain
         # starting at 0) often had not converged when the frame was grabbed
         # -- the capture came out dark; on a daA3840 a field far brighter
-        # than its stored setting still rings past 20.
-        FrameValiditySource.AUTO_GAIN: 20,
+        # than its stored setting still rings past 20, and after a 4 times
+        # light change its loop held still at 33 and 45 frames.
+        FrameValiditySource.AUTO_GAIN: 60,
         # Geometry / format changes restart the grab engine or realloc the
         # camera buffer; the pipeline needs frames to flush the old
         # geometry before a capture reflects the new one. Conservative
@@ -572,6 +577,9 @@ class FrameValidity:
         self._changes: dict[str, Change] = {}
         self._pending: set[str] = set()
         self._settle_check_fn = None  # Optional: (source) -> bool
+        # Whether the camera's auto-gain loop runs: from its change being
+        # recorded until its end, its settle met or not.
+        self._loop_running = False
         self._target_values = {}  # source -> requested value (for chunk-match)
         self._last_counted_seq = None  # ordinal of the last counted frame
         # Each source's rule; its shipped count until
@@ -723,6 +731,10 @@ class FrameValidity:
             self._changes[source] = entry
             self._pending.add(source)
             self._invalidation_counts[source] = self._invalidation_counts.get(source, 0) + 1
+            if source == FrameValiditySource.AUTO_GAIN:
+                self._loop_running = True
+            else:
+                self._restart_loop_settle_unlocked()
             # Snapshot for the trace while the lock is still held. Reading any
             # of this back afterwards lets another thread's invalidate supply
             # it, and the row then describes a state no write produced.
@@ -732,6 +744,27 @@ class FrameValidity:
             self._trace_rows([('invalidate', source, '', at_seq, rule.skip, pending_count)])
         return entry
 
+    def _restart_loop_settle_unlocked(self) -> None:
+        """Start a running auto-gain loop's settle afresh, unmet. Call with ``_lock`` held.
+
+        Not counted in ``invalidation_counts``: the change that restarted it is.
+        """
+        if not self._loop_running:
+            return
+        source = FrameValiditySource.AUTO_GAIN
+        now = host_clock.steady_ns()
+        self._changes[source] = Change(
+            source=source,
+            at_seq=self._frames_delivered(),
+            written_ns=now,
+            earliest_ns=now,
+            rule=self._rules[source],
+            credits=(),
+            needs_in_force=False,
+            in_force_ns=None,
+        )
+        self._pending.add(source)
+
     def end(self, source: FrameValiditySource) -> None:
         """Record that what ``source``'s change waits for has ended, its count unmet.
 
@@ -740,9 +773,12 @@ class FrameValidity:
         own write records the change a frame must wait for. The change
         stays the source's, its ``at_seq`` kept, met by its end
         (``Change.ended_seq``), so a frame after the end counts for it and
-        nothing waits on it. A change already met, or none, is left as it is.
+        nothing waits on it. A change already met, or none, is left as it is;
+        either way no later change starts the loop's settle again.
         """
         with self._lock:
+            if source == FrameValiditySource.AUTO_GAIN:
+                self._loop_running = False
             change = self._changes.get(source)
             if change is None or source not in self._pending:
                 return
@@ -763,6 +799,11 @@ class FrameValidity:
         source; a source clears once its skip count has been met that way. A
         motion source's count starts at its stop, so it clears only when the
         settle check passes and frames after the stop met the count.
+
+        A frame counts toward the auto-gain settle only once every other
+        change is in force: before that, the loop can hold still on the
+        scene as it was. Gain and exposure are left out, since the settle
+        reads both from the frame itself.
 
         Args:
             frame: The camera's frame record, whole, so its ordinal and the
@@ -795,6 +836,13 @@ class FrameValidity:
                 self._frame_counter += 1
                 settled = []
                 events = []
+                # Read before this frame is credited to anything: the frame
+                # that brings the last change into force is not itself after it.
+                scene_in_force = not self._pending - {
+                    FrameValiditySource.AUTO_GAIN,
+                    FrameValiditySource.GAIN,
+                    FrameValiditySource.EXPOSURE,
+                }
                 for source in self._pending:
                     pending = self._changes[source]
                     # What a source publishes is frames STILL NEEDED -- a count
@@ -809,6 +857,7 @@ class FrameValidity:
                         frame_seq > pending.at_seq
                         and not (pending.needs_in_force and pending.in_force_ns is None)
                         and pending.remaining > 0
+                        and (scene_in_force or source != FrameValiditySource.AUTO_GAIN)
                         and (not pending.credits or frame_seq > pending.credits[-1].seq)
                     )
                     if credited:
@@ -1047,7 +1096,8 @@ class FrameValidity:
         again, so its frame count is met only by frames that arrived after
         the stop. A frame that arrived during the move was exposed while the
         axis could still move. A later stamp, from a later write of the axis
-        settled, starts the count again from there.
+        settled, starts the count again from there. A running auto-gain loop
+        has followed the move, so its settle starts afresh there too.
 
         Args:
             source: The motion source of the axis whose state was written.
@@ -1082,6 +1132,7 @@ class FrameValidity:
             )
             self._changes[source] = change
             self._pending.add(source)
+            self._restart_loop_settle_unlocked()
             at_seq = change.at_seq
             pending_count = len(self._pending)
         if profile_trace.ENABLE_PROFILE_TRACE:

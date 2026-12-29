@@ -48,6 +48,7 @@ from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     AutoGainNotSettledError,
+    AutoGainStillMovingNotice,
     CameraSettingFailedError,
     CameraSettingUnsupportedError,
     ControlSessionRefusedError,
@@ -136,6 +137,11 @@ class AutoGainConvergence(enum.StrEnum):
         minimum -- the scene is too bright for the range.
     FAILED: the camera reported no usable achieved value, so the capture
         ran without an exposure/gain evidence gate.
+    NOT_SETTLED: a capture took its frame while the loop was still moving,
+        or after the scene changed under its lock, so the frame may be too
+        dark or too bright; it says so in place of any limit state, which
+        claims a loop that arrived. Only a capture answers it, never
+        ``lock_auto_gain``.
     The limit states are outcomes, not failures: the frame is saved with
     the achieved values and a run continues.
     """
@@ -144,6 +150,7 @@ class AutoGainConvergence(enum.StrEnum):
     AT_MAXIMUM = 'at_maximum'
     AT_MINIMUM = 'at_minimum'
     FAILED = 'failed'
+    NOT_SETTLED = 'not_settled'
 
 
 # How near an axis's limit the achieved value is still at it: an exposure is
@@ -390,7 +397,7 @@ class AutoGainLock:
             loop off: ``STEADY``, the loop held still; ``COUNT``, it met the
             ceiling without; ``END``, the lock came before either (an
             autofocus or a session locking a live arm). None when no arm was
-            recorded, or the loop's off was refused before the settle was met.
+            recorded, or the loop's off was refused, so it may still run.
     """
 
     state: AutoGainConvergence | None
@@ -417,7 +424,7 @@ class AutoGainLock:
         if reached != (self.exposure_ms is not None):
             raise ValueError(
                 f'AutoGainLock in state {self.state!r} carries the achieved values '
-                'exactly when it reached them (CONVERGED, AT_MAXIMUM, AT_MINIMUM); '
+                'exactly when it reached them (every state but FAILED); '
                 f'got exposure_ms={self.exposure_ms!r} gain_db={self.gain_db!r}'
             )
 
@@ -1397,6 +1404,7 @@ class CameraAPI:
         force_invalidate: tuple[FrameValiditySource, ...] = (),
         targets: tuple[tuple[FrameValiditySource, float | None], ...] = (),
         force_clear: tuple[FrameValiditySource, ...] = (),
+        ends: tuple[FrameValiditySource, ...] = (),
         cache_update: dict[str, object] | None = None,
         target_from_result: tuple[FrameValiditySource, ...] = (),
         holds: tuple[str, ...] = (),
@@ -1478,6 +1486,12 @@ class CameraAPI:
                 maintenance stays outside the applied gate). Clear-only by
                 construction: an unconditional write can only ever drop a
                 target, never record one for a possibly-rejected value.
+            ends: Sources whose change the write ends when it applied
+                (``FrameValidity.end``): turning the auto-gain loop off ends
+                its settle. Ended before ``force_invalidate`` fires, or the
+                write's own changes would start again the settle it ends; a
+                refused write ends nothing, so they do start it again for a
+                loop that may still run.
             cache_update: Keys to write into the ``_camera_cache`` snapshot when
                 the write was applied.
             target_from_result: Sources whose chunk target is taken from the
@@ -1566,6 +1580,9 @@ class CameraAPI:
             if refusal is not None and self.camera_removed:
                 raise _camera_not_connected(member) from ex
             raise
+        else:
+            for source in ends:
+                self._frame_validity.end(source)
         finally:
             for source in force_invalidate:
                 self._frame_validity.invalidate(source, began_ns=began_ns)
@@ -2392,6 +2409,7 @@ class CameraAPI:
                 force_clear=(FrameValiditySource.GAIN,)
                 if arm_settle
                 else (FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
+                ends=() if arm_settle else (FrameValiditySource.AUTO_GAIN,),
                 # Continuous auto-gain runs the camera's exposure loop with it.
                 cache_update={'auto_gain': mode, 'auto_exposure': mode},
             )
@@ -2401,11 +2419,6 @@ class CameraAPI:
                     rejected.__cause__
                 )
             raise
-        if not state:
-            # The loop is off, so its arm's settle has nothing left to wait
-            # for; the off's own GAIN and EXPOSURE changes are what a frame
-            # waits on now.
-            self._frame_validity.end(FrameValiditySource.AUTO_GAIN)
         with self._state_lock:
             self._auto_gain_arm = (
                 _AutoGainArm(arm, resume_after_capture, ceiling_ms) if arm_settle else None
@@ -2440,12 +2453,12 @@ class CameraAPI:
                 ),
                 force_invalidate=(FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
                 force_clear=(FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
+                # The refused arm still recorded its settle; with the loop off
+                # there is none to wait for.
+                ends=(FrameValiditySource.AUTO_GAIN,),
                 cache_update={'auto_gain': CameraAutoMode.OFF, 'auto_exposure': CameraAutoMode.OFF},
             )
             mode = CameraAutoMode.OFF
-            # The refused arm still recorded its settle; with the loop off
-            # there is none to wait for.
-            self._frame_validity.end(FrameValiditySource.AUTO_GAIN)
         except CameraSettingFailedError as not_off:
             self._report_refused_write(not_off)
             mode = not_off.in_effect
@@ -2481,7 +2494,7 @@ class CameraAPI:
             satisfied_when_absent=AutoGainLock(state=None),
         )
 
-    def _lock_auto_gain_impl(self) -> AutoGainLock:
+    def _lock_auto_gain_impl(self, *, tell: bool = True) -> AutoGainLock:
         """Turn a standing continuous auto-gain arm into locked manual values.
 
         The camera's auto loop chose an exposure and gain the caller never
@@ -2494,8 +2507,14 @@ class CameraAPI:
         from the cache the disarm just resynced from hardware; with no frame
         under the arm within a grab's bound, the lock found nothing usable.
 
-        Returns an AutoGainLock; ``state`` is None when no arm was
-        recorded, and nothing was written.
+        Args:
+            tell: Tell an attended user what the lock found. A capture may
+                lock more than once before it keeps a frame, so it passes
+                False and tells its last lock's outcome itself.
+
+        Returns:
+            An AutoGainLock; ``state`` is None when no arm was recorded, and
+            nothing was written.
         """
         with self._state_lock:
             arm, self._auto_gain_arm = self._auto_gain_arm, None
@@ -2545,7 +2564,8 @@ class CameraAPI:
                 settings=settings,
                 settle=settle,
             )
-            self._notify_auto_gain_outcome(lock)
+            if tell:
+                self._notify_auto_gain_outcome(lock)
             return lock
         exp_ms = float(exp_ms)
         gain = float(gain)
@@ -2578,7 +2598,8 @@ class CameraAPI:
             stored_exposure_ms=stored_exposure_after_lock(exp_ms, floor),
             settle=settle,
         )
-        self._notify_auto_gain_outcome(lock)
+        if tell:
+            self._notify_auto_gain_outcome(lock)
         return lock
 
     def _notify_auto_gain_outcome(self, lock: AutoGainLock) -> None:
@@ -2600,6 +2621,8 @@ class CameraAPI:
             outcome = ExposureAtMaximumNotice(lock.max_exposure_ms, lock.settings.max_gain_db)
         elif lock.state == AutoGainConvergence.AT_MINIMUM:
             outcome = ExposureAtMinimumNotice(lock.settings.min_exposure_ms)
+        elif lock.state == AutoGainConvergence.NOT_SETTLED:
+            outcome = AutoGainStillMovingNotice()
         elif lock.state == AutoGainConvergence.FAILED:
             outcome = AutoGainNotSettledError()
         else:
@@ -2658,23 +2681,39 @@ class CameraAPI:
         """
         notifications.report_outcome(rejection, solicited=False, category='Camera')
 
-    def _resume_auto_gain_impl(self, lock: AutoGainLock) -> None:
-        """Re-arm continuous auto-gain after a capture locked a live-view arm."""
-        if lock.state is None or not lock.resume_after_capture or lock.settings is None:
-            return
+    def _auto_gain_stands(self) -> bool:
+        """Whether a continuous auto-gain arm is standing, for a capture to lock."""
+        with self._state_lock:
+            return self._auto_gain_arm is not None
+
+    def _resume_auto_gain_impl(self, lock: AutoGainLock, *, to_settle_again: bool = False) -> bool:
+        """Re-arm continuous auto-gain after a capture locked it; whether it was.
+
+        Args:
+            lock: What the capture's lock found, and how its loop was armed.
+            to_settle_again: The capture goes on under the loop, on a scene
+                that changed after the lock, so a protocol step's arm is
+                turned back on too; otherwise only a live-view arm is.
+        """
+        if lock.state is None or lock.settings is None:
+            return False
+        if not (lock.resume_after_capture or to_settle_again):
+            return False
         # Run after the capture's frame is in hand, often from its finally, so
         # nothing here is raised over that frame. A camera that went has no arm
         # to resume, as an off is satisfied without one: the removal is told
         # by the camera's status and by the next command that meets it.
         rearm = self._asking_for_the_camera(self._set_auto_gain_impl, 'set_auto_gain', None)
         try:
-            rearm(lock.settings, resume_after_capture=True)
+            rearm(lock.settings, resume_after_capture=lock.resume_after_capture)
         except (
             CameraSettingFailedError,
             HardwareCommandRefusedError,
             ControlSessionRefusedError,
         ) as not_rearmed:
             self._report_refused_write(not_rearmed)
+            return False
+        return True
 
     @api(sets='auto_exposure', admitted_by=(Admission.LANE_CALL,))
     def set_auto_exposure(self, mode: SettableAutoMode) -> CameraAutoMode | None:
@@ -5491,6 +5530,8 @@ class CameraAPI:
                 refusal=refused,
                 force_invalidate=(FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
                 force_clear=(FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
+                # It replaces a standing arm's loop, whose settle ends with it.
+                ends=(FrameValiditySource.AUTO_GAIN,),
                 # The one-shot runs both loops once, and the camera turns them
                 # off when it is done: until a read finds Off, it is still
                 # running.

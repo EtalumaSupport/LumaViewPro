@@ -347,6 +347,23 @@ class ExposureAtMinimumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
         )
 
 
+class AutoGainStillMovingNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """An image was taken while auto-gain was still adjusting, so its exposure may be wrong.
+
+    Its record says so (``auto_gain_convergence`` ``not_settled``).
+    """
+
+    title = 'Auto-Gain Still Adjusting'
+    notice_level = NoticeLevel.CAUTION
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'auto_gain_still_moving': None}
+
+    def __init__(self):
+        super().__init__(
+            'Auto-gain was still adjusting when this image was taken, so it may be too dark '
+            'or too bright. Please wait for the live view to hold steady, then take it again.'
+        )
+
+
 class CapturePositionNotRecordedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """A still was saved, without its well or position, because X or Y is unknown."""
 

@@ -11859,7 +11859,7 @@ The result of locking an auto-gain arm.
 - <a id="AutoGainLock.gain_db"></a>`gain_db`: `float | None = None` -- The gain the auto loop reached, in dB, written back as the manual gain; None exactly when `exposure_ms` is.
 - <a id="AutoGainLock.max_exposure_ms"></a>`max_exposure_ms`: `float | None = None` -- The exposure ceiling the camera was armed with, in ms: `settings.max_exposure_ms` held to the camera's range, so it differs from the stored value when the camera cannot reach it; None when the arm had none.
 - <a id="AutoGainLock.settings"></a>`settings`: `AutoGainSettings | None = None` -- The auto-gain settings the arm was armed with, used to re-arm it; None when no arm was recorded.
-- <a id="AutoGainLock.settle"></a>`settle`: `MetBy | None = None` -- How the arm's settle ended, read once the lock turned the loop off: `STEADY`, the loop held still; `COUNT`, it met the ceiling without; `END`, the lock came before either (an autofocus or a session locking a live arm). None when no arm was recorded, or the loop's off was refused before the settle was met.
+- <a id="AutoGainLock.settle"></a>`settle`: `MetBy | None = None` -- How the arm's settle ended, read once the lock turned the loop off: `STEADY`, the loop held still; `COUNT`, it met the ceiling without; `END`, the lock came before either (an autofocus or a session locking a live arm). None when no arm was recorded, or the loop's off was refused, so it may still run.
 - <a id="AutoGainLock.state"></a>`state`: `AutoGainConvergence | None` -- Where the arm landed; None when no arm was recorded, so nothing was locked and nothing was written to the camera.
 - <a id="AutoGainLock.stored_exposure_ms"></a>`stored_exposure_ms`: `float | None = None` -- The exposure a caller stores as the channel's manual setting after the lock: `exposure_ms` raised to the arm's `min_exposure_ms`, so a stored setting never makes near-black captures of ordinary scenes; `exposure_ms` keeps what the camera reached. None when `exposure_ms` is.
 
@@ -16732,6 +16732,11 @@ AT_MINIMUM: exposure at or below the class usable floor and gain at its
     minimum -- the scene is too bright for the range.
 FAILED: the camera reported no usable achieved value, so the capture
     ran without an exposure/gain evidence gate.
+NOT_SETTLED: a capture took its frame while the loop was still moving,
+    or after the scene changed under its lock, so the frame may be too
+    dark or too bright; it says so in place of any limit state, which
+    claims a loop that arrived. Only a capture answers it, never
+    `lock_auto_gain`.
 The limit states are outcomes, not failures: the frame is saved with
 the achieved values and a run continues.
 
@@ -16739,6 +16744,7 @@ the achieved values and a run continues.
 - `at_maximum`
 - `at_minimum`
 - `failed`
+- `not_settled`
 
 <a id="AutoGainProfile"></a>
 ### `lumascope.AutoGainProfile`
@@ -20205,6 +20211,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-argument_not_on_board"></a>`argument_not_on_board` | refusal | request | REST 422 | Fault Not Injectable | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-auto_exposure_unsupported"></a>`auto_exposure_unsupported` | refusal | request | REST 422 | Not Available on This Camera | -- | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) | -- |
 | <a id="reason-auto_gain_not_settled"></a>`auto_gain_not_settled` | fault | -- | reported, never an answer | Auto-Gain Did Not Settle | -- | -- | Auto-gain locked with no usable exposure or gain from the camera. |
+| <a id="reason-auto_gain_still_moving"></a>`auto_gain_still_moving` | notice | -- | reported, never an answer | Auto-Gain Still Adjusting | caution | -- | An image was taken while auto-gain was still adjusting, so its exposure may be wrong. |
 | <a id="reason-auto_gain_unsupported"></a>`auto_gain_unsupported` | refusal | request | REST 422 | Not Available on This Camera | -- | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) | -- |
 | <a id="reason-autofocus_failed"></a>`autofocus_failed` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- | A single-autofocus run's autofocus did not find focus. |
 | <a id="reason-autofocus_not_started"></a>`autofocus_not_started` | fault | -- | reported, never an answer | Autofocus Not Started | -- | -- | A single-autofocus run's autofocus was refused before the stage moved, its first window reaching past Z's travel. |

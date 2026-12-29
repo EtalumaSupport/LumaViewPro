@@ -55,6 +55,7 @@ from _lumascope.modules.frame_validity import (
     FrameValidity,
     FrameValiditySource,
     Judgment,
+    MetBy,
 )
 from _lumascope.modules.image_utils import ImageStatistics
 from _lumascope.modules.lumascope_api.camera import (
@@ -179,6 +180,17 @@ class _FeedMark:
             f'handed over {self.handed_over}->{now.handed_over}, '
             f'stored {self.stored}->{now.stored}; {last_stored}'
         )
+
+
+def _not_settled(lock: AutoGainLock) -> AutoGainLock:
+    """``lock`` as a capture states it when its loop had not settled on the scene pictured.
+
+    It stands in place of a limit state, which claims a loop that arrived; a
+    lock with no usable values stays ``FAILED``.
+    """
+    if lock.state == AutoGainConvergence.FAILED:
+        return lock
+    return dataclasses.replace(lock, state=AutoGainConvergence.NOT_SETTLED)
 
 
 def _counted_by(change: Change) -> str:
@@ -869,7 +881,11 @@ class ImagingAPI:
         re-derives its expectations (dark floor included), and re-grabs.
         The drain-and-recheck deadline bounds that loop -- a sustained
         invalidation stream raises ``'deadline_expired'`` in bounded time
-        instead of an open-ended hold. The deadline clock
+        instead of an open-ended hold. A standing auto-gain arm is locked
+        once its loop has held still on the scene as it is; a scene that
+        changes after that turns the loop back on to settle again. A settle
+        never refuses a capture: when its time is spent the loop is locked
+        where it is, and the frame's record says ``NOT_SETTLED``. The deadline clock
         suspends while commanded motion is still physically settling
         (motion has its own authoritative completion signal, and a frame
         budget must not out-vote it), and it governs only the drain and
@@ -929,7 +945,8 @@ class ImagingAPI:
         # with the floor it is a recording's whole wait (``_settle_limit``).
         frame_cost_s = max(exposure_s, self._CAPTURE_DEADLINE_MIN_FRAME_PERIOD_S)
         n_entry, settle_limit_s = self._settle_limit(exclude_sources, frame_cost_s)
-        deadline_s = settle_limit_s + sum_count * (frame_cost_s + sum_delay_s) + timeout_s
+        picture_s = sum_count * (frame_cost_s + sum_delay_s) + timeout_s
+        deadline_s = settle_limit_s + picture_s
         # Pause-and-resume accounting: an interval is charged to the budget
         # only when no commanded motion was still settling at the check.
         # Charging suspended intervals would expire the budget across one
@@ -956,8 +973,7 @@ class ImagingAPI:
                 }
 
         def _deadline_expired_error(where: str) -> CaptureFailedError:
-            if lock is not None:
-                self._camera._resume_auto_gain_impl(lock)
+            _release_the_lock()
             logger.warning(
                 f'[SCOPE API ] capture_still: capture DEADLINE EXPIRED '
                 f'({where}) -- active={_clock["active"]:.3f}s > '
@@ -974,10 +990,57 @@ class ImagingAPI:
         # counts how many times the window was dirtied and re-run.
         drain_iterations = 0
         recheck_cycles = 0
-        # A standing auto-gain arm is locked once, after its settle drains
-        # and before the grab; the loop then re-enters so the lock's own
+        # A standing auto-gain arm is locked after its settle drains and
+        # before the grab; the loop then re-enters so the lock's own
         # setter writes drain and the gate sees the locked targets.
         lock: AutoGainLock | None = None
+        # The scene the lock was made on, and whether the time this capture
+        # has for the loop to settle is spent: from then on it is locked
+        # where it is, and no later change turns it back on.
+        scene_locked: dict[FrameValiditySource, int] = {}
+        settle_time_spent = False
+        but_the_loop = (*exclude_sources, FrameValiditySource.AUTO_GAIN)
+        not_the_scene = (*but_the_loop, FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE)
+
+        def _counts(exclude: tuple[FrameValiditySource, ...]) -> dict[FrameValiditySource, int]:
+            return {
+                s: c
+                for s, c in self._frame_validity.invalidation_counts.items()
+                if s not in exclude
+            }
+
+        def _give_the_picture_its_time() -> None:
+            # The settle may have used the budget, so what is left to do, the
+            # changes still owed but the loop's and the picture, keeps its own.
+            nonlocal deadline_s
+            deadline_s = max(
+                deadline_s,
+                _clock['active'] + self._settle_limit(but_the_loop, frame_cost_s)[1] + picture_s,
+            )
+
+        def _release_the_lock(*, kept: bool = False) -> None:
+            # Every end of the capture but a removal, whose raise is its
+            # report: what its last lock found is told once, and a live
+            # view's loop is turned back on. A loop not settled is told of
+            # the image it exposed, so only of one that was kept.
+            if lock is None:
+                return
+            if kept or lock.state != AutoGainConvergence.NOT_SETTLED:
+                self._camera._notify_auto_gain_outcome(lock)
+            if kept and lock.state == AutoGainConvergence.NOT_SETTLED:
+                logger.warning(
+                    '[AG CONVERGE] not settled: the still was taken with auto-gain still '
+                    f'moving, at exposure={lock.exposure_ms:.3f} ms gain={lock.gain_db:.2f} dB'
+                )
+            self._camera._resume_auto_gain_impl(lock)
+
+        def _settle_time_is_spent() -> bool:
+            nonlocal settle_time_spent
+            if not settle_time_spent and _clock['active'] > settle_limit_s:
+                settle_time_spent = True
+                _give_the_picture_its_time()
+            return settle_time_spent
+
         while True:
             if _deadline_expired():
                 raise _deadline_expired_error('recheck-top')
@@ -995,8 +1058,7 @@ class ImagingAPI:
             try:
                 mapping = self._clock_mapping_for_record()
             except HardwareError:
-                if lock is not None:
-                    self._camera._resume_auto_gain_impl(lock)
+                _release_the_lock()
                 raise
 
             # Snapshot the invalidation counters BEFORE the drain: any
@@ -1006,11 +1068,7 @@ class ImagingAPI:
             # counters are immune to frames settling the pending state
             # (that erasure is exactly why pending-state snapshots cannot
             # do this job).
-            counts_before = {
-                s: c
-                for s, c in self._frame_validity.invalidation_counts.items()
-                if s not in exclude_sources
-            }
+            counts_before = _counts(exclude_sources)
 
             # Drain stale frames until every change is met by its source's
             # rule (``FrameValidity.owed``), and a move until its axis
@@ -1021,8 +1079,18 @@ class ImagingAPI:
             # lock's write-back then waits its own counts. Each drained grab
             # passes its frame whole so a frame concurrently counted by
             # the preview poller is not counted twice.
-            while not self.changes_in_force(exclude_sources):
-                if _deadline_expired():
+            while True:
+                # Read before the check, so a change landing after it is not
+                # taken for one the loop settled on.
+                scene = _counts(not_the_scene)
+                if self.changes_in_force(exclude_sources):
+                    break
+                expired = _deadline_expired()
+                if lock is None and self._camera._auto_gain_stands() and _settle_time_is_spent():
+                    if self.changes_in_force(but_the_loop):
+                        break
+                    expired = _deadline_expired()
+                if expired:
                     raise _deadline_expired_error('drain-loop')
                 drain_mark = _FeedMark.read(self._driver)
                 drained = self._driver.grab_new_capture(timeout_s=grab_timeout_s)
@@ -1045,15 +1113,18 @@ class ImagingAPI:
                     if removed:
                         # The raise is the report: nothing to re-arm.
                         raise _camera_not_connected(member)
-                    if lock is not None:
-                        self._camera._resume_auto_gain_impl(lock)
+                    _release_the_lock()
                     raise CaptureFailedError('no_frame')
 
             if lock is None:
                 # The lock consumes the arm under _state_lock and reports
                 # state None when nothing stood; no unguarded peek first.
-                lock = self._camera._lock_auto_gain_impl()
+                lock = self._camera._lock_auto_gain_impl(tell=False)
                 if lock.state is not None:
+                    scene_locked = scene
+                    if settle_time_spent or lock.settle == MetBy.COUNT:
+                        lock = _not_settled(lock)
+                    _give_the_picture_its_time()
                     continue
 
             # The dark-floor expectation is the API's own fact, derived
@@ -1094,12 +1165,21 @@ class ImagingAPI:
             # only a clean-window failure is raised as a genuine one. Compare
             # spans both key sets: a source's first-ever invalidation adds a
             # key the snapshot lacks.
-            counts_after = {
-                s: c
-                for s, c in self._frame_validity.invalidation_counts.items()
-                if s not in exclude_sources
-            }
-            if counts_after != counts_before:
+            dirtied = _counts(exclude_sources) != counts_before
+            if lock.state is not None and _counts(not_the_scene) != scene_locked:
+                # The loop was locked on a scene that is no longer there. A
+                # capture with settle time left settles on the new one; past
+                # it, or with the loop refused, the picture is taken under
+                # the lock it has.
+                _deadline_expired()
+                if not _settle_time_is_spent() and self._camera._resume_auto_gain_impl(
+                    lock, to_settle_again=True
+                ):
+                    lock = None
+                    recheck_cycles += 1
+                    continue
+                lock = _not_settled(lock)
+            if dirtied:
                 recheck_cycles += 1
                 continue
             break
@@ -1163,8 +1243,8 @@ class ImagingAPI:
                 _api_log.log(VERBOSE, _capture_line(grabbed, record, previous_seq))
             _record_capture_info()
         finally:
-            if lock is not None and not removed:
-                self._camera._resume_auto_gain_impl(lock)
+            if not removed:
+                _release_the_lock(kept=record is not None)
         if failed is not None:
             raise failed.error(member)
         return CapturedStill(image=grabbed.image, record=record)
@@ -1662,7 +1742,7 @@ class ImagingAPI:
         # while the worker is still legitimately grinding. It also scales
         # with the settle work already pending at submit, and must dominate
         # the body's own drain-and-recheck deadline -- otherwise a deep
-        # legitimate drain (a 20-frame auto-gain settle at the luminescence
+        # legitimate drain (a 60-frame auto-gain settle at the luminescence
         # exposure ceiling) surfaces to the caller as an executor
         # TimeoutError instead of the body's own 'deadline_expired'.
         frame_cost_s = max(

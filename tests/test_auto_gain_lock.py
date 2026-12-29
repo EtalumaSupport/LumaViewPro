@@ -37,6 +37,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.drivers.camera import AutoGainProfile, ImageHandlerBase
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.modules.lumascope_api import Lumascope
+from _lumascope.modules.frame_validity import FrameValidity
 from _lumascope.modules.lumascope_api.camera import (
     AutoGainConvergence,
     AutoGainSettings,
@@ -341,7 +342,7 @@ def test_live_view_arm_resumes_after_capture():
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=True)
     assert imaging._capture_still_impl(timeout_s=1.0, member='capture_still').image is not None
     assert cam.get_auto_gain_mode() == 'Continuous'
-    assert imaging._frame_validity.owed().frames == 20
+    assert imaging._frame_validity.owed().frames == FrameValidity.SKIP_FRAMES['auto_gain']
 
     imaging, camera, cam = _build(ae_lands_on_ms=62.0)
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=False)

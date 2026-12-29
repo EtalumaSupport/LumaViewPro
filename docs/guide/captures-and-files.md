@@ -321,7 +321,11 @@ because its frames held still states `steady_after`, the frames handed
 over after the change when they did: the arm waits until the brightness
 the frames' own reported gain and exposure give holds within its rule's
 [`SteadyRule`](../api-reference.md#SteadyRule) tolerance over its window,
-and its `skip` is only the ceiling, for a loop that never holds still.
+and its `skip` is only the ceiling, for a loop that never holds still. While
+auto-gain runs, every other change starts that settle afresh, so a still
+straight after a light change or a move waits for auto-gain to follow it. A
+still whose time ran out first is kept, and its `auto_gain_convergence` says
+`not_settled`: it may be too dark or too bright.
 
 Read a saved file's record with `read_file_record`, or keep the `SavedStill`
 or the run's record the capture answered. A `SavedStill` carries no scale:

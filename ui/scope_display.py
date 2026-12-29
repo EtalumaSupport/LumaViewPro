@@ -618,7 +618,8 @@ class ScopeDisplay(Image):
         frame arriving after a switch to a short one was judged against the
         short one. Stage motion is not part of
         it -- a move does not change the frame cadence, and a stutter while the
-        stage jogs is exactly what a viewer sees.
+        stage jogs is exactly what a viewer sees. With auto-gain on, its loop
+        following the move is a camera-side change like any other.
 
         Who was late: ``camera=`` is the longest gap between the arrivals of
         two frames picked up in a row, and ``skipped=`` the frames the camera
@@ -685,7 +686,9 @@ class ScopeDisplay(Image):
         one's. The changes are compared by when each was recorded
         (``recorded_changes``), so a second change of the same source differs.
         Stage motion is left out of both: a move leaves the frame cadence
-        alone, so the slow-frame check keeps judging while the stage jogs.
+        alone, so the slow-frame check keeps judging while the stage jogs,
+        except with auto-gain on: its loop follows the move, which changes the
+        exposure and so the cadence, and the check pauses until it settles.
         """
         motion = FrameValidity.MOTION_SOURCES
         recorded = {
