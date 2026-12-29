@@ -7807,8 +7807,8 @@ frames per second.
 Waits its turn behind queued camera work, then up to 170 s for its answer.
 
 The camera's own figure: Basler's resulting acquisition frame rate,
-IDS's AcquisitionFrameRate maximum, the simulator's pacing rate. The
-FX2 reports none. It is what the camera says it can do, not what
+the rate IDS's AcquisitionFrameRate holds, the simulator's pacing rate.
+The FX2 reports none. It is what the camera says it can do, not what
 reaches the host; what reaches the host is
 `ImagingAPI.delivered_rate`.
 

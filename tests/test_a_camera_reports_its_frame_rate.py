@@ -101,11 +101,13 @@ def _ids(nodes):
     return cam
 
 
-def test_ids_reports_the_acquisition_frame_rate_maximum():
+def test_ids_reports_the_rate_it_runs_at_not_the_most_it_would_take():
+    """Binned, LumaViewPro runs an IDS below its maximum rate, so the maximum
+    is a rate it never delivers. The figures are a U3-34L's at 2x2."""
     node = MagicMock()
-    node.Maximum.return_value = 61.5
-    node.Value.return_value = 12.0
-    assert _ids({'AcquisitionFrameRate': node}).get_resulting_frame_rate() == 61.5
+    node.Maximum.return_value = 66.0
+    node.Value.return_value = 61.9
+    assert _ids({'AcquisitionFrameRate': node}).get_resulting_frame_rate() == 61.9
 
 
 def test_ids_without_the_node_reports_none():
@@ -114,6 +116,6 @@ def test_ids_without_the_node_reports_none():
 
 def test_ids_failed_read_raises():
     node = MagicMock()
-    node.Maximum.side_effect = ids_peak.IOException('peak: read failed')
-    with pytest.raises(HardwareError, match='AcquisitionFrameRate maximum read failed'):
+    node.Value.side_effect = ids_peak.IOException('peak: read failed')
+    with pytest.raises(HardwareError, match='AcquisitionFrameRate read failed'):
         _ids({'AcquisitionFrameRate': node}).get_resulting_frame_rate()

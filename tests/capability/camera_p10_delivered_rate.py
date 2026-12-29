@@ -4,7 +4,9 @@ The camera's own count of frames handed to the host (the stream's delivered
 counter, read by the diagnostic probe before any unpack drops a frame) over a
 10 s window, at each frame size, depth and binning that bounds the rate, with
 what bounded it: the camera's maximum rate, the bandwidth limit and the
-component the camera says limits it, the sensor mode. A window is the camera's
+component the camera says limits it, the sensor mode. Beside them, the rate the
+API answers for the camera (`read_frame_rate_fps`), which is the rate it
+delivers, not the most it would take. A window is the camera's
 rate only when no frame was lost or short of a buffer in it
 (`observed_fps_is_camera_rate`). Beside it, the rate LumaViewPro received
 (`delivered_rate`): the gap between the two is the host's loss.
@@ -31,6 +33,9 @@ from harness import HARDWARE, check, figure, hardware_session, make_session, rep
 from _lumascope.modules.scope_parts import Board
 
 EXPOSURE_MS = 5
+# A 10 s window's count is off by up to a frame at each end, 1.2 % of the
+# slowest row's frames; the 2x2 margin the answer has to show is 6 %.
+ANSWER_WITHIN = 0.02
 WINDOW_S = 10
 SETTLE_S = 3
 
@@ -45,6 +50,7 @@ def _row(scope, label):
         'observed_fps': derived.get('observed_fps'),
         'is_camera_rate': derived.get('observed_fps_is_camera_rate'),
         'lvp_fps': scope.imaging.delivered_rate.frame_rate_fps,
+        'api_answers_fps': scope.camera.read_frame_rate_fps(),
         'fps_max': config.get('acquisition_frame_rate_max', config.get('resulting_frame_rate')),
         'limiter': config.get('dltl_component'),
         'dltl_bps': config.get('dltl_value_bps'),
@@ -74,6 +80,14 @@ def _row(scope, label):
             f'{label}: the camera counts the frames it delivers',
             counted,
             f'camera {scope.capabilities.camera_model!r}, probe errors {probe.get("errors")}',
+        )
+    if HARDWARE and row['is_camera_rate']:
+        answered = row['api_answers_fps']
+        check(
+            f'{label}: the rate the API answers is the rate delivered',
+            answered is not None
+            and abs(answered - row['observed_fps']) <= ANSWER_WITHIN * row['observed_fps'],
+            f'answered {answered}, delivered {row["observed_fps"]}',
         )
     check(f'{label}: LumaViewPro receives frames', row['lvp_fps'] > 0)
     return row

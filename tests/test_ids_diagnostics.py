@@ -370,7 +370,7 @@ class TestReadDiagnosticSnapshot:
         cam = bare_ids_camera()
         nodemap = _snapshot_nodemap()
         nodemap._special = {
-            'AcquisitionFrameRate': _RangeNode(31.4, 31.4),
+            'AcquisitionFrameRate': _RangeNode(29.6, 31.4),
             'DeviceLinkThroughputLimit': _RangeNode(300000000, 420000000),
         }
         nodemap._enums['SensorOperationMode'] = 'Default'
@@ -378,6 +378,7 @@ class TestReadDiagnosticSnapshot:
         cam.get_all_temperatures = lambda: {}
         cam._read_stream_stats = lambda: {}
         snap = cam.read_diagnostic_snapshot(duration_s=0)
+        assert snap['config']['acquisition_frame_rate'] == 29.6
         assert snap['config']['acquisition_frame_rate_max'] == 31.4
         assert snap['config']['dltl_max_bps'] == 420000000
         assert snap['config']['sensor_operation_mode'] == 'Default'
@@ -396,7 +397,7 @@ class TestReadDiagnosticSnapshot:
         cam.get_all_temperatures = lambda: {}
         cam._read_stream_stats = lambda: {}
         snap = cam.read_diagnostic_snapshot(duration_s=0)
-        assert snap['config']['acquisition_frame_rate_max'] == '<missing: CameraReadFailedError>'
+        assert snap['config']['acquisition_frame_rate_max'] == '<missing: IOException>'
         assert snap['config']['width'] == 1900
 
     def test_snapshot_counts_incomplete_and_dropped_frames(self):

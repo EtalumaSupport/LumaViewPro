@@ -1347,10 +1347,9 @@ class IDSCamera(NamedNodeCamera):
         # The ceilings a measured rate runs against, so a reading names what
         # bounded it.
         result['config']['dltl_max_bps'] = self._diag_node_maximum('DeviceLinkThroughputLimit')
-        try:
-            result['config']['acquisition_frame_rate_max'] = self.get_resulting_frame_rate()
-        except HardwareError as e:
-            result['config']['acquisition_frame_rate_max'] = f'<missing: {type(e).__name__}>'
+        result['config']['acquisition_frame_rate_max'] = self._diag_node_maximum(
+            'AcquisitionFrameRate'
+        )
 
         result['temperatures'] = self.get_all_temperatures()
 
@@ -2636,9 +2635,9 @@ class IDSCamera(NamedNodeCamera):
     # it on a format change. Written to the IDS peak documentation, unbenched.
 
     def get_resulting_frame_rate(self) -> float | None:
-        """AcquisitionFrameRate's maximum, live: the rate the current exposure
-        and readout allow. The free run runs at it unbinned and 1 ms of frame
-        time under it binned (``_set_free_run_frame_rate``). See
+        """AcquisitionFrameRate's value, live: the rate the camera runs at,
+        not the maximum it would take, which binned is above the free-run rate
+        (``_set_free_run_frame_rate``). See
         ``Camera.get_resulting_frame_rate``."""
         if not self.active or self.remote_nodemap is None:
             return None
@@ -2646,10 +2645,10 @@ class IDSCamera(NamedNodeCamera):
             node = self._node('AcquisitionFrameRate')
             if node is None:
                 return None
-            return float(node.Maximum())
+            return float(node.Value())
         except _IDS_ERRORS as e:
             raise CameraReadFailedError(
-                f'AcquisitionFrameRate maximum read failed: {type(e).__name__}: {e}'
+                f'AcquisitionFrameRate read failed: {type(e).__name__}: {e}'
             ) from e
 
     def _host_address(self) -> str | None:
