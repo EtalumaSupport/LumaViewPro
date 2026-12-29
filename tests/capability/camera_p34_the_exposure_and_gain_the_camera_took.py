@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Camera P32: how far the exposure and gain a write answers are from what the camera took.
+"""Camera P34: how far the exposure and gain a write answers are from what the camera took.
 
 A camera sets its exposure and gain on steps of its own. The value a write
 answers is the one the API holds and a saved file records, so a write that
@@ -9,8 +9,8 @@ off a round number, written through the API, then read back from the camera.
 The differences are figures for a person to judge. The checks are that every
 write was taken and every read answered.
 
-    python tests/capability/camera_p32_the_exposure_and_gain_the_camera_took.py             # simulator
-    python tests/capability/camera_p32_the_exposure_and_gain_the_camera_took.py --hardware  # the connected scope
+    python tests/capability/camera_p34_the_exposure_and_gain_the_camera_took.py             # simulator
+    python tests/capability/camera_p34_the_exposure_and_gain_the_camera_took.py --hardware  # the connected scope
 
 Nothing is lit or saved, and the stage does not move beyond the bring-up home.
 """

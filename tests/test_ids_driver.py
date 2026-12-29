@@ -2645,7 +2645,7 @@ def _camera_answering_except(*overrides: _SdkNode):
 # the setting its words name)
 _DECIDING_WRITES = {
     'gain': ('Gain', 'SetValue', lambda cam: cam.gain(6.0), 'Gain'),
-    'exposure_t': ('ExposureTime', 'SetValue', lambda cam: cam.exposure_t(10.0), 'Exposure'),
+    'exposure_t': ('ExposureTime', 'SetValue', lambda cam: cam.exposure_t(20.0), 'Exposure'),
     'set_frame_size': (
         'Width',
         'SetValue',

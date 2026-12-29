@@ -24,7 +24,6 @@ from ids_peak import ids_peak_ipl_extension
 from _lumascope.lib import log_helpers
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
 from _lumascope.lib.log_helpers import FRAME_FAULT_QUIET_S, FaultBurst, logger
-from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.lib.real_numbers import is_integer_number
 
 from _lumascope.drivers.camera import (
@@ -2427,22 +2426,16 @@ class IDSCamera(NamedNodeCamera):
         """
         return _ids_delivery_significant_bits(pixel_format or '')
 
-    def exposure_t(self, exposure_ms: float) -> float:
-        """Set exposure. Returns the microseconds actually in effect.
+    def exposure_t(self, exposure_ms: float) -> float | None:
+        """Set the exposure; the grab's wait and the frame rate follow it.
+        See ``NamedNodeCamera.exposure_t``.
 
-        The range is the API's to judge (``CameraAPI.set_exposure_ms``); the
-        request is written as asked, and a value the camera will not take is
-        refused by the SDK (OUT_OF_RANGE), which raises.
-
-        Raises:
-            CameraWriteFailedError: The camera did not take the write.
-            CameraNoAnswerError: the camera did not answer the ExposureTime
-                write, so whether it was applied is not known."""
+        Both are set even when the camera already held the exposure: a camera
+        can come up holding it, with neither yet set for it.
+        """
         # IDS allows changing exposure while acquisition is running --
         # no need for update_camera_config() stop/start cycle.
-        us_value = float(exposure_ms) * 1000
-        self.write_node('ExposureTime', us_value)
-        rate_note = ''
+        in_effect = super().exposure_t(exposure_ms)
         if self.cam_image_handler:
             # Update grab timeout so long exposures don't cause perpetual timeouts.
             self.cam_image_handler.timeout_ms = max(2000, int(exposure_ms * 2 + 500))
@@ -2451,15 +2444,8 @@ class IDSCamera(NamedNodeCamera):
             # later shorter exposure does NOT restore it on its own. Without this
             # the live fps stays stuck at the slow rate set during the long
             # exposure (the "fps does not recover" symptom).
-            rate = self._set_free_run_frame_rate()
-            if rate is not None:
-                rate_note = f' AcquisitionFrameRate->{rate:.1f}fps'
-        _cam_log.log(
-            VERBOSE,
-            f'ids ExposureTime.SetValue({us_value:.0f}us) (={exposure_ms}ms){rate_note}',
-        )
-        logger.debug(f'[CAM Class ] Exposure set to {exposure_ms}ms')
-        return us_value
+            self._set_free_run_frame_rate()
+        return in_effect
 
     def get_sdk_info(self) -> dict:
         """IDS peak SDK provenance (name + version) for diagnostics.
@@ -2553,7 +2539,7 @@ class IDSCamera(NamedNodeCamera):
 
     # grab() and grab_new_capture() inherited from Camera base class
 
-    def gain(self, value: float) -> float:
+    def gain(self, value: float) -> float | None:
         """Set gain. `value` is in dB (LVP's gain unit, shared with the Pylon
         driver). The IDS Gain node is a linear multiplier, so convert
         factor = 10 ** (dB / 20) before writing -- the app's 0 dB floor maps to
@@ -2566,8 +2552,8 @@ class IDSCamera(NamedNodeCamera):
         the camera rejects its own reported maximum gain without the snap.
         Anything past it is written as asked, and the camera refuses it.
 
-        Returns the gain in dB actually written, converted back from the
-        factor.
+        Returns the gain in dB the camera holds, converted back from its
+        factor, never the request. See ``Camera.gain``.
 
         Raises:
             CameraWriteFailedError: No GainSelector entry is offered for
@@ -2599,12 +2585,11 @@ class IDSCamera(NamedNodeCamera):
         for limit in self._bounds('Gain'):
             if math.isclose(factor, limit, rel_tol=_GAIN_ROUND_TRIP_REL_TOL):
                 factor = limit
-        _cam_log.log(
-            VERBOSE, f'ids GainSelector={selector} Gain.SetValue({factor:.3f}) (={value} dB)'
-        )
+        held = self._held_near('Gain', factor, within=1e-3, unit=self._gain_in_db)
+        if held is not None:
+            return held
         self.write_node('Gain', factor)
-        logger.debug(f'[CAM Class ] Gain set to {value} dB ({factor:.3f}x)')
-        return 20.0 * math.log10(factor)
+        return self._read_back('Gain', factor, unit=self._gain_in_db)
 
     # HighConversionGain is a boolean where the firmware has it: present on a
     # U3-34L at 3.95.28444, absent at 3.93.27929. Whether it takes a write

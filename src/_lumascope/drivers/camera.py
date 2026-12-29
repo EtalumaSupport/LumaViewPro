@@ -15,8 +15,9 @@ import numpy as np
 
 from _lumascope.lib import profile_trace
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
-from _lumascope.lib.log_helpers import logger
+from _lumascope.lib.log_helpers import log_to, logger
 from _lumascope.lib.log_helpers import VERBOSE
+from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.lib.sum_depth import summed_significant_bits
 
 from _lumascope.drivers import host_clock
@@ -1977,29 +1978,54 @@ class Camera(ABC):
         """An enumeration node's offered entries through the SDK (``_entries``'s driver part)."""
         raise NotImplementedError(f'{type(self).__name__} has no named settings')
 
-    def _read_back(self, name: str, value: object) -> float | None:
-        """What the node of this name holds after a write of ``value`` it took.
+    def _read_back(
+        self, name: str, value: object, *, unit: Callable[[float], float] = float
+    ) -> float | None:
+        """What the node of this name holds after a write of ``value`` it took, in ``unit``.
 
         A setter that reports the value in effect reads it back, since a node
         may snap the value to its increment. A read that fails follows a
         write the camera took, so it is not a refusal: it answers None, with
-        a WARNING, and the value in effect is unconfirmed.
+        a WARNING, and the value in effect is unconfirmed. So does a value
+        ``unit`` cannot convert (``CameraReadFailedError``).
         """
         try:
             answer = self.read_node(name, 'device')
+            if isinstance(answer, CameraNodeValue):
+                applied = unit(float(answer.value))
+                log_to(
+                    logger,
+                    _cam_log,
+                    level='debug',
+                    message=f'[CAM Class ] {name} set to {applied} (requested {unit(value)})',
+                )
+                return applied
         except CameraReadFailedError as e:
             _cam_log.warning(
                 f'[CAM Class ] {name} {value} written but the read-back failed; '
                 f'the value in effect is unconfirmed: {e}'
             )
             return None
-        if not isinstance(answer, CameraNodeValue):
-            _cam_log.warning(
-                f'[CAM Class ] {name} {value} written but it reads back no value ({answer}); '
-                f'the value in effect is unconfirmed'
-            )
+        _cam_log.warning(
+            f'[CAM Class ] {name} {value} written but it reads back no value ({answer}); '
+            f'the value in effect is unconfirmed'
+        )
+        return None
+
+    def _held_before_a_write(self, name: str, node_map: str = 'device') -> object | None:
+        """What the node of this name holds now, for a setter that may skip its write.
+
+        None when it is not known: no camera is open, the read failed, or the
+        node holds no value. The write then goes and its own answer decides.
+        """
+        if not self.active:
             return None
-        return float(answer.value)
+        try:
+            answer = self.read_node(name, node_map)
+        except CameraReadFailedError as e:
+            logger.debug(f'[CAM Class ] {name} not read before its write; writing: {e}')
+            return None
+        return answer.value if isinstance(answer, CameraNodeValue) else None
 
     def _already(
         self, name: str, value: object, *, within: float = 0.0, node_map: str = 'device'
@@ -2009,22 +2035,38 @@ class Camera(ABC):
         A setter asks it to skip a write that would change nothing (a write
         some bodies take only with the grab stopped, or one sent per frame).
         A number is held when it is within ``within`` of the value (equal,
-        at 0). A read that fails, or a node holding no value, answers False:
-        not known, so the write goes and its own answer decides.
+        at 0). A value not known (``_held_before_a_write``) answers False.
         """
-        if not self.active:
+        held = self._held_before_a_write(name, node_map)
+        if held is None:
             return False
-        try:
-            answer = self.read_node(name, node_map)
-        except CameraReadFailedError as e:
-            logger.debug(f'[CAM Class ] {name} not read before its write; writing: {e}')
-            return False
-        if not isinstance(answer, CameraNodeValue):
-            return False
-        held = answer.value
         if isinstance(value, str) or isinstance(held, str) or not within:
             return held == value
         return abs(float(held) - float(value)) < within
+
+    def _held_near(
+        self, name: str, value: float, *, within: float, unit: Callable[[float], float] = float
+    ) -> float | None:
+        """What the camera holds in the node of this name, in ``unit``, when a write of
+        ``value`` would change nothing; None when the write is due.
+
+        ``_already`` for a setter that answers the value in effect: a camera
+        sets a number on steps of its own, so the held value is the answer,
+        not the ``value`` it is within ``within`` (in ``unit``) of. A value
+        not known, or one ``unit`` cannot convert, answers None.
+        """
+        held = self._held_before_a_write(name)
+        if not is_finite_number(held):
+            return None
+        try:
+            in_effect = unit(float(held))
+        except CameraReadFailedError as e:
+            logger.debug(f'[CAM Class ] {name} not known before its write; writing: {e}')
+            return None
+        if abs(in_effect - unit(value)) >= within:
+            return None
+        _cam_log.log(VERBOSE, f'{type(self).__name__} {name} already {held}; not written')
+        return in_effect
 
     def get_sdk_info(self) -> dict:
         """Return the camera SDK provenance label for diagnostic snapshots.

@@ -131,7 +131,9 @@ class TestExposureShortCircuit(unittest.TestCase):
         """The driver encodes; the API judges. A value under ExposureTime.Min
         is not raised to it here: the camera refuses it."""
         cam = self._cam()
-        cam.active.ExposureTime.GetValue.return_value = 15000.0
+        node = cam.active.ExposureTime
+        node.GetValue.return_value = 15000.0
+        node.SetValue.side_effect = lambda us: setattr(node.GetValue, 'return_value', us)
 
         assert cam.exposure_t(0.005) == 5.0
 

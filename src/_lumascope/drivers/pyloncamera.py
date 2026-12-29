@@ -2674,10 +2674,8 @@ class PylonCamera(NamedNodeCamera):
         the selector (Basler gain.html three-step).
 
         Caller is responsible for ``GainAuto=Off``. A write that would
-        change nothing is skipped, answering the gain already in effect.
-        Otherwise the gain is read back rather than the request echoed:
-        bodies with a Gain increment snap an off-increment value, and the
-        caller records this answer as the gain in effect.
+        change nothing is skipped; either way the answer is the gain the
+        camera holds, never the request.
 
         Returns:
             float | None: See ``Camera.gain``.
@@ -2692,15 +2690,11 @@ class PylonCamera(NamedNodeCamera):
         self.write_node('GainSelector', 'All', if_present=True)
         # Selector is 'All' (written above), so the read matches the
         # requested write. 1e-3 dB is below the Gain increment on ace 2 / dart.
-        if self._already('Gain', float(value), within=1e-3):
-            _cam_log.log(VERBOSE, f'pylon Gain.SetValue({float(value):.3f}) short-circuited')
-            return float(value)
-        _cam_log.log(VERBOSE, f'pylon Gain.SetValue({float(value):.3f})')
+        held = self._held_near('Gain', float(value), within=1e-3)
+        if held is not None:
+            return held
         self.write_node('Gain', float(value))
-        applied = self._read_back('Gain', value)
-        if applied is not None:
-            _log_cam('debug', f'[CAM Class ] Gain set to {applied} (requested {value})')
-        return applied
+        return self._read_back('Gain', float(value))
 
     def _write_arm_limits(
         self,
@@ -2864,41 +2858,6 @@ class PylonCamera(NamedNodeCamera):
         else:
             self._write_auto_modes('Off', 'Off')
         _log_cam('info', f'[CAM Class ] Auto gain once {"enabled" if state else "disabled"}')
-
-    def exposure_t(self, exposure_ms: float) -> float:
-        """Set the camera's exposure time in milliseconds.
-
-        Pylon's ``ExposureTime`` node uses microseconds; this method
-        accepts milliseconds and converts. The range is the API's to judge
-        (``CameraAPI.set_exposure_ms``); a value the camera will not take
-        is refused by the SDK, which raises.
-
-        The microseconds written are RETURNED -- the caller stamps them as
-        the frame-validity chunk target.
-
-        Args:
-            exposure_ms: Exposure time in milliseconds.
-
-        Returns:
-            float: See ``Camera.exposure_t``. Microseconds in effect on both
-                the write and short-circuit paths.
-
-        Raises:
-            CameraWriteFailedError: The camera did not take the write.
-            CameraNoAnswerError: The ExposureTime write timed out; the
-                camera is not marked disconnected.
-        """
-        us_value = float(exposure_ms) * 1000
-        # Short-circuit when already at target us. SDK rounds to its clock
-        # grid so same target ms maps to same us count; 1 us tolerance is
-        # below ExposureTime increment on ace 2 / dart.
-        if self._already('ExposureTime', us_value, within=1.0):
-            _cam_log.log(VERBOSE, f'pylon ExposureTime.SetValue({us_value:.0f}us) short-circuited')
-            return us_value
-        _cam_log.log(VERBOSE, f'pylon ExposureTime.SetValue({us_value:.0f}us) (={exposure_ms}ms)')
-        self.write_node('ExposureTime', us_value)
-        _log_cam('debug', f'[CAM Class ] Exposure set to {exposure_ms}ms')
-        return us_value
 
     def auto_exposure_t(self, state: bool = True) -> None:
         """Enable or disable continuous auto-exposure.

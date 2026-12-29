@@ -463,6 +463,32 @@ class NamedNodeCamera(Camera):
 
     # --- What every named-node camera takes ---
 
+    def exposure_t(self, exposure_ms: float) -> float | None:
+        """Set the exposure, in ms, and answer the microseconds the camera holds.
+
+        The range is the API's to judge (``CameraAPI.set_exposure_ms``): the
+        request is written as asked, and the SDK refuses one the camera will
+        not take. The answer is ``ExposureTime``'s, never the effective
+        exposure ``get_exposure_t`` prefers where a camera states one: a
+        frame's ``ChunkExposureTime`` is matched against it.
+
+        Returns:
+            float | None: See ``Camera.exposure_t``.
+
+        Raises:
+            CameraWriteFailedError: The camera did not take the write.
+            CameraNoAnswerError: The camera did not answer the write, so
+                whether it was applied is not known.
+        """
+        # 1 us is below the ExposureTime increment on ace 2 / dart, and below
+        # the step a U3-34L sets its exposure on.
+        exposure_us = float(exposure_ms) * 1000
+        held = self._held_near('ExposureTime', exposure_us, within=1.0)
+        if held is not None:
+            return held
+        self.write_node('ExposureTime', exposure_us)
+        return self._read_back('ExposureTime', exposure_us)
+
     def set_gev_packet_size(self, size_bytes: int) -> None:
         """Set GevSCPSPacketSize, the GigE stream packet size.
 
