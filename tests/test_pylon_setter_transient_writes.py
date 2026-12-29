@@ -21,6 +21,7 @@ from unittest.mock import MagicMock
 import pytest
 from pypylon import genicam
 
+from _lumascope.drivers.camera_profiles import lookup_profile
 from _lumascope.drivers.exceptions import (
     CameraNoAnswerError,
     CameraReadFailedError,
@@ -86,8 +87,7 @@ def _camera(handle=_WritesFail):
         node.GetInc.return_value = 4
         node.GetMin.return_value = 16
         node.GetMax.return_value = size
-    cam.profile = None  # the default exposure ceiling, well above the 20 ms asked for
-    cam._use_camera_emulation = False
+    cam.profile = lookup_profile('daA3840-45um')
     return cam
 
 

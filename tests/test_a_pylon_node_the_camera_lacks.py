@@ -316,6 +316,7 @@ def _profile():
         exposure_max_us=None,
         pixel_formats=['Mono8'],
         sensor_pitch_um=0.0,
+        driver='pylon',
     )
 
 

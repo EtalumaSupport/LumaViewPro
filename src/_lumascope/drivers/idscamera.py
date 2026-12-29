@@ -1512,26 +1512,16 @@ class IDSCamera(NamedNodeCamera):
             )
 
         # Binning ceiling. Keep a recognized body's CURATED sizes (the
-        # setter cap follows them); for the generic fallback only, derive the
-        # ceiling from the live node so an unrecognized body that supports 4x
-        # is not refused. Advertise the common power-of-two grid up to the
-        # ceiling rather than a contiguous range -- never offer an
-        # intermediate factor (e.g. 3x) the node would reject on SetValue.
-        self._max_binning = max(self.profile.binning_sizes) if self.profile.binning_sizes else 1
+        # setter cap follows them); for the generic fallback only, read the
+        # sizes from the live node so an unrecognized body that supports 4x
+        # is not refused.
         if self._profile_is_generic:
             try:
-                bv_max = int(self._bounds('BinningVertical')[1])
-                bh_max = int(self._bounds('BinningHorizontal')[1])
-                max_bin = min(bv_max, bh_max)
-                if max_bin >= 1:
-                    self._max_binning = max_bin
-                    self.profile.binning_sizes = [s for s in (1, 2, 4, 8, 16) if s <= max_bin]
-                    logger.info(
-                        f'[CAM Class ] Binning ceiling {max_bin}x '
-                        f'(sizes {self.profile.binning_sizes})'
-                    )
+                self.profile.binning_sizes = self._binnings_offered() or [1]
+                logger.info(f'[CAM Class ] Binning sizes read: {self.profile.binning_sizes}')
             except HardwareError as e:
                 logger.debug(f'[CAM Class ] Could not query binning range: {e}')
+        self._max_binning = max(self.profile.binning_sizes) if self.profile.binning_sizes else 1
 
         # One Pylon-parity capability is deliberately NOT resolved here:
         # line-noise reduction (pylon set_line_noise_reduction /

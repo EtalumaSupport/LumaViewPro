@@ -354,6 +354,20 @@ class NamedNodeCamera(Camera):
             return (1, 1)
         return self._read_offered('BinningVertical'), self._read_offered('BinningHorizontal')
 
+    def _binnings_offered(self) -> list[int]:
+        """The binning factors a camera no profile names offers: the powers of two
+        up to its ceiling on both axes.
+
+        Never a factor between them, such as 3, which the node may refuse.
+
+        Raises:
+            CameraReadFailedError: The read failed, or the camera does not
+                offer binning.
+            CameraNoAnswerError: The camera did not answer the read in time.
+        """
+        ceiling = min(self._bounds('BinningVertical')[1], self._bounds('BinningHorizontal')[1])
+        return [size for size in (1, 2, 4, 8, 16) if size <= ceiling]
+
     def supports_black_level(self) -> bool:
         """Whether the camera offers BlackLevel. See ``Camera.supports_black_level``."""
         return bool(self.active) and self._has_node('BlackLevel')

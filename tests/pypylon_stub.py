@@ -236,6 +236,12 @@ def IsReadable(node) -> bool:
     return node is not None and getattr(node, 'readable', True) is not False
 
 
+def IsImplemented(node) -> bool:
+    """genicam.IsImplemented stand-in: every node a test supplies is, unless it
+    is built with ``implemented`` False."""
+    return node is not None and getattr(node, 'implemented', True) is not False
+
+
 def IsWritable(node) -> bool:
     """genicam.IsWritable stand-in: a None node is not writable, nor is a stub
     node built without ``writable=True``; a MagicMock a test supplies counts as
@@ -309,6 +315,7 @@ _GENICAM_MEMBERS = {
     'LogicalErrorException': LogicalErrorException,
     'OutOfRangeException': OutOfRangeException,
     'IsReadable': IsReadable,
+    'IsImplemented': IsImplemented,
     'IsWritable': IsWritable,
     'IInteger': IInteger,
     'IFloat': IFloat,

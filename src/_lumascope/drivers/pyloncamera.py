@@ -366,6 +366,58 @@ class PylonCamera(NamedNodeCamera):
         except _PYLON_ERRORS as e:
             _cam_log.warning(f'[CAM Class ] Could not query SensorPixelWidth: {e}')
 
+    # The nodes an auto-gain arm writes (``_write_arm_limits``,
+    # ``_write_auto_modes``): a camera that lacks one cannot be armed, though
+    # it may have ``GainAuto``, as Basler's emulator does.
+    # ``AutoExposureTimeUpperLimit`` is not one: an arm goes without it.
+    _AUTO_GAIN_NODES: ClassVar[tuple[str, ...]] = (
+        'GainAuto',
+        'ExposureAuto',
+        'AutoFunctionProfile',
+        'AutoTargetBrightness',
+        'AutoGainLowerLimit',
+        'AutoGainUpperLimit',
+    )
+
+    # The largest binning factor the driver writes.
+    _MAX_BINNING = 4
+
+    def _read_unprofiled_capabilities(self) -> None:
+        """Fill the auto modes and binning sizes of a camera no profile names, from its nodes.
+
+        A profile that names the camera states them, bench-verified. A read
+        that fails leaves all three as the fallback profile has them, not
+        offered, and the connect-time step that runs this is named as not
+        applied.
+
+        Raises:
+            HardwareError: A read failed.
+        """
+        auto_exposure = self._implements('ExposureAuto')
+        auto_gain = all(self._implements(name) for name in self._AUTO_GAIN_NODES)
+        # Every binning write sets both axes, and both to Sum.
+        modes = ('BinningVerticalMode', 'BinningHorizontalMode')
+        binnings = [1]
+        if all(
+            self._implements(name) for name in ('BinningVertical', 'BinningHorizontal', *modes)
+        ) and all('Sum' in self._entries(name) for name in modes):
+            binnings = [size for size in self._binnings_offered() if size <= self._MAX_BINNING]
+        self.profile.has_auto_exposure = auto_exposure
+        self.profile.has_auto_gain = auto_gain
+        self.profile.binning_sizes = binnings
+        logger.info(
+            f'[CAM Class ] No profile names this camera; read from it: '
+            f'auto gain {auto_gain}, auto exposure {auto_exposure}, binning sizes {binnings}'
+        )
+
+    def _implements(self, name: str) -> bool:
+        """Whether this body has the node, not only its family's node map.
+
+        Raises:
+            HardwareError: As ``_offers``.
+        """
+        return self._read_part(name, 'device', genicam.IsImplemented, 'support', absent=False)
+
     def _disconnect(self) -> bool:
         """Tear down the active Pylon camera and release the SDK device.
 
@@ -1621,10 +1673,19 @@ class PylonCamera(NamedNodeCamera):
             # Set explicit gain -- camera default after UserSetLoad is undefined
             ('gain 0 dB', lambda: self.gain(0.0)),
         ]
-        steps_after = []
-        if not self._use_camera_emulation:
-            steps_after.append(('the auto-gain and focus defaults', self.init_auto_gain_focus))
-        steps_after += [
+        if self.profile.driver != 'pylon':
+            steps.append(
+                ('the auto modes and binning it offers', self._read_unprofiled_capabilities)
+            )
+
+        def auto_gain_defaults():
+            # Asked as the step runs: a camera no profile names answers it
+            # in the steps above.
+            if self.profile.has_auto_gain:
+                self.init_auto_gain_focus()
+
+        steps_after = [
+            ('the auto-gain and focus defaults', auto_gain_defaults),
             ('exposure 10 ms', lambda: self.exposure_t(exposure_ms=10)),
             # 1900x1900: bench-witnessed driver-init default. Both
             # production cameras (a2A3536 ace 2 and daA3840 dart)
@@ -2167,9 +2228,9 @@ class PylonCamera(NamedNodeCamera):
                 camera is not marked disconnected, and the caller may send
                 it again.
         """
-        if size < 1 or size > 4:
+        if size < 1 or size > self._MAX_BINNING:
             raise CameraWriteFailedError(
-                f'Binning {size} is not offered (1 to 4); nothing was written'
+                f'Binning {size} is not offered (1 to {self._MAX_BINNING}); nothing was written'
             )
         logger.debug(f'[CAM Class ] Binning -> {size}')
         _cam_log.info(f'pylon BinningVertical/Horizontal.SetValue({size}) Sum (geometry-realloc)')
