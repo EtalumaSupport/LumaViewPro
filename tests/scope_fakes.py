@@ -53,6 +53,7 @@ does not let that number grow.
 from __future__ import annotations
 
 import copy
+import threading
 import time
 import weakref
 from unittest.mock import create_autospec
@@ -553,6 +554,31 @@ def home_sim_scope(scope):
     finally:
         driver.set_timing_mode(prior_timing)
     return scope
+
+
+def wait_for_auto_gain_to_hold(scope) -> None:
+    """Wait until the simulated camera's auto-gain has gone as far as it goes.
+
+    Its loop moves every second frame until it is at its target or its
+    limits, so five frames in a row reporting one exposure and gain say it
+    has arrived; a still taken as it is armed, or as the light changes, finds
+    it moving.
+    """
+    held = threading.Event()
+    same = [None, 0]
+
+    def watch(frame):
+        reported = (frame.chunks['ExposureTime'], frame.chunks['Gain'])
+        same[:] = [reported, same[1] + 1 if reported == same[0] else 1]
+        if same[1] >= 5:
+            held.set()
+
+    scope.imaging.add_frame_listener(watch)
+    try:
+        scope.imaging.enable_streaming()
+        assert held.wait(30), f'auto-gain still moving after 30 s: {same}'
+    finally:
+        scope.imaging.remove_frame_listener(watch)
 
 
 def drain_camera_lane(scope) -> None:

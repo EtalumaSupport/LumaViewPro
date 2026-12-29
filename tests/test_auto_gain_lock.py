@@ -116,30 +116,33 @@ class _ChunkAeSim(SimulatedCamera):
         self.cam_image_handler = _ChunkHandler(self)
         self.profile.has_auto_gain = True
 
-    def auto_gain(
-        self,
-        state=True,
-        target_brightness: float = 0.5,
-        min_gain_db=None,
-        max_gain_db=None,
-        ae_max_exposure_ms=None,
-        ae_min_exposure_ms=None,
-        profile=AutoGainProfile.MINIMIZE_GAIN,
-    ):
+    def auto_gain(self, state=True, **arm):
         with self._lock:
-            self._auto_gain_enabled = state
+            super().auto_gain(state, **arm)
             if state:
-                ceiling = ae_max_exposure_ms if ae_max_exposure_ms is not None else 1e9
+                ceiling = arm.get('ae_max_exposure_ms')
+                ceiling = 1e9 if ceiling is None else ceiling
                 landed = min(max(self.ae_lands_on_ms, self.camera_floor_ms), ceiling)
                 self._exposure_us = landed * 1000.0
-                self._auto_gain_min = min_gain_db or 0.0
-                self._auto_gain_max = max_gain_db or 20.0
                 self._gain = (
                     self.gain_lands_on_db
                     if self.gain_lands_on_db is not None
-                    else self._converged_gain(ae_max_exposure_ms, ae_min_exposure_ms, profile)
+                    else self._gain_spent_at_the_exposure_held()
                 )
-        return True
+
+    def _step_auto_loop(self, exposure, finished_ns):
+        """The loop has landed where the test put it, and holds there."""
+
+    def _gain_spent_at_the_exposure_held(self) -> float:
+        """The gain the running loop holds beside the exposure held: its
+        upper bound where its profile has spent the exposure, else its lower."""
+        loop = self._auto_loop
+        shortest, longest = loop.exposure_us
+        if loop.profile == AutoGainProfile.MINIMIZE_EXPOSURE:
+            spent = self._exposure_us > shortest
+        else:
+            spent = self._exposure_us >= longest
+        return loop.gain_db[1] if spent else loop.gain_db[0]
 
     def get_exposure_t(self) -> float:
         if self.fail_readback:
@@ -213,7 +216,7 @@ def test_auto_gain_capture_locks_and_passes_the_gate():
     assert record.auto_gain_convergence is AutoGainConvergence.CONVERGED
     assert (record.exposure_ms, record.exposure_source) == (62.003, SettingSource.FRAME)
     assert imaging._frame_validity.target('exposure') == 62003.0
-    assert cam._auto_gain_enabled is False
+    assert cam.get_auto_gain_mode() == 'Off'
 
 
 def test_a_still_after_auto_gain_is_turned_off_is_taken_at_the_loops_exposure():
@@ -337,13 +340,13 @@ def test_live_view_arm_resumes_after_capture():
     imaging, camera, cam = _build(ae_lands_on_ms=62.0)
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=True)
     assert imaging._capture_still_impl(timeout_s=1.0, member='capture_still').image is not None
-    assert cam._auto_gain_enabled is True
+    assert cam.get_auto_gain_mode() == 'Continuous'
     assert imaging._frame_validity.owed().frames == 20
 
     imaging, camera, cam = _build(ae_lands_on_ms=62.0)
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=False)
     assert imaging._capture_still_impl(timeout_s=1.0, member='capture_still').image is not None
-    assert cam._auto_gain_enabled is False
+    assert cam.get_auto_gain_mode() == 'Off'
 
 
 def test_a_failed_black_level_read_fails_the_capture_and_the_arm_resumes():
@@ -360,7 +363,7 @@ def test_a_failed_black_level_read_fails_the_capture_and_the_arm_resumes():
         imaging._capture_still_impl(timeout_s=1.0, member='capture_still')
     assert failed.value.reason == 'record_read_failed'
     assert 'BlackLevel read failed' in str(failed.value.__cause__)
-    assert cam._auto_gain_enabled is True
+    assert cam.get_auto_gain_mode() == 'Continuous'
 
 
 def test_live_view_lock_tells_the_user_and_a_protocol_lock_does_not(center_posts):
@@ -409,7 +412,7 @@ def test_public_lock_runs_the_impl_without_an_executor():
     lock = camera.lock_auto_gain()
     assert lock.state.value == 'converged'
     assert lock.stored_exposure_ms == 8.0
-    assert cam._auto_gain_enabled is False
+    assert cam.get_auto_gain_mode() == 'Off'
     assert camera.lock_auto_gain().state is None
 
 
@@ -448,23 +451,11 @@ class _InertAeSim(_ChunkAeSim):
     code that can move the exposure at arm time is the API's clamp; the
     gain moves as the simulator's loop moves it for the exposure held."""
 
-    def auto_gain(
-        self,
-        state=True,
-        target_brightness: float = 0.5,
-        min_gain_db=None,
-        max_gain_db=None,
-        ae_max_exposure_ms=None,
-        ae_min_exposure_ms=None,
-        profile=AutoGainProfile.MINIMIZE_GAIN,
-    ):
+    def auto_gain(self, state=True, **arm):
         with self._lock:
-            self._auto_gain_enabled = state
+            SimulatedCamera.auto_gain(self, state, **arm)
             if state:
-                self._auto_gain_min = min_gain_db or 0.0
-                self._auto_gain_max = max_gain_db or 20.0
-                self._gain = self._converged_gain(ae_max_exposure_ms, ae_min_exposure_ms, profile)
-        return True
+                self._gain = self._gain_spent_at_the_exposure_held()
 
 
 def _build_inert() -> tuple[ImagingAPI, CameraAPI, _InertAeSim]:
@@ -538,9 +529,9 @@ def test_run_restore_re_arms_the_live_view_arm():
     snapshot = camera.save_camera_state('protocol')
     assert snapshot['auto_gain_arm'] is not None
     assert camera._lock_auto_gain_impl().state is not None
-    assert cam._auto_gain_enabled is False
+    assert cam.get_auto_gain_mode() == 'Off'
     camera.restore_camera_state(snapshot)
-    assert cam._auto_gain_enabled is True
+    assert cam.get_auto_gain_mode() == 'Continuous'
     assert camera._auto_gain_arm is not None
     assert camera._auto_gain_arm.resume_after_capture is True
 
@@ -548,9 +539,9 @@ def test_run_restore_re_arms_the_live_view_arm():
     snapshot = camera.save_camera_state('protocol')
     assert snapshot['auto_gain_arm'] is None
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=False)
-    assert cam._auto_gain_enabled is True
+    assert cam.get_auto_gain_mode() == 'Continuous'
     camera.restore_camera_state(snapshot)
-    assert cam._auto_gain_enabled is False
+    assert cam.get_auto_gain_mode() == 'Off'
     assert camera._auto_gain_arm is None
 
     # A hand-built snapshot without the field: a guard for the future,
@@ -558,7 +549,7 @@ def test_run_restore_re_arms_the_live_view_arm():
     _imaging, camera, cam = _build(ae_lands_on_ms=8.0)
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=False)
     camera.restore_camera_state({'tag': 't', 'exposure_ms': 12.0})
-    assert cam._auto_gain_enabled is True
+    assert cam.get_auto_gain_mode() == 'Continuous'
     assert camera.exposure_ms == 12.0
 
 
@@ -574,7 +565,7 @@ def test_a_restore_that_disarms_puts_back_the_snapshots_gain():
 
     camera.restore_camera_state(snapshot)
 
-    assert cam._auto_gain_enabled is False
+    assert cam.get_auto_gain_mode() == 'Off'
     assert cam.get_gain() == 3.0
     assert imaging._frame_validity.target('gain') == 3.0
 
@@ -597,7 +588,7 @@ def test_restore_re_arm_clamps_a_trimmed_snapshot():
     camera._set_exposure_ms_impl(100.0)
     trimmed = {'tag': 'autofocus', 'auto_gain_arm': snapshot['auto_gain_arm']}
     camera.restore_camera_state(trimmed)
-    assert cam._auto_gain_enabled is True
+    assert cam.get_auto_gain_mode() == 'Continuous'
     assert cam._exposure_us == 50000.0
 
 
@@ -624,7 +615,7 @@ def test_run_start_owns_a_standing_live_arm():
         runner._saved_camera_state = camera.save_camera_state('protocol')
         runner._run_mode = run_mode
         runner._take_auto_gain_arm_for_run()
-        assert cam._auto_gain_enabled is False, run_mode
+        assert cam.get_auto_gain_mode() == 'Off', run_mode
         assert camera._auto_gain_arm is None, run_mode
         assert runner._saved_camera_state['auto_gain_arm'] is not None, run_mode
 
@@ -635,7 +626,7 @@ def test_run_start_owns_a_standing_live_arm():
     runner._saved_camera_state = camera.save_camera_state('protocol')
     runner._run_mode = SequencedCaptureRunMode.SINGLE_AUTOFOCUS
     runner._take_auto_gain_arm_for_run()
-    assert cam._auto_gain_enabled is True
+    assert cam.get_auto_gain_mode() == 'Continuous'
     assert camera._auto_gain_arm is not None
 
     # The seam: the run's camera takeover snapshots the camera, then takes
@@ -725,8 +716,8 @@ def test_apply_layer_camera_settings_names_the_layer_it_applied_to():
 
 def test_a_lock_right_after_the_arm_reads_a_frame_taken_under_it():
     """A lock asked at once after the arm waits for a frame the camera took
-    under it: the values the loop started from (BF's 1.0 dB) are not what it
-    reached, and were stored as CONVERGED."""
+    under it: a frame from before the arm says what the camera held then, and
+    was stored as what the loop reached."""
     from _lumascope.modules.scope_session import ScopeSession
     from tests.scope_fakes import home_sim_scope
     from tests.settings_fixtures import complete_settings
@@ -737,11 +728,16 @@ def test_a_lock_right_after_the_arm_reads_a_frame_taken_under_it():
     )
     try:
         home_sim_scope(session.scope)
+        cam = session.scope._camera_driver
         session.set_channel_settings('BF', auto_gain=True)
+        armed_at = cam.camera_clock_ticks()
 
         lock = session.scope.camera.lock_auto_gain()
 
         assert lock.state is not None
-        assert lock.gain_db != 1.0
+        # The frame that was exposing at the arm is delivered under it, as a
+        # camera's is, so it may have started one frame period before.
+        period_ticks = cam.timestamp_tick_frequency_hz / cam._MAX_DELIVERY_FPS
+        assert cam.grab().chunks['Timestamp'] > armed_at - period_ticks
     finally:
         session.shutdown()

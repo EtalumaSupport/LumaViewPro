@@ -15,6 +15,7 @@ reachable in the simulator rather than only on a bench.
 from __future__ import annotations
 
 import math
+import threading
 
 import pytest
 
@@ -189,16 +190,21 @@ def test_the_ids_answer_is_the_written_factor_in_db():
 
 class TestSimulatedAutoGain:
     """A real body's auto loop drives the gain node and cannot leave its
-    range, so the simulator's convergence stays inside the profile too."""
+    range, so the simulator's loop stays inside the profile too."""
 
-    def test_bounds_past_the_ceiling_converge_inside_it(self):
-        cam = SimulatedCamera()
-        cam.active = True
-        cam.auto_gain(True, min_gain_db=0.0, max_gain_db=48.0)
-        assert cam.get_gain() <= cam.max_gain
-
-    def test_the_converged_gain_is_one_the_camera_accepts_back(self):
-        cam = SimulatedCamera()
-        cam.active = True
-        cam.auto_gain_once(True, min_gain_db=0.0, max_gain_db=48.0)
-        assert cam.gain(cam.get_gain()) == pytest.approx(cam.get_gain())
+    @pytest.mark.parametrize('arm', ['auto_gain', 'auto_gain_once'])
+    def test_bounds_past_the_ceiling_end_at_a_gain_the_camera_accepts_back(self, arm):
+        cam = SimulatedCamera(width=64, height=48)
+        frames = threading.Semaphore(0)
+        cam.register_frame_callback(lambda _frame: frames.release())
+        cam.set_illumination(0.0)
+        cam.start_grabbing()
+        getattr(cam, arm)(True, min_gain_db=0.0, max_gain_db=48.0, ae_max_exposure_ms=10.0)
+        while (before := cam.get_gain()) < cam.max_gain:
+            # A step is two frames, the first one more for the frame exposing.
+            for _ in range(5):
+                assert frames.acquire(timeout=5)
+            assert cam.get_gain() > before, 'the loop stopped short of the ceiling'
+        cam.auto_gain(False)
+        assert cam.gain(cam.get_gain()) == cam.max_gain
+        cam.disconnect()

@@ -33,6 +33,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
+from tests.scope_fakes import wait_for_auto_gain_to_hold
 
 
 _AUTO_GAIN = AutoGainSettings(
@@ -379,7 +380,11 @@ class TestTheRestTheApiCarriesOnFrom:
     def test_a_capture_whose_disarm_and_re_arm_are_refused_returns_its_frame(
         self, sim_scope, center_posts
     ):
+        sim_scope.simulation.light_outside(10.0)
         sim_scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, _AUTO_GAIN)
+        # A loop the refused disarm leaves running holds the locked values
+        # only once it has arrived.
+        wait_for_auto_gain_to_hold(sim_scope)
         # The lock's disarm and the re-arm after the frame are both auto-gain
         # writes: each is refused once.
         sim_scope.simulation.refuse_camera_write('auto_gain', 'raise', count=2)

@@ -710,17 +710,6 @@ class TestSimulatedCamera:
         cam.gain(5.0)
         assert cam.get_gain() == 5.0
 
-    def test_auto_gain(self):
-        cam = SimulatedCamera()
-        cam.auto_gain(state=True, target_brightness=0.3, min_gain_db=1.0, max_gain_db=10.0)
-        # Gain should converge to mid-range
-        assert 1.0 <= cam.get_gain() <= 10.0
-
-    def test_auto_gain_once(self):
-        cam = SimulatedCamera()
-        cam.auto_gain_once(state=True, target_brightness=0.5, min_gain_db=2.0, max_gain_db=8.0)
-        assert 2.0 <= cam.get_gain() <= 8.0
-
     # -- Pixel format --
 
     def test_default_pixel_format(self):

@@ -25,6 +25,7 @@ from _lumascope.modules.exceptions import ArgumentRefusedError, CameraSettingFai
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAPI, CameraAutoMode
 from _lumascope.modules.scope_capabilities import FrameSize
 from _lumascope.modules.scope_session import ScopeSession
+from tests.scope_fakes import wait_for_auto_gain_to_hold
 from tests.settings_fixtures import complete_settings
 
 # Every held read that describes the camera; image_mode is the saved one.
@@ -103,11 +104,14 @@ def test_an_auto_gain_arm_holds_auto_gain_and_auto_exposure_and_its_lock_holds_b
 
 def test_a_one_shot_is_held_running_until_a_read_finds_it_ended(session):
     camera = session.scope.camera
+    session.scope.simulation.light_outside(10.0)
     camera.auto_gain_once(
         AutoGainSettings(target_brightness=0.5, min_gain_db=0.0, max_gain_db=24.0)
     )
     assert (camera.auto_gain, camera.auto_exposure) == (CameraAutoMode.ONCE, CameraAutoMode.ONCE)
-    # The simulated one-shot converges at once, so the camera already reads Off.
+    wait_for_auto_gain_to_hold(session.scope)
+    # The one-shot has turned itself off; the cache says so only once read.
+    assert (camera.auto_gain, camera.auto_exposure) == (CameraAutoMode.ONCE, CameraAutoMode.ONCE)
     assert (camera.read_auto_gain(), camera.read_auto_exposure()) == (
         CameraAutoMode.OFF,
         CameraAutoMode.OFF,

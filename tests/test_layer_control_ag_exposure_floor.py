@@ -18,8 +18,7 @@ Test approach
 - Structural lock (source-level): the Session member applies no floor of
   its own; it stores what the lock carries.
 - Behavioral: on a simulated session, arm the shown layer's auto-gain at a
-  sub-floor exposure (the simulated loop converges the gain and leaves the
-  exposure where it was) and turn it off through
+  sub-floor exposure, its loop held there, and turn it off through
   ScopeSession.set_channel_settings; assert the store holds the floored
   value, not the raw one.
 """
@@ -31,6 +30,7 @@ import inspect
 import pytest
 
 import _lumascope.modules.config_helpers as config_helpers
+from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.modules.lumascope_api.camera import stored_exposure_after_lock
 from _lumascope.modules.scope_session import ScopeSession
 from tests.stock_channels import LED0
@@ -69,12 +69,17 @@ class TestExposureFloorSourceStructure:
 
 
 @pytest.fixture
-def leave(sim_session):
+def leave(sim_session, monkeypatch):
     """Leave *layer*'s auto-gain on ``sim_session`` after the loop ran at *raw_exp_ms*.
 
     The layer is shown at that exposure, its auto-gain armed and then
     turned off; returns the layer's stored exposure.
     """
+    # A stand-in by design: the loop reached exactly the exposure under test,
+    # which no light on the simulated field gives.
+    monkeypatch.setattr(
+        SimulatedCamera, '_step_auto_loop', lambda self, exposure, finished_ns: None
+    )
 
     def leave(layer: str, raw_exp_ms: float) -> float:
         sim_session.set_channel_settings(layer, exposure_ms=raw_exp_ms)

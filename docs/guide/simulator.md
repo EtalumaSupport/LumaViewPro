@@ -17,6 +17,11 @@ are far dimmer than BF, PC and DF: on the `fast` tier at 50 mA, 20 ms and
 at 100 mA, 100 ms and 10 dB about 75. A dark fluorescence frame is the
 specimen, not a fault; raise the current, the exposure or the gain to see it.
 
+The simulated camera's auto-gain follows the light over several frames, as a
+camera's does: after a 4 times light change it holds still in about 30 frames.
+Its target is a share of the specimen's own gray levels, not the average of
+the picture.
+
 The simulator's surface -- `SimulationAPI` (`scope.simulation`),
 `SimulatedScope` (the `simulated_scope=` of `create`) and every type only those two
 take, hold or return -- is outside the freeze: it may change in any

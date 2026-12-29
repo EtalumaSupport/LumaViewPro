@@ -6,8 +6,8 @@ until that change is met. The change is met once the brightness the
 frames' own reported gain and exposure give holds within the steady rule's
 tolerance over its window (``FrameValidity.STEADY_RULES``), or at its count
 for a loop that never holds still. The frame's record and the lock say
-which. The simulated loop converges at the arm, so its frames are steady
-from the first: a capture waits the window, not the ceiling.
+which. A loop armed again where it had already arrived holds still from its
+first frame: a capture waits the window, not the ceiling.
 
 Driven on the simulated scope through the camera and imaging members.
 """
@@ -17,6 +17,7 @@ import threading
 from _lumascope.modules.frame_validity import FrameValidity, FrameValiditySource, MetBy
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 from _lumascope.modules.lumascope_api.simulation import FrameChunk
+from tests.scope_fakes import wait_for_auto_gain_to_hold
 
 AUTO_GAIN = AutoGainSettings(
     target_brightness=0.5,
@@ -28,12 +29,20 @@ AUTO_GAIN = AutoGainSettings(
 STEADY = FrameValidity.STEADY_RULES[FrameValiditySource.AUTO_GAIN]
 
 
+def _arm_where_the_loop_holds(scope):
+    """Arm auto-gain on a lit field whose loop has already arrived."""
+    scope.simulation.light_outside(10.0)
+    scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AUTO_GAIN)
+    wait_for_auto_gain_to_hold(scope)
+    scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AUTO_GAIN)
+
+
 def _arms_judgment(record):
     return next(j for j in record.judgments if j.change.source == 'auto_gain')
 
 
 def test_a_capture_under_a_held_loop_waits_its_steady_window_not_its_ceiling(sim_scope):
-    sim_scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AUTO_GAIN)
+    _arm_where_the_loop_holds(sim_scope)
 
     record = sim_scope.imaging.capture_still(accept_dark=True).record
 
@@ -65,7 +74,7 @@ def test_the_lock_says_the_loop_held_still(sim_scope):
     """
     held = threading.Event()
     camera = sim_scope.camera
-    camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AUTO_GAIN)
+    _arm_where_the_loop_holds(sim_scope)
 
     def watch(frame):
         if sim_scope.imaging.recorded_changes()[FrameValiditySource.AUTO_GAIN].met_before(None):

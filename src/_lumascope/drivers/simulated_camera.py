@@ -10,6 +10,7 @@ supports the full Camera ABC interface.
 import collections
 import dataclasses
 from dataclasses import dataclass
+import math
 import threading
 import time
 import random
@@ -309,6 +310,55 @@ class _Stream:
             self._ready.notify_all()
 
 
+@dataclass
+class _AutoLoop:
+    """The simulated camera's auto-gain and auto-exposure loop while it runs.
+
+    Attributes:
+        target_brightness: The brightness it drives the field to, in the
+            simulator's own scale (``SensorExposure.light``).
+        exposure_us: The shortest and the longest exposure it may hold.
+        gain_db: The lowest and the highest gain it may hold.
+        profile: Which of the two it moves first.
+        once: It ends itself where it settles, as a body's ``Once`` does.
+        next_frame: The first frame started under what it last wrote: the
+            one it measures next.
+    """
+
+    target_brightness: float
+    exposure_us: tuple[float, float]
+    gain_db: tuple[float, float]
+    profile: AutoGainProfile
+    once: bool
+    next_frame: int
+
+    def split(self, exposure_gain: float) -> tuple[float, float]:
+        """The exposure (us) and the gain (dB) whose product is nearest ``exposure_gain``.
+
+        The order Basler documents for each ``AutoFunctionProfile``: under
+        ``MINIMIZE_GAIN`` gain stays at its lower bound until the exposure
+        reaches its upper one, under ``MINIMIZE_EXPOSURE`` the exposure
+        stays at its lower bound until gain reaches its upper one.
+        """
+        shortest, longest = self.exposure_us
+        lowest, highest = self.gain_db
+        if self.profile == AutoGainProfile.MINIMIZE_EXPOSURE:
+            gain = min(max(_db(exposure_gain / shortest), lowest), highest)
+            return min(max(exposure_gain / _factor(gain), shortest), longest), gain
+        exposure = min(max(exposure_gain / _factor(lowest), shortest), longest)
+        return exposure, min(max(_db(exposure_gain / exposure), lowest), highest)
+
+
+def _factor(gain_db: float) -> float:
+    """A gain in dB as the factor it multiplies the signal by."""
+    return 10.0 ** (gain_db / 20.0)
+
+
+def _db(factor: float) -> float:
+    """``_factor``'s inverse, to a billionth of a dB: a gain held at a bound reads as the bound."""
+    return round(20.0 * math.log10(factor), 9)
+
+
 class _SensorInput:
     """A value the simulated sensor applies to the exposures started after it changes.
 
@@ -473,6 +523,20 @@ class SimulatedCamera(Camera):
     # or a test's look back covers.
     EXPOSURE_RECORDS_KEPT = 256
 
+    # The auto loop's pace: at each step it covers this share of the way to
+    # its target, as a ratio. The bench's loop (daA3840-45um, a 4 times light
+    # change) met the steady rule 45 frames after the change to dim and 33
+    # after the change to bright, 1.5 to 4.9 % from where it settled; at a
+    # quarter the simulated one meets it in about 30 either way, about 3 %
+    # from it, never passing its target.
+    _AUTO_LOOP_SHARE = 0.25
+    # How far from its target one step takes the field to be, at most, as a
+    # ratio: a dark field gives the loop no ratio, and a saturated picture
+    # reads no brighter than full scale however bright the field.
+    _AUTO_LOOP_FARTHEST = 4.0
+    # Within this of its target, as a fraction, the loop holds still.
+    _AUTO_LOOP_SETTLED = 0.005
+
     # The camera's own clock: nanosecond ticks, as a Basler USB3 body's.
     TIMESTAMP_TICK_HZ = 1_000_000_000
 
@@ -609,8 +673,9 @@ class SimulatedCamera(Camera):
         self._refused_stop_answer = 'failed'
         # How long the next stop takes (slow_next_stop), in seconds; 0 for a stop at once.
         self._next_stop_s = 0.0
-        self._auto_gain_enabled = False
-        self._auto_gain_target_brightness = 0.5
+        # The auto-gain and auto-exposure loop; None while neither runs.
+        self._auto_loop: _AutoLoop | None = None
+        # The gain bounds an arm that states none keeps: the last arm's.
         self._auto_gain_min = 0.0
         self._auto_gain_max = 20.0
         self._auto_exposure_enabled = False
@@ -821,6 +886,8 @@ class SimulatedCamera(Camera):
         # Reset at every connect, as the real bodies reload their Default
         # user set.
         self._black_level = 0.0
+        self._auto_loop = None
+        self._auto_exposure_enabled = False
         self._binning = 1
         self._conversion_gain_mode = 'Low'
         # The orientation, in its place after the user set, as the real
@@ -1282,7 +1349,7 @@ class SimulatedCamera(Camera):
                     return
                 continue
             with self._lock:
-                exposure, _ = in_flight.popleft()
+                exposure, left_at = in_flight.popleft()
                 # The frame is numbered and timed as it leaves the pipeline,
                 # as a camera hands a frame over on its own time, and a write
                 # is placed in the stream by the same count: a frame started
@@ -1300,6 +1367,9 @@ class SimulatedCamera(Camera):
                     'ExposureTime': self._exposure_us,
                     'Gain': self._gain,
                 }
+                # After the chunks: a frame reports what the loop held as it
+                # was taken, and its own brightness moves the frames after it.
+                self._step_auto_loop(exposure, left_at)
             stream.put((handler, handed_over, exposure, registers, bits, white, chunks))
 
     def _delivering(self, stream: _Stream) -> bool:
@@ -1539,7 +1609,10 @@ class SimulatedCamera(Camera):
         return self._exposure_us / 1000.0
 
     def auto_exposure_t(self, state: bool = True) -> None:
-        """Enable or disable simulated auto-exposure (state stored only).
+        """Enable or disable simulated auto-exposure.
+
+        Off beside a running auto-gain, the loop moves the gain alone. On
+        with no auto-gain running, the mode is held and nothing moves.
 
         Args:
             state: True to enable, False to disable.
@@ -1927,6 +2000,85 @@ class SimulatedCamera(Camera):
             pixel_size_um=um_per_px,
         )
 
+    def _start_auto_loop(
+        self,
+        target_brightness: float,
+        min_gain_db: float | None,
+        max_gain_db: float | None,
+        ae_max_exposure_ms: float | None,
+        ae_min_exposure_ms: float | None,
+        profile: AutoGainProfile,
+        once: bool,
+    ) -> None:
+        """Run the auto loop from the exposure and gain held now. Call with ``_lock`` held.
+
+        The gain bounds are held inside the range the gain node declares: a
+        real body's loop drives the same node a manual write does and cannot
+        leave its range, so a caller whose bounds reach past the profile (a
+        ``current.json`` carried over from a body with a higher ceiling)
+        still gets a gain this camera accepts when it writes it back.
+        """
+        if min_gain_db is not None:
+            self._auto_gain_min = min_gain_db
+        if max_gain_db is not None:
+            self._auto_gain_max = max_gain_db
+        low = self.min_gain if self.min_gain is not None else self._auto_gain_min
+        high = self.max_gain if self.max_gain is not None else self._auto_gain_max
+        shortest = self._read_min_exposure() if ae_min_exposure_ms is None else ae_min_exposure_ms
+        longest = self.max_exposure if ae_max_exposure_ms is None else ae_max_exposure_ms
+        self._auto_loop = _AutoLoop(
+            target_brightness=target_brightness,
+            exposure_us=(shortest * 1000.0, longest * 1000.0),
+            gain_db=(
+                min(max(self._auto_gain_min, low), high),
+                min(max(self._auto_gain_max, low), high),
+            ),
+            profile=profile,
+            once=once,
+            next_frame=self._frames_started + 1,
+        )
+
+    def _step_auto_loop(self, exposure: SensorExposure, finished_ns: int) -> None:
+        """Let the running auto loop measure one finished frame and move. Call with ``_lock`` held.
+
+        It measures only a frame made under what it last wrote, so it never
+        corrects one error twice; the frame exposing as it writes is not, so
+        it moves every second frame. It is counted in the sensor's frames
+        and its writes are dated at the frame's end, so a loaded host does
+        not change its path.
+
+        It measures the light the sample gives, not the drawn picture: 1.0
+        is the specimen at its own gray levels, whatever the specimen, and a
+        test pattern does not move it.
+
+        Args:
+            exposure: What the finished frame was exposed under.
+            finished_ns: The host steady time it left the sensor.
+        """
+        loop = self._auto_loop
+        if loop is None or exposure.frame_id < loop.next_frame:
+            return
+        seen = self._brightness(exposure, self._drawing_registers())
+        farthest = self._AUTO_LOOP_FARTHEST
+        ratio = loop.target_brightness / seen if seen > 0.0 else farthest
+        ratio = min(max(ratio, 1.0 / farthest), farthest)
+        step = 1.0 if abs(ratio - 1.0) <= self._AUTO_LOOP_SETTLED else ratio**self._AUTO_LOOP_SHARE
+        if not self._auto_exposure_enabled:
+            # Auto-exposure turned off beside a running auto-gain: the gain
+            # alone moves.
+            loop = dataclasses.replace(loop, exposure_us=(self._exposure_us, self._exposure_us))
+        exposure_us, gain_db = loop.split(self._exposure_us * _factor(self._gain) * step)
+        if math.isclose(exposure_us, self._exposure_us) and math.isclose(
+            gain_db, self._gain, abs_tol=1e-6
+        ):
+            if loop.once:
+                self._auto_loop = None
+                self._auto_exposure_enabled = False
+            return
+        type(self)._exposure_us.take(self, exposure_us, finished_ns)
+        type(self)._gain.take(self, gain_db, finished_ns)
+        self._auto_loop.next_frame = self._frames_started + 1
+
     def _blur_sigma_px(
         self, exposure: SensorExposure, registers: _DrawingRegisters, form: Form
     ) -> float:
@@ -2030,8 +2182,7 @@ class SimulatedCamera(Camera):
         """
         exposure_s = exposure.exposure_ms / 1000.0
         lit = exposure.light if light is None else light
-        gain = 10.0 ** (exposure.gain_db / 20.0)
-        return exposure_s * gain * lit * registers.signal_per_pixel
+        return exposure_s * _factor(exposure.gain_db) * lit * registers.signal_per_pixel
 
     def _drawing_registers(self) -> _DrawingRegisters:
         """The registers a frame's drawing reads, as they stand now. Call with ``_lock`` held."""
@@ -2148,11 +2299,16 @@ class SimulatedCamera(Camera):
 
     def get_auto_gain_mode(self) -> str:
         """The simulated auto-gain mode, as a camera names it."""
-        return 'Continuous' if self._auto_gain_enabled else 'Off'
+        loop = self._auto_loop
+        if loop is None:
+            return 'Off'
+        return 'Once' if loop.once else 'Continuous'
 
     def get_auto_exposure_mode(self) -> str:
         """The simulated auto-exposure mode, as a camera names it."""
-        return 'Continuous' if self._auto_exposure_enabled else 'Off'
+        if not self._auto_exposure_enabled:
+            return 'Off'
+        return 'Once' if self._auto_loop is not None and self._auto_loop.once else 'Continuous'
 
     # ------------------------------------------------------------------
     # Black level: an offset in DN of the delivered pixel format, added to
@@ -2228,7 +2384,7 @@ class SimulatedCamera(Camera):
         the simulator and not only on a bench. The simulated gain does not
         move on a refusal.
 
-        While continuous auto-gain runs, the write is accepted and answered
+        While auto-gain runs, the write is accepted and answered
         but the gain stays where the loop holds it: a Basler body takes a
         Gain write under GainAuto=Continuous, reads it back, and its loop
         takes the node back at its next update, so a value meant for the
@@ -2252,55 +2408,11 @@ class SimulatedCamera(Camera):
                 f'The camera did not take Gain = {value} dB: outside [{low}, {high}] dB'
             )
         with self._lock:
-            if not self._auto_gain_enabled:
+            if self._auto_loop is None:
                 self._gain = float(value)
             _cam_log.log(VERBOSE, f'sim Gain.SetValue({float(value):.3f})')
             _cam_log.debug(f'[CAM Sim   ] Gain set to {value}')
         return float(value)
-
-    def _converged_gain(
-        self,
-        ae_max_exposure_ms: float | None,
-        ae_min_exposure_ms: float | None,
-        profile: AutoGainProfile,
-    ) -> float:
-        """Return the gain the simulated auto-gain loop settles on.
-
-        The order Basler documents for each ``AutoFunctionProfile``. Under
-        ``MINIMIZE_GAIN`` the exposure moves first and gain stays at its
-        lower bound until the exposure reaches its upper bound, then rises;
-        under ``MINIMIZE_EXPOSURE`` gain moves first and the exposure stays
-        at its lower bound until gain reaches its upper bound. The
-        simulator has no brightness to converge against, so the exposure it
-        holds stands for the field: held at the ceiling under
-        ``MINIMIZE_GAIN``, a field too dark for it, gain at its upper bound;
-        above the floor under ``MINIMIZE_EXPOSURE``, gain spent, at its
-        upper bound; held at the floor, a field bright enough with gain at
-        its lower bound. Held inside the range the gain node declares: a
-        real body's auto loop drives the same node a manual write does and
-        cannot leave its range, so a caller whose bounds reach past the
-        profile (a ``current.json`` carried over from a body with a higher
-        ceiling) still gets a gain this camera accepts when it writes it
-        back.
-
-        Args:
-            ae_max_exposure_ms: The arm's exposure ceiling, in ms; None for
-                no ceiling.
-            ae_min_exposure_ms: The arm's exposure lower bound, in ms; None
-                for the sensor's shortest.
-            profile: Which axis the loop moves first.
-        """
-        if profile == AutoGainProfile.MINIMIZE_EXPOSURE:
-            floor_us = (ae_min_exposure_ms or self.min_exposure) * 1000.0
-            gain_spent = self._exposure_us > floor_us
-        else:
-            gain_spent = (
-                ae_max_exposure_ms is not None and self._exposure_us >= ae_max_exposure_ms * 1000.0
-            )
-        gain = self._auto_gain_max if gain_spent else self._auto_gain_min
-        low = self.min_gain if self.min_gain is not None else gain
-        high = self.max_gain if self.max_gain is not None else gain
-        return min(max(gain, low), high)
 
     def auto_gain(
         self,
@@ -2315,29 +2427,33 @@ class SimulatedCamera(Camera):
         """Enable or disable simulated continuous auto-gain and auto-exposure.
 
         The two loops switch together, as a Basler body's ``GainAuto`` and
-        ``ExposureAuto`` do. On enable, the simulator converges immediately:
-        it leaves the exposure and sets the gain ``_converged_gain`` gives.
+        ``ExposureAuto`` do. Enabled, the loop starts from the exposure and
+        gain held and follows the light frame by frame while the camera
+        grabs (``_step_auto_loop``); disabled, both stay where it left them.
 
         Args:
             state: True to enable, False to disable.
             target_brightness: Normalized brightness target (0.0-1.0).
             min_gain_db: Optional lower bound in dB.
             max_gain_db: Optional upper bound in dB.
-            ae_max_exposure_ms: The exposure ceiling.
-            ae_min_exposure_ms: The exposure lower bound.
-            profile: Which axis the loop moves first; with the bounds,
-                where ``_converged_gain`` puts the gain.
+            ae_max_exposure_ms: The exposure ceiling; None for the camera's longest.
+            ae_min_exposure_ms: The exposure lower bound; None for its shortest.
+            profile: Which axis the loop moves first.
         """
         with self._lock:
-            self._auto_gain_enabled = state
             self._auto_exposure_enabled = state
             if state:
-                self._auto_gain_target_brightness = target_brightness
-                if min_gain_db is not None:
-                    self._auto_gain_min = min_gain_db
-                if max_gain_db is not None:
-                    self._auto_gain_max = max_gain_db
-                self._gain = self._converged_gain(ae_max_exposure_ms, ae_min_exposure_ms, profile)
+                self._start_auto_loop(
+                    target_brightness,
+                    min_gain_db,
+                    max_gain_db,
+                    ae_max_exposure_ms,
+                    ae_min_exposure_ms,
+                    profile,
+                    once=False,
+                )
+            else:
+                self._auto_loop = None
             _cam_log.info(
                 f'sim auto_gain(state={state}, target={target_brightness}, min_db={min_gain_db}, '
                 f'max_db={max_gain_db}, ae_min_ms={ae_min_exposure_ms}, '
@@ -2354,9 +2470,11 @@ class SimulatedCamera(Camera):
         ae_min_exposure_ms: float | None = None,
         profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> None:
-        """Run a single simulated auto-gain iteration.
+        """Run the simulated auto loop once, to where it settles.
 
-        Converges on the gain ``_converged_gain`` gives, as an arm does.
+        The loop ``auto_gain`` runs, turning itself off when it holds still
+        or can go no further, as a Basler body's ``Once`` does. It runs on
+        the frames after this returns.
 
         Args:
             state: True to run, False to no-op.
@@ -2369,12 +2487,16 @@ class SimulatedCamera(Camera):
         """
         if state:
             with self._lock:
-                self._auto_gain_target_brightness = target_brightness
-                if min_gain_db is not None:
-                    self._auto_gain_min = min_gain_db
-                if max_gain_db is not None:
-                    self._auto_gain_max = max_gain_db
-                self._gain = self._converged_gain(ae_max_exposure_ms, ae_min_exposure_ms, profile)
+                self._auto_exposure_enabled = True
+                self._start_auto_loop(
+                    target_brightness,
+                    min_gain_db,
+                    max_gain_db,
+                    ae_max_exposure_ms,
+                    ae_min_exposure_ms,
+                    profile,
+                    once=True,
+                )
 
     # ------------------------------------------------------------------
     # Test pattern

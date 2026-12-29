@@ -9,9 +9,8 @@ callback, so a script or a REST caller had to re-implement it.
 write for every caller, its lock read by ``channel_auto_gain_lock``, and the
 GUI's toggle submits it on the camera lane.
 
-These run on a simulated session: its auto-gain loop converges the gain to
-the middle of its bounds and leaves the exposure where it was, so the
-exposure a layer is armed at decides what the lock reaches. The stored
+These run on a simulated session: its auto-gain follows the light, so the
+light on the sample decides what the lock reaches. The stored
 exposure's per-class floor is pinned in
 ``tests/test_layer_control_ag_exposure_floor.py``.
 """
@@ -30,6 +29,7 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.lumascope_api.camera import AutoGainConvergence, CameraAutoMode
 from _lumascope.modules.scope_session import ScopeSession
+from tests.scope_fakes import wait_for_auto_gain_to_hold
 from tests.stock_channels import LED0, LED1
 
 # The values a layer is left at, so a store the member made is told apart.
@@ -38,9 +38,7 @@ _GAIN_DB = 7.0
 
 
 def _armed(session, layer='BF', exposure_ms=_EXPOSURE_MS):
-    """Show *layer* at *exposure_ms* and arm its auto-gain: the simulated loop
-    leaves the exposure and puts the gain at its lower bound, or at its upper
-    bound when the exposure is at the ceiling."""
+    """Show *layer* at *exposure_ms* and arm its auto-gain."""
     session.set_channel_settings(layer, exposure_ms=exposure_ms)
     session.set_channel_settings(layer, gain_db=_GAIN_DB)
     session.show_channel(layer)
@@ -57,17 +55,18 @@ def _stored(session, layer):
 
 
 @pytest.mark.parametrize(
-    'exposure_ms, state',
+    'light_ma, state',
     [
-        (5.0, AutoGainConvergence.CONVERGED),
-        (0.03, AutoGainConvergence.AT_MINIMUM),  # under the transmitted floor
-        (None, AutoGainConvergence.AT_MAXIMUM),  # at the transmitted ceiling
+        (10.0, AutoGainConvergence.CONVERGED),
+        (10_000.0, AutoGainConvergence.AT_MINIMUM),
+        (None, AutoGainConvergence.AT_MAXIMUM),  # no light
     ],
 )
-def test_turning_off_stores_what_the_lock_reached(sim_session, exposure_ms, state):
-    if exposure_ms is None:
-        exposure_ms = sim_session.setting('auto_gain.max_exposure_ms.transmitted')
-    _armed(sim_session, exposure_ms=exposure_ms)
+def test_turning_off_stores_what_the_lock_reached(sim_session, light_ma, state):
+    if light_ma is not None:
+        sim_session.scope.simulation.light_outside(light_ma)
+    _armed(sim_session)
+    wait_for_auto_gain_to_hold(sim_session.scope)
 
     sim_session.set_channel_settings('BF', auto_gain=False)
 
@@ -85,15 +84,18 @@ def test_turning_off_stores_what_the_lock_reached(sim_session, exposure_ms, stat
 def test_the_stored_values_carry_the_settings_resolution(sim_session):
     sim_session.set_setting('auto_gain.min_gain_db', 2.06)
     sim_session.set_setting('auto_gain.max_gain_db', 2.5)
-    _armed(sim_session, exposure_ms=5.0049)
+    sim_session.scope.simulation.light_outside(10.0)
+    _armed(sim_session)
+    wait_for_auto_gain_to_hold(sim_session.scope)
 
     sim_session.set_channel_settings('BF', auto_gain=False)
 
     lock = sim_session.channel_auto_gain_lock('BF')
 
-    assert (lock.exposure_ms, lock.gain_db) == pytest.approx((5.0049, 2.06))
+    assert lock.gain_db == pytest.approx(2.06)
+    assert lock.exposure_ms != round(lock.exposure_ms, 2), 'nothing to round'
     assert sim_session.channel_settings('BF').gain_db == 2.1
-    assert sim_session.channel_settings('BF').exposure_ms == 5.0
+    assert sim_session.channel_settings('BF').exposure_ms == round(lock.exposure_ms, 2)
 
 
 @pytest.mark.slow
@@ -285,7 +287,9 @@ def test_over_rest_the_lock_a_turning_off_took_is_its_own_read(client):
     session, client = client
     assert _lock_read(client, 'BF') is None
 
+    session.scope.simulation.light_outside(10.0)
     client.put('/api/v1/channel_settings', json={'channel': 'BF', 'auto_gain': True})
+    wait_for_auto_gain_to_hold(session.scope)
     put = client.put('/api/v1/channel_settings', json={'channel': 'BF', 'auto_gain': False})
     lock = _lock_read(client, 'BF')
 
