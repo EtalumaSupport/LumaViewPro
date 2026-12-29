@@ -9,8 +9,9 @@ The interesting properties:
 - unschedule stops a single scheduled interval cleanly
 - shutdown stops every scheduled interval AND refuses new schedules
 - schedule_interval after shutdown raises RuntimeError
-- callbacks that raise don't kill the timer (re-arms after error)
-- daemon threads -- interpreter exit doesn't hang on a pending Timer
+- callbacks that raise don't end the schedule
+- a schedule goes on while no new thread can start
+- daemon threads -- interpreter exit doesn't hang on a pending timer
 """
 
 import threading
@@ -193,6 +194,29 @@ class TestThreadingTimerScheduler:
             assert evt.wait(timeout=2.0), 'scheduler should keep firing after a callback raises'
             assert counter['n'] >= 3
         finally:
+            sched.shutdown()
+
+    def test_a_schedule_goes_on_while_no_new_thread_can_start(self, monkeypatch):
+        """Windows holds up a new thread's start while it loads a library; a schedule already made is not late for it."""
+        starts_may_go = threading.Event()
+        real_start = threading.Thread.start
+
+        # a stand-in by design: only Windows, loading a large library for the
+        # first time, holds a start up, and no test can ask it to.
+        def _held_start(thread):
+            starts_may_go.wait(30)
+            real_start(thread)
+
+        fired = threading.Semaphore(0)
+        sched = ThreadingTimerScheduler()
+        try:
+            sched.schedule_interval(fired.release, 0.05)
+            assert fired.acquire(timeout=5), 'the schedule never fired'
+            monkeypatch.setattr(threading.Thread, 'start', _held_start)
+            for _ in range(3):
+                assert fired.acquire(timeout=5), 'the schedule waited for a new thread'
+        finally:
+            starts_may_go.set()
             sched.shutdown()
 
     def test_unschedule_idempotent(self):

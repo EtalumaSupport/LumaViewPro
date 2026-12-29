@@ -10,7 +10,7 @@ server, a headless soak harness, or a CLI tool.
 This module formalizes the previously-informal "pass two callables
 matching ``Clock.schedule_interval / Clock.unschedule``" pattern into
 a real ``Scheduler`` protocol whose reference implementation is
-:class:`ThreadingTimerScheduler` -- plain daemon timers, one timebase
+:class:`ThreadingTimerScheduler` -- plain daemon threads, one timebase
 for every host. The API layer deliberately carries NO UI-clock
 scheduler: a periodic safety bound armed on a UI loop stops ticking
 when the UI freezes, and a single implementation means the GUI,
@@ -80,12 +80,13 @@ class Scheduler(Protocol):
 
 
 class _PeriodicTimer:
-    """Internal: re-arming wrapper around stdlib ``threading.Timer``.
+    """Internal: one schedule, on one daemon thread that waits out the interval between its callbacks.
 
-    ``threading.Timer`` is one-shot. To get an interval, the timer's
-    callback re-arms itself. This class encapsulates the re-arm logic
-    + cancellation so :class:`ThreadingTimerScheduler` can hand each
-    scheduled interval a single opaque handle.
+    The thread lives as long as the schedule. A thread started for each
+    callback is held up while Windows loads a library, over a second for a
+    large one, though every running thread goes on: the callback is late by
+    that much, and a heartbeat reads its own lateness as a process that
+    stopped.
     """
 
     def __init__(
@@ -99,61 +100,41 @@ class _PeriodicTimer:
         self._interval_s = interval_s
         self._on_error = on_error
         self._name = name
-        self._timer: threading.Timer | None = None
         self._canceled = threading.Event()
-        self._lock = threading.Lock()
 
-    def _tick(self):
-        if self._canceled.is_set():
-            return
-        try:
-            self._callback()
-        except Exception as e:
-            if self._on_error is not None:
-                try:
-                    self._on_error(e)
-                except Exception:
-                    # An error handler that itself throws must not replace
-                    # the error it was handed, nor stop the timer re-arming
-                    # below -- but discarding it hid a broken on_error
-                    # completely, so the original failure and the handler's
-                    # both vanished.
-                    logger.exception(f'[Scheduler ] on_error callback failed while handling: {e}')
-        finally:
-            # Re-arm only if not cancelled while we were running.
-            if not self._canceled.is_set():
-                self._arm()
+    def _run(self) -> None:
+        while not self._canceled.wait(self._interval_s):
+            try:
+                self._callback()
+            except Exception as e:
+                if self._on_error is not None:
+                    try:
+                        self._on_error(e)
+                    except Exception:
+                        # An error handler that itself throws must not replace
+                        # the error it was handed, nor end the schedule -- but
+                        # discarding it hid a broken on_error completely, so
+                        # the original failure and the handler's both vanished.
+                        logger.exception(
+                            f'[Scheduler ] on_error callback failed while handling: {e}'
+                        )
 
-    def _arm(self):
-        with self._lock:
-            if self._canceled.is_set():
-                return
-            self._timer = threading.Timer(self._interval_s, self._tick)
-            self._timer.daemon = True
-            self._timer.name = self._name
-            self._timer.start()
-
-    def start(self):
-        self._arm()
+    def start(self) -> _PeriodicTimer:
+        threading.Thread(target=self._run, name=self._name, daemon=True).start()
         return self  # Returning self so the scheduler can use it as the handle.
 
     def cancel(self) -> None:
         self._canceled.set()
-        with self._lock:
-            t = self._timer
-            self._timer = None
-        if t is not None:
-            t.cancel()
 
 
 class ThreadingTimerScheduler:
-    """Scheduler implementation backed by stdlib ``threading.Timer``.
+    """Scheduler implementation backed by plain daemon threads.
 
     Used by REST API, headless soak harness, CLI tools -- any
-    environment without a Kivy Clock. Each scheduled interval gets its
-    own daemon timer thread that re-arms after every callback. Daemon
-    threading is intentional: an unexpected interpreter exit must not
-    hang on a pending timer.
+    environment without a Kivy Clock. Each schedule gets its own daemon
+    timer thread, which runs every callback of it, the interval waited
+    out after each. Daemon threading is intentional: an unexpected
+    interpreter exit must not hang on a pending timer.
 
     Safe to construct from any thread. Callbacks fire on the timer
     thread, NOT on the calling thread -- callbacks that need to
@@ -195,7 +176,7 @@ class ThreadingTimerScheduler:
             raise RuntimeError('ThreadingTimerScheduler is shutdown; refusing new schedule')
 
         # The timer cancels itself before the callback runs, so it does not
-        # re-arm whether the callback returns or raises, and a raise still
+        # fire again whether the callback returns or raises, and a raise still
         # reaches the timer's own error report.
         def _once() -> None:
             self.unschedule(timer)

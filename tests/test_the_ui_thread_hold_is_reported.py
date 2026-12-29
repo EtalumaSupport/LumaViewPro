@@ -12,14 +12,17 @@ thread runs again.
 
 from __future__ import annotations
 
+import ctypes
 import datetime
 import logging
+import sys
 import threading
 import types
 
 import pytest
 
 import _lumascope.modules.metrics_logger as metrics_logger_module
+from _lumascope.modules.scheduler import ThreadingTimerScheduler
 from _lumascope.modules.ui_queue import UiDispatcher, ui_backlog
 from _lumascope.modules.scope_session import ScopeSession
 from tests.log_capture import messages, records_of
@@ -197,9 +200,9 @@ def monotonic(monkeypatch):
     """The metrics module's and the GUI reporter's clock, one the test moves."""
     import ui.ui_helpers as ui_helpers
 
-    # a stand-in by design: no test can stop its own process for a stretch
-    # and go on; the heartbeat and the reports read only time.monotonic,
-    # and this one jumps as a standby does.
+    # a stand-in by design: no test can put its host in standby and go on;
+    # the heartbeat and the reports read only time.monotonic, and this one
+    # jumps as a standby does.
     clock = _Monotonic()
     fake_time = types.SimpleNamespace(monotonic=clock.monotonic)
     monkeypatch.setattr(metrics_logger_module, 'time', fake_time)
@@ -232,6 +235,39 @@ def test_a_stretch_in_which_no_thread_ran_is_said_once_with_its_length(
     assert warnings[0].startswith('[Watchdog  ] LVP ran no thread for 3448.7 s, '), warnings
     assert 'standby' in warnings[0] and 'held the interpreter' in warnings[0]
     assert watch.stopped_within(1000.0, monotonic.now) == pytest.approx(3448.7)
+
+
+def _hold_the_interpreter(seconds: float) -> None:
+    """One call that keeps every Python thread from running: a C sleep that does not release the interpreter."""
+    if sys.platform == 'win32':
+        ctypes.PyDLL('kernel32').Sleep(int(seconds * 1000))
+    else:
+        ctypes.PyDLL(None).usleep(int(seconds * 1_000_000))
+
+
+def test_a_call_that_holds_the_interpreter_is_said_by_the_heartbeat_on_its_own_timer(
+    sim_session, caplog
+):
+    """The heartbeat's timer stops with every other thread, so a real stop is still seen."""
+    watch = sim_session.metrics_logger
+    beaten = threading.Event()
+
+    def beat():
+        watch.tick_heartbeat()
+        beaten.set()
+
+    scheduler = ThreadingTimerScheduler()
+    try:
+        scheduler.schedule_interval(beat, metrics_logger_module.HEARTBEAT_INTERVAL_S)
+        assert beaten.wait(10), 'the heartbeat never ran'
+        _hold_the_interpreter(metrics_logger_module.STOP_GAP_S + 0.2)
+        beaten.clear()
+        assert beaten.wait(10), 'the heartbeat did not run again'
+    finally:
+        scheduler.shutdown()
+
+    warnings = _said(caplog, logging.WARNING)
+    assert any('LVP ran no thread for ' in line for line in warnings), warnings
 
 
 def test_a_probe_waiting_through_a_stop_is_not_a_hold_and_one_after_it_is(
