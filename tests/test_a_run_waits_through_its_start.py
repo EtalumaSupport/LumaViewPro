@@ -86,3 +86,17 @@ def test_a_wait_that_runs_out_hands_back_the_run_still_going(session_and_runner,
     assert not run.done() and session.live_work.has(live_work.WorkKind.PROTOCOL)
     run.stop()
     assert (run.result(timeout=_RUN_S).status, run.result().reason) == ('aborted', 'stopped')
+
+
+def test_a_wait_that_runs_out_leaves_the_run_going(session_and_runner, tmp_path):
+    session, runner = session_and_runner
+    # Held, the run is still going when the wait runs out.
+    hold = session.scope.simulation.start_hold_axis('X')
+
+    with pytest.raises(OperationWaitExpiredError) as expired:
+        runner.run_single_scan(_one_step(session), parent_dir=str(tmp_path), timeout_s=0)
+    hold.result(timeout=_RUN_S)
+    session.scope.simulation.clear()
+
+    outcome = expired.value.operation.result(timeout=_RUN_S)
+    assert (outcome.status, outcome.reason) == ('completed', 'completed')

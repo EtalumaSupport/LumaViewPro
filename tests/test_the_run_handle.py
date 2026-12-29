@@ -71,6 +71,19 @@ def test_a_run_keeps_its_own_folder_after_the_next_run_starts(tmp_path):
     assert first.progress().run_dir == first_dir, "a run answered with the next run's folder"
 
 
+def test_the_most_recent_run_is_the_last_one_after_it_has_ended(tmp_path):
+    with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
+        first = _scan(runner, tmp_path / 'runs', 'C1')
+        assert first.result(timeout=WAIT_S) is not None
+        assert first.files.result(timeout=WAIT_S) is not None
+        assert first.progress().is_last_run
+
+        second = _scan(runner, tmp_path / 'runs', 'C2')
+        assert second.result(timeout=WAIT_S) is not None
+
+    assert (first.progress().is_last_run, second.progress().is_last_run) == (False, True)
+
+
 class _RunLockThatRefusesReentry:
     """The engine's run lock, raising where the real one would wait forever.
 
