@@ -119,8 +119,12 @@ _ASKED_BEFORE_A_STOP = -1
 _SAFE_MAX_Z_CLEARANCE_UM = 1000.0
 
 
-def _home_runs_its_own_moves(body):
-    """A home body's own moves are asked as the home makes them.
+def _home_runs_its_own_moves(target: HomeTarget):
+    """A home body of ``target``: ended by a press of STOP made while it waited, else its own moves are asked as it makes them.
+
+    A home asked before the last press of ``stop_motion`` ends
+    ``HomingStoppedError`` with nothing of it begun. Another operation's own
+    ``stop()`` ends no home: work that stops one of its moves may home next.
 
     A STOP the board cannot take while it homes is refused and the home
     runs to its end, its Z park and restore included, so nothing a press
@@ -128,12 +132,19 @@ def _home_runs_its_own_moves(body):
     waits behind it, is.
     """
 
-    @functools.wraps(body)
-    def run(*args, **kwargs):
-        with asked_as_made():
-            return body(*args, **kwargs)
+    def decorate(body):
+        @functools.wraps(body)
+        def run(self, *args, **kwargs):
+            with self._stop_lock:
+                pressed = asked_before(self._stop_motion_pressed_at)
+            if pressed:
+                raise HomingStoppedError(target, 'stopped', ())
+            with asked_as_made():
+                return body(self, *args, **kwargs)
 
-    return run
+        return run
+
+    return decorate
 
 
 # The axes a plate coordinate is defined for: the plate lies in X and Y.
@@ -535,6 +546,10 @@ class MotionAPI:
         # because the person pressed STOP after asking for it. Written and
         # read under _stop_lock.
         self._last_press_ask = 0
+        # The same, written by stop_motion alone, where an operation's own
+        # stop() writes the one above too: a home asks this one, so work that
+        # stopped a move of its own can still home. Under _stop_lock.
+        self._stop_motion_pressed_at = 0
         self._stop_lock = threading.Lock()
         # How many homes drive now on a board that cannot take a STOP until
         # the home ends: stop_motion is refused while any does, not queued
@@ -1181,7 +1196,8 @@ class MotionAPI:
         its end.
 
         A press -- taken, failed or refused -- withholds every move asked
-        before it that has not yet driven, from any client and any queue.
+        before it that has not yet driven, from any client and any queue. A
+        home still waiting its turn then ends stopped, nothing homed.
         It ends the live run and a manual recording, even when the STOP
         itself is refused or fails: its press listeners are told first.
         On a scope with no motors the press is taken once they are told:
@@ -1272,6 +1288,8 @@ class MotionAPI:
             # so the home runs to its end and nothing after it moves.
             if marks:
                 self._last_press_ask = ask_now()
+            if pressed:
+                self._stop_motion_pressed_at = self._last_press_ask
             if self._unstoppable_homes_driving:
                 raise HardwareCommandRefusedError('home_not_stoppable', 'stop_motion')
             # A person's Stop, which a home it ends ends as: counted before
@@ -1358,7 +1376,7 @@ class MotionAPI:
         logger.info(f'Limit switch status after homing: {after}', extra={'force_error': True})
 
     @slow_task_budget(_HOMING_SLOW_TASK_S)
-    @_home_runs_its_own_moves
+    @_home_runs_its_own_moves(HomeTarget.ALL)
     def _home_impl(self, restore: bool = False) -> None:
         """Home every axis the motor board has.
 
@@ -1568,7 +1586,7 @@ class MotionAPI:
                     )
 
     @slow_task_budget(_HOMING_SLOW_TASK_S)
-    @_home_runs_its_own_moves
+    @_home_runs_its_own_moves(HomeTarget.T)
     def _home_turret_impl(self, restore: bool = False) -> None:
         """Home the turret axis. Moves Z to 0 during turret motion for safety.
 
@@ -2423,7 +2441,7 @@ class MotionAPI:
         return float(self._driver.floor_focus_z_um())
 
     @slow_task_budget(_HOMING_SLOW_TASK_S)
-    @_home_runs_its_own_moves
+    @_home_runs_its_own_moves(HomeTarget.Z)
     def _zhome_impl(self, restore: bool = False) -> None:
         """Home the Z axis (focus).
 

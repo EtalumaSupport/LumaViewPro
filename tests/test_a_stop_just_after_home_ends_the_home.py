@@ -14,6 +14,9 @@ take one mid-home. The LS720's host runs its home a command at a time and
 each reads the stop; the EL-0940's driver holds the board's exchange until
 the home replies, so a STOP sent then waited out the whole home, stopped
 nothing, and the home reported success. There the Stop is refused.
+
+A press of Stop also ends a home still waiting its turn, behind a turret
+change say: nothing of it runs. A move's own ``stop()`` ends no home.
 """
 
 from __future__ import annotations
@@ -26,12 +29,19 @@ import pytest
 from _lumascope.modules.exceptions import HardwareCommandRefusedError, HomingStoppedError
 from _lumascope.modules.notification_center import OutcomeKind, outcome_of
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.sequential_io_executor import ask_now, asked_at
 from tests.scope_fakes import (
     bind_settings_like_a_session,
     build_scope,
     home_sim_scope,
 )
 from tests.settings_fixtures import complete_settings
+from tests.test_a_stop_ends_the_move import (  # noqa: F401 -- fixture
+    _HOLD_WAIT_S,
+    _Busy,
+    _wire,
+    turret_session,
+)
 
 
 @pytest.fixture(params=['LS720', 'LS850', 'LS850T'])
@@ -212,3 +222,53 @@ def test_the_startup_motions_stop_once_it_has_let_go_of_the_scope_sends_nothing(
     assert started[0].result(60) is None
     assert asked, 'the listener never saw the scope let go'
     assert 'STOP' not in sent
+
+
+@pytest.mark.parametrize('target', ['ALL', 'Z', 'T'])
+def test_a_home_still_waiting_when_stop_is_pressed_homes_nothing(turret_session, target):
+    motion = turret_session.scope.motion
+    before, slot = motion.get_current_positions(), motion.turret_status.slot
+    busy = _Busy(turret_session.scope.motion_lane())
+    sent = _wire(motion._driver)
+
+    home = motion.start_home(target)
+    motion.stop_motion()
+    busy.release.set()
+
+    with pytest.raises(HomingStoppedError) as ended:
+        home.result(60)
+    assert (ended.value.home, ended.value.reason, ended.value.axes) == (target, 'stopped', ())
+    assert [command for command in sent if 'HOME' in command] == []
+    assert motion.axes_without_position == {}
+    assert motion.get_current_positions() == before
+    assert motion.turret_status.slot == slot
+    assert motion.home(target) is None, 'a home asked after the press runs'
+
+
+def test_a_startup_motion_still_waiting_when_stop_is_pressed_moves_nothing(turret_session):
+    motion = turret_session.scope.motion
+    before = motion.get_current_positions()
+    busy = _Busy(turret_session.scope.motion_lane())
+    sent = _wire(motion._driver)
+
+    startup = turret_session.start_startup_motion()
+    motion.stop_motion()
+    busy.release.set()
+
+    assert startup.result(60) is None
+    assert [command for command in sent if 'HOME' in command] == []
+    assert motion.get_current_positions() == before
+
+
+def test_work_that_stops_its_own_move_can_still_home(turret_session):
+    """A run asks everything it does at its start, so an own stop that ended
+    homes as a press does would end every later home of the run that sent it."""
+    motion = turret_session.scope.motion
+    with asked_at(ask_now()):
+        held = turret_session.scope.simulation.start_hold_axis('X')
+        move = motion.start_move_xy(x_um=20000.0)
+        held.result(_HOLD_WAIT_S)
+        move.stop()
+        motion._driver.set_timing_mode('fast')
+
+        assert motion.start_home('Z').result(60) is None

@@ -9933,7 +9933,8 @@ other, a Stop while the home drives is refused and the home runs to
 its end.
 
 A press -- taken, failed or refused -- withholds every move asked
-before it that has not yet driven, from any client and any queue.
+before it that has not yet driven, from any client and any queue. A
+home still waiting its turn then ends stopped, nothing homed.
 It ends the live run and a manual recording, even when the STOP
 itself is refused or fails: its press listeners are told first.
 On a scope with no motors the press is taken once they are told:
