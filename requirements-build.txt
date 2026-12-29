@@ -177,7 +177,7 @@ pyparsing==3.3.4
     # via
     #   -c requirements.txt
     #   matplotlib
-pypylon==26.11
+pypylon==26.10
     # via
     #   -c requirements.txt
     #   -r requirements.in

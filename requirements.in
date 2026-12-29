@@ -14,9 +14,11 @@ numpy>=2.4.6
 # (image_utils). Raise it once that text is drawn another way.
 opencv-python-headless>=4.13.0.92,<5
 pandas>=3.0.3
-# The suite runs without a Basler camera, so a new release is proven only by
-# a Basler camera running it on Windows, which every installer is built for.
-pypylon>=26.11
+# Below 26.11 until Microsoft publishes a Visual C++ Redistributable at least
+# as new as the runtime inside it (14.52.37029): build.ps1 refuses to ship an
+# older one. The suite runs without a Basler camera, so a new release is
+# proven only by a Basler camera running it on Windows.
+pypylon>=26.10,<26.11
 pyserial>=3.5
 # Exactly this release: a board's files are read and written through
 # mpremote's SerialTransport used as a library, which leans on its

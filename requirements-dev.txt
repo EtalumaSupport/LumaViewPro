@@ -305,7 +305,7 @@ pyparsing==3.3.4
     #   pip-requirements-parser
 pypiwin32==223 ; sys_platform == 'win32'
     # via kivy
-pypylon==26.11
+pypylon==26.10
     # via
     #   -c requirements-build.txt
     #   -r requirements.in

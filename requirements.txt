@@ -99,7 +99,7 @@ pydantic-core==2.50.5
     # via pydantic
 pyparsing==3.3.4
     # via matplotlib
-pypylon==26.11
+pypylon==26.10
     # via -r requirements.in
 pyserial==3.5
     # via
