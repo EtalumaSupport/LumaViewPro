@@ -37,6 +37,7 @@ application's one stylesheet (``APPLICATION_SHEET``).
 from __future__ import annotations
 
 import functools
+import string
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, Qt
@@ -259,14 +260,19 @@ class HeaderLevel:
     triangle_px: int
     closed_rgb: tuple[int, int, int]
     open_rgb: tuple[int, int, int]
-    # The font file of the family the sheet names; None leaves the panel's own face.
+    # The font file whose family stands at the sheet's ``$family``; None leaves the panel's own face.
     font_file: str | None = None
 
     def dress(self, widget: QWidget) -> None:
-        """Put the level's sheet on ``widget``, the face it names loaded first."""
+        """Put the level's sheet on ``widget``, the face it names loaded first.
+
+        The sheet names the one family Qt gives the loaded file: with two
+        named, Qt on Windows opens every installed font to find fallbacks.
+        """
+        sheet = self.sheet
         if self.font_file is not None:
-            _font_family(self.font_file)
-        widget.setStyleSheet(self.sheet)
+            sheet = string.Template(sheet).substitute(family=_font_family(self.font_file))
+        widget.setStyleSheet(sheet)
 
 
 # The object name of the right panel's channel bars, which wear the section
@@ -281,11 +287,11 @@ CHANNEL_BAR_NAME = 'channel_bar'
 # icon up by as much and leaves its words, so the triangle would sit above
 # them.
 #
-# A section header: full width, square, in Inter Medium (a font file of one
-# weight is known by its family's name or by its own, as the platform reads
-# it), a triangle at its leading edge, the fold tabs' blue, white on the open
-# header; closed a dark grey well apart from a button's slate, open Kivy's
-# blue, the one place that blue fills a header.
+# A section header: full width, square, in Inter Medium (named as the platform
+# names the loaded file: by its family's name or by its own), a triangle at
+# its leading edge, the fold tabs' blue, white on the open header; closed
+# a dark grey well apart from a button's slate, open Kivy's blue, the one
+# place that blue fills a header.
 #
 # The right panel's channel bars are section bars too, push buttons rather
 # than tabs, so the one sheet names both, and both are ``bar_px`` tall. A bar
@@ -301,7 +307,7 @@ QToolBox#sections::tab, QPushButton#{CHANNEL_BAR_NAME} {{
     border: none;
     border-bottom: 1px solid rgb(20, 20, 20);
     padding: 0px 4px;
-    font-family: "Inter", "Inter Medium";
+    font-family: "$family";
     font-size: 18px;
     font-weight: 500;
 }}
