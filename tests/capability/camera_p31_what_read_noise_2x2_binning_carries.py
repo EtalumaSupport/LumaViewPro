@@ -41,15 +41,8 @@ import traceback
 
 import numpy as np
 
-from camera_p28_binning_sums_or_averages import (
-    CROP,
-    LAYER,
-    NOISE_STILLS,
-    _averaged_2x2,
-    _centre,
-    _pixel_noise,
-    _sim,
-)
+from binning_light import CROP, LAYER, centre
+from camera_p28_binning_sums_or_averages import NOISE_STILLS, _averaged_2x2, _pixel_noise, _sim
 from harness import HARDWARE, check, figure, hardware_session, report
 from _lumascope.modules.exceptions import CameraSettingUnsupportedError
 from _lumascope.modules.image_mode import ImageMode
@@ -73,7 +66,7 @@ def _patches(scope, binning, illumination_ma=None):
             still = scope.imaging.capture_still(
                 force_to_8bit=False, accept_dark=True, exposed_after_call=True
             )
-            patches.append(_centre(still.image, CROP // binning).astype(np.float64))
+            patches.append(centre(still.image, CROP // binning).astype(np.float64))
     finally:
         scope.illumination.leds_off()
     return patches
@@ -142,7 +135,7 @@ def _longest_lit_ms(scope, illumination_ma):
             )
         finally:
             scope.illumination.leds_off()
-        if float(_centre(still.image, CROP).mean()) < 1500:
+        if float(centre(still.image, CROP).mean()) < 1500:
             break
         exposure_ms /= 2
     figure('longest lit exposure, ms', exposure_ms)
