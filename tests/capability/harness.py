@@ -301,11 +301,12 @@ def probe_dir(name):
     return live_dir(name)
 
 
-def make_session(name='probe', *, home=False, settings_file=None, **overrides):
+def make_session(name='probe', *, home=False, settings_file=None, plugins=None, **overrides):
     """A headless simulated session, built the way an L2 caller builds one.
 
     `settings_file` is the file the session saves its settings to (None
-    saves nothing), as `ScopeSession.create` takes it.
+    saves nothing) and `plugins` the plugins to load (None loads none), each
+    as `ScopeSession.create` takes it.
 
     `home` runs `ScopeSession.startup_motion()`, the one bring-up
     seam, and waits for the queued home to drain. Without it every protocol
@@ -322,6 +323,7 @@ def make_session(name='probe', *, home=False, settings_file=None, **overrides):
         complete_settings(live_folder=str(live), **overrides),
         simulate=True,
         settings_file=settings_file,
+        plugins=plugins,
     )
     if home:
         session.startup_motion()
@@ -393,7 +395,12 @@ def headless_session(live_folder, acquiring=('BF', LED0), **extra):
 
 @contextlib.contextmanager
 def hardware_session(
-    objective=None, needs=(), before_startup_motion=None, home=True, installation=None
+    objective=None,
+    needs=(),
+    before_startup_motion=None,
+    home=True,
+    installation=None,
+    plugins=None,
 ):
     """The scope connected to this machine, brought up the way any script does.
 
@@ -426,6 +433,9 @@ def hardware_session(
     into, for a probe of what a saved setting does at the next start: the
     settings are read from the copy and saved to it, as the app does with
     its own, and this installation's file stays as it is.
+
+    `plugins` names the plugins to load, as `ScopeSession.create` takes it;
+    None loads none.
 
     Only under `--hardware`. The settings are the installation's own
     `current.json`, read from the root the app reads: a root without one is
@@ -467,13 +477,16 @@ def hardware_session(
 
     if installation is None:
         session = ScopeSession.create(
-            ScopeSession.load_user_settings(str(root)), installation_path=str(root)
+            ScopeSession.load_user_settings(str(root)),
+            installation_path=str(root),
+            plugins=plugins,
         )
     else:
         session = ScopeSession.create(
             ScopeSession.load_user_settings(str(installation)),
             installation_path=str(installation),
             settings_file=ScopeSession.user_settings_file(str(installation)),
+            plugins=plugins,
         )
     try:
         if before_startup_motion is not None:
