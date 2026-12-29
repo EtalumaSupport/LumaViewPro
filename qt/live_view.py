@@ -20,7 +20,7 @@ the frame's own pixels. The fragment shader does what the Kivy path does on
 the CPU or in its shader: the scale from the frame's significant bits to
 full white, the black and white points (the live contrast stretch's,
 computed on a sample of the frame), the channel's false color, the
-crosshair. The interpreter is held for the listener and the paint's handful
+crosshair, engineering mode's frame-validity dot. The interpreter is held for the listener and the paint's handful
 of calls; the texture upload goes through ctypes, which lets go of it (see
 ``_upload``), and Qt's own drawing and the compositor run in C++ without it.
 
@@ -31,10 +31,8 @@ never shows an older frame than the newest stored. Events and states that
 must run in order with other posts still go through the one queue, posted
 with ``ScopeSession.post_to_ui`` or ``post_state_to_ui``.
 
-What the Kivy display does that this one does not yet: the engineering
-statistics overlay, the
-frame-validity dot, and a reduced preview for slow GPUs
-(``preview_host_downscale``). There are no user flips or rotations
+What the Kivy display does that this one does not yet: a reduced preview
+for slow GPUs (``preview_host_downscale``). There are no user flips or rotations
 in the Kivy display to port: its only flip is the texture's row order, which
 the quad's texture coordinates take here.
 """
@@ -130,6 +128,14 @@ FOCUS_MODIFIER = (
 _LATENCY_WINDOW = 120
 _INTERVAL_WINDOW = 600
 
+# The frame-validity dot, in the view's own pixels at any zoom, as Kivy draws
+# it at zoom 1: its radius, and its center's distance from the image's top and
+# right edges.
+VALIDITY_DOT_RADIUS_PX = 10
+VALIDITY_DOT_MARGIN_PX = 20
+_DOT_VALID = (0.0, 1.0, 0.0)
+_DOT_SETTLING = (1.0, 0.0, 0.0)
+
 _VERTEX_SHADER = """
 #version 330 core
 in vec2 position;
@@ -156,6 +162,9 @@ uniform float white;
 uniform vec3 color;          // the channel's shown color; gray is (1, 1, 1)
 uniform bool crosshair;
 uniform vec2 line_uv;         // one widget pixel, in texture coordinates
+uniform float dot_radius;     // the validity dot's, in widget pixels; 0 draws none
+uniform float dot_margin;     // its center from the image's top and right edges
+uniform vec3 dot_color;
 void main() {
     vec4 texel = texture(image, uv);
     vec3 rgb;
@@ -177,6 +186,10 @@ void main() {
                 || abs(r - ring) < line_uv.x * size.x) {
             rgb = mix(rgb, vec3(1.0), 0.6);
         }
+    }
+    vec2 from_corner = vec2(1.0 - uv.x, uv.y) / line_uv;
+    if (distance(from_corner, vec2(dot_margin)) < dot_radius) {
+        rgb = mix(rgb, dot_color, 0.8);
     }
     fragment = vec4(rgb, 1.0);
 }
@@ -348,6 +361,9 @@ class LiveView(QOpenGLWidget):
         # fractions of its full scale.
         self._black, self._white = _FULL_RANGE
         self._crosshair = False
+        # Whether a frame counted as of the live frame drawn last, for the
+        # validity dot; None when that was not in engineering mode.
+        self._frame_counts: bool | None = None
         # Live contrast stretching: the person's choice, and the stretcher
         # while it is on. None while off, so turning it on starts a fresh
         # window of frames.
@@ -597,6 +613,14 @@ class LiveView(QOpenGLWidget):
             return image, white_bits, _FULL_RANGE
         full_scale = float((1 << white_bits) - 1)
         return image, white_bits, stretcher.window(image, full_scale)
+
+    def _judge_validity(self) -> None:
+        """Whether a frame arriving now counts, read as a new live frame is drawn and kept until the next."""
+        if not self._session.engineering_mode:
+            self._frame_counts = None
+            return
+        self._frame_counts = self._scope.imaging.changes_in_force()
+        gui_logger.display('FRAME_VALID_DOT', 'valid' if self._frame_counts else 'settling')
 
     @property
     def crosshairs_shown(self) -> bool:
@@ -914,6 +938,7 @@ class LiveView(QOpenGLWidget):
                 self._black, self._white = points
                 self._uploaded_key = key
                 self._layout_kind = 1 if image.ndim == 3 else 0
+                self._judge_validity()
                 drew_live = True
             color = self._color
         else:
@@ -939,6 +964,16 @@ class LiveView(QOpenGLWidget):
                 program.uniformLocation('line_uv'),
                 1.0 / max(1.0, extent_x * self.width() * ratio),
                 1.0 / max(1.0, extent_y * self.height() * ratio),
+            )
+            # No dot on a held picture: it is no frame arriving now.
+            counts = self._frame_counts if held is None else None
+            radius = 0.0 if counts is None else VALIDITY_DOT_RADIUS_PX * ratio
+            program.setUniformValue1f(program.uniformLocation('dot_radius'), radius)
+            program.setUniformValue1f(
+                program.uniformLocation('dot_margin'), VALIDITY_DOT_MARGIN_PX * ratio
+            )
+            program.setUniformValue(
+                program.uniformLocation('dot_color'), *(_DOT_VALID if counts else _DOT_SETTLING)
             )
             program.setUniformValue(program.uniformLocation('extent'), extent_x, extent_y)
             program.setUniformValue(program.uniformLocation('offset'), self._pan.x(), self._pan.y())

@@ -113,7 +113,8 @@ Built since that count:
 - A typed Pixel Ratio in Cell Count.
 - Contrast stretching, and Bullseye Mode in engineering mode.
 - The live frame's mean, standard deviation and focus score under the
-  histogram in engineering mode, the score behind its AF Score switch.
+  histogram in engineering mode, the score behind its AF Score switch, and
+  the frame-validity dot on the live image.
 - The macOS menu's Settings... (Cmd+,) and About.
 - Every box recorded once where it opens, in the main log as well as the
   GUI log; window events and keys recorded as Kivy's are.
@@ -153,8 +154,7 @@ Most used first:
 5. **Image Settings:** the histogram box's outline and Kivy's colour; one
    Log box per channel (Qt has one for all); the "step" record when a
    person goes to a step.
-6. **Engineering mode:** the frame-validity dot, the reduced preview for
-   slow GPUs.
+6. **Engineering mode:** the reduced preview for slow GPUs.
 7. **A walk driver** for the Qt window, as `ui/walk.py` is for Kivy's. No
    person sees it.
 
