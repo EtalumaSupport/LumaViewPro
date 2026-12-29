@@ -21,7 +21,9 @@ is brighter, doubled up to MAX_EXPOSURE_MS when it is dimmer, then the
 current doubled up to MAX_MA. Under an eighth, the 2x2 frame of a summing
 camera does not clip; over a 32nd, an 8-bit frame's rounding does not
 decide the ratio. The stills are taken at the camera's full depth, so the
-noise below is not lost in the rounding to 8 bits.
+noise below is not lost in the rounding to 8 bits; with `--8bit` they are
+taken in the 8-bit mode, which answers the ratio there and leaves the noise
+figures coarse.
 
 An averaging camera may combine all four pixels or drop some of them; the
 signal is the same either way and the noise is not. At each binning
@@ -43,6 +45,7 @@ where the camera has one).
 
     python tests/capability/camera_p28_binning_sums_or_averages.py             # a simulated LS850
     python tests/capability/camera_p28_binning_sums_or_averages.py --hardware  # the connected scope
+    python tests/capability/camera_p28_binning_sums_or_averages.py --hardware --8bit
 
 No objective is named: the ratio does not depend on it, so the probe runs
 on the objective as it stands. Brightfield is lit only while its stills
@@ -57,50 +60,14 @@ import traceback
 
 import numpy as np
 
+from binning_light import CROP, LAYER, centre, light_between, signal_at
 from harness import HARDWARE, check, figure, hardware_session, make_session, report
 from _lumascope.modules.image_mode import ImageMode
 from _lumascope.modules.scope_parts import Board
 
-LAYER = 'BF'
-CROP = 400
 MODE_NODES = ('BinningSelector', 'BinningHorizontalMode', 'BinningVerticalMode')
-MAX_STEPS = 16
-MAX_EXPOSURE_MS = 200.0
-MAX_MA = 100.0
 NOISE_STILLS = 8
-
-
-def _centre(image, side):
-    a = np.asarray(image)
-    h, w = a.shape[:2]
-    top, left = (h - side) // 2, (w - side) // 2
-    return a[top : top + side, left : left + side]
-
-
-def _still(scope, lit, illumination_ma):
-    try:
-        if lit:
-            scope.illumination.led_on(LAYER, illumination_ma)
-        return scope.imaging.capture_still(force_to_8bit=False, accept_dark=True)
-    finally:
-        scope.illumination.leds_off()
-
-
-def _signal(scope, binning, illumination_ma):
-    side = CROP // binning
-    dark = _centre(_still(scope, False, illumination_ma).image, side)
-    still = _still(scope, True, illumination_ma)
-    lit = _centre(still.image, side)
-    top = float(still.full_scale)
-    return {
-        'binning': binning,
-        'patch': side,
-        'dark_mean': round(float(dark.mean()), 3),
-        'lit_mean': round(float(lit.mean()), 3),
-        'signal': round(float(lit.mean() - dark.mean()), 3),
-        'frac_at_full_scale': round(float((lit >= top).mean()), 5),
-        'full_scale': top,
-    }
+IMAGE_MODE = ImageMode.EIGHT_BIT if '--8bit' in sys.argv[1:] else ImageMode.SCIENTIFIC
 
 
 def _lit_patches(scope, binning, illumination_ma):
@@ -113,7 +80,7 @@ def _lit_patches(scope, binning, illumination_ma):
             still = scope.imaging.capture_still(
                 force_to_8bit=False, accept_dark=True, exposed_after_call=True
             )
-            patches.append(_centre(still.image, side).astype(np.float64))
+            patches.append(centre(still.image, side).astype(np.float64))
     finally:
         scope.illumination.leds_off()
     return patches
@@ -182,33 +149,14 @@ def _measure(session):
     scope = session.scope
     camera = scope.camera
     figure('camera', scope.capabilities.camera_model)
-    camera.set_image_mode(ImageMode.SCIENTIFIC)
+    camera.set_image_mode(IMAGE_MODE)
     # The scope comes up at its saved binning, which may be 2x2 already.
     camera.set_binning(1)
     check('the camera holds binning 1', camera.read_binning() == 1, f'{camera.read_binning()}')
+    figure('image mode', str(camera.image_mode))
     figure('pixel format', camera.read_pixel_format())
     figure('binning sizes offered', scope.capabilities.camera_binning_sizes)
-    stored = session.settings[LAYER]
-    illumination_ma = float(stored['illumination_ma'])
-    camera.set_gain_db(float(stored['gain_db']))
-    camera.set_exposure_ms(float(stored['exposure_ms']))
-    figure('light: mA, gain dB', (illumination_ma, camera.read_gain_db()))
-
-    first = _signal(scope, 1, illumination_ma)
-    for _ in range(MAX_STEPS):
-        top = first['full_scale']
-        exposure_ms = camera.read_exposure_ms()
-        if first['signal'] > top / 8:
-            camera.set_exposure_ms(exposure_ms / 2)
-        elif first['signal'] >= top / 32:
-            break
-        elif exposure_ms * 2 <= MAX_EXPOSURE_MS:
-            camera.set_exposure_ms(exposure_ms * 2)
-        elif illumination_ma * 2 <= MAX_MA:
-            illumination_ma *= 2
-        else:
-            break
-        first = _signal(scope, 1, illumination_ma)
+    illumination_ma, first = light_between(session, 1 / 32, 1 / 8)
     figure('light for the reads: mA, exposure ms', (illumination_ma, camera.read_exposure_ms()))
     if not check(
         'the 1x1 signal is between a 32nd and an eighth of full scale',
@@ -224,12 +172,12 @@ def _measure(session):
         camera.set_binning(2)
         check('the camera holds binning 2', camera.read_binning() == 2, f'{camera.read_binning()}')
         figure('modes at 2x2', _modes(scope))
-        binned = _signal(scope, 2, illumination_ma)
+        binned = signal_at(scope, 2, illumination_ma)
         two_patches = _lit_patches(scope, 2, illumination_ma)
     finally:
         camera.set_binning(1)
     figure('2x2', binned)
-    last = _signal(scope, 1, illumination_ma)
+    last = signal_at(scope, 1, illumination_ma)
     figure('1x1, after', last)
 
     drift = abs(last['signal'] - first['signal']) / first['signal']

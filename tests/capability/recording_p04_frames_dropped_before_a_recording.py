@@ -11,7 +11,8 @@ here runs a little longer than the recording.
 
 One manual recording with no rate limit (``video.max_fps`` 0, every frame),
 as long as DURATION_S, at a 1900 x 1900 8-bit frame and a 5 ms exposure, so
-the exposure never bounds the rate. A frame listener notes every frame's
+the exposure never bounds the rate; `--2x2` bins the same region by two,
+950 x 950, and `--12bit` records at full depth. A frame listener notes every frame's
 number while it runs. Beside the count: the camera's own rate over a window
 just before (the stream's delivered counter), and the recording's manifest.
 No frame missing: every number from the first to the last arrived, and the
@@ -22,6 +23,7 @@ load, so it is stated and not checked.
 
     python tests/capability/recording_p04_frames_dropped_before_a_recording.py
     python tests/capability/recording_p04_frames_dropped_before_a_recording.py --hardware
+    python tests/capability/recording_p04_frames_dropped_before_a_recording.py --hardware --2x2 --12bit
 
 The settings are written on the session in memory, never saved.
 """
@@ -40,6 +42,8 @@ LAYER = 'BF'
 DURATION_S = 45 if HARDWARE else 3
 CAMERA_WINDOW_S = 5 if HARDWARE else 0
 EXPOSURE_MS = 5
+BINNING = 2 if '--2x2' in sys.argv[1:] else 1
+IMAGE_MODE = '12bit_scientific' if '--12bit' in sys.argv[1:] else '8bit'
 
 
 def _manifests(folder):
@@ -54,9 +58,12 @@ def _measure(session):
     scope = session.scope
     live = pathlib.Path(session.settings_snapshot['live_folder'])
     session.show_channel(LAYER)
-    scope.camera.set_image_mode('8bit')
-    scope.camera.set_binning(1)
-    scope.camera.set_frame_size(1900, 1900)
+    scope.camera.set_image_mode(IMAGE_MODE)
+    scope.camera.set_binning(BINNING)
+    scope.camera.set_frame_size(1900 // BINNING, 1900 // BINNING)
+    figure('image_mode', IMAGE_MODE)
+    figure('binning', scope.camera.read_binning())
+    figure('frame', scope.camera.read_frame_size().to_dict())
     figure('exposure_ms', scope.camera.set_exposure_ms(EXPOSURE_MS))
     if not scope.imaging.read_streaming():
         scope.imaging.enable_streaming()

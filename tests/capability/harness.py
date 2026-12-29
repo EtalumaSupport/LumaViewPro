@@ -392,7 +392,9 @@ def headless_session(live_folder, acquiring=('BF', LED0), **extra):
 
 
 @contextlib.contextmanager
-def hardware_session(objective=None, needs=(), before_startup_motion=None, home=True):
+def hardware_session(
+    objective=None, needs=(), before_startup_motion=None, home=True, installation=None
+):
     """The scope connected to this machine, brought up the way any script does.
 
     `needs`, the `Board`s the probe measures, is checked against the scope's
@@ -420,14 +422,19 @@ def hardware_session(objective=None, needs=(), before_startup_motion=None, home=
     `home=False` skips the startup motion, for a probe that moves nothing: no
     axis is homed, so a scope whose turret or stage must not move can run it.
 
+    `installation` is a folder the probe copied this installation's `data`
+    into, for a probe of what a saved setting does at the next start: the
+    settings are read from the copy and saved to it, as the app does with
+    its own, and this installation's file stays as it is.
+
     Only under `--hardware`. The settings are the installation's own
     `current.json`, read from the root the app reads: a root without one is
     refused, because the shipped template would configure a scope that is not
     the one on the desk. Bring-up is the one host bring-up,
     `startup_motion`, which returns once the stage has homed; a
     scope with no motor board comes straight up. The harness never tells the
-    scope what is in the light path. Nothing here saves settings, and the
-    file is checked unchanged at the end.
+    scope what is in the light path. Nothing here saves to that file, and it
+    is checked unchanged at the end.
     """
     if not HARDWARE:
         print(f'REFUSED: hardware_session() is the --hardware door; {PROBE} was run without it.')
@@ -458,9 +465,16 @@ def hardware_session(objective=None, needs=(), before_startup_motion=None, home=
         flush=True,
     )
 
-    session = ScopeSession.create(
-        ScopeSession.load_user_settings(str(root)), installation_path=str(root)
-    )
+    if installation is None:
+        session = ScopeSession.create(
+            ScopeSession.load_user_settings(str(root)), installation_path=str(root)
+        )
+    else:
+        session = ScopeSession.create(
+            ScopeSession.load_user_settings(str(installation)),
+            installation_path=str(installation),
+            settings_file=ScopeSession.user_settings_file(str(installation)),
+        )
     try:
         if before_startup_motion is not None:
             before_startup_motion(session)
