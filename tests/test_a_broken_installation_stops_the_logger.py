@@ -21,10 +21,8 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 
 def test_starting_the_log_with_no_shipped_settings_raises_naming_the_file(tmp_path):
     exe = tmp_path / 'LumaViewPro.exe'
-    # A frozen process has the bundle's folder beside sys.frozen; this
-    # checkout's holds the build's files.
     code = (
-        f'import sys\nsys.frozen = True\nsys._MEIPASS = {str(REPO)!r}\n'
+        f'import sys\nsys.frozen = True\nsys._MEIPASS = {str(tmp_path)!r}\n'
         f'sys.executable = {str(exe)!r}\nimport _lumascope.lvp_logger\n'
         '_lumascope.lvp_logger.start_program_logging()\n'
     )

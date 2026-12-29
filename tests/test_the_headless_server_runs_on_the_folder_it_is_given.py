@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import threading
 
+import pytest
 import uvicorn
 
 from tests.settings_fixtures import complete_settings, installation_of_its_own
@@ -89,6 +90,20 @@ def test_the_server_reads_the_settings_of_the_folder_it_is_given(capsys, a_host_
     assert exited == 1
     assert 'rest_api.port' in said.err
     assert 'REST server:' not in said.out
+
+
+def test_help_names_the_program_that_was_started(capsys):
+    # An installation has no Python, so its own server's help cannot say
+    # `python -m lumascope.rest`.
+    from _lumascope.rest.headless import main
+
+    with pytest.raises(SystemExit) as ended:
+        main(['--help'], program='lumaviewpro_server')
+
+    assert ended.value.code == 0
+    said = capsys.readouterr().out
+    assert said.startswith('usage: lumaviewpro_server ')
+    assert 'python -m' not in said
 
 
 def test_a_folder_with_no_installation_is_refused_and_the_server_exits_1(

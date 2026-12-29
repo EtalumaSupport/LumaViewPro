@@ -40,7 +40,7 @@ _TRACE_LOGS = {'serial.log', 'camera.log', 'api.log'}
 _CHILD = """
 import json, logging, os, sys, threading
 sys.frozen = True
-sys._MEIPASS = {repo!r}
+sys._MEIPASS = {bundle!r}
 sys.executable = {exe!r}
 import _lumascope.lvp_logger
 _lumascope.lvp_logger.start_program_logging()
@@ -69,12 +69,12 @@ print(json.dumps(lines))
 def probe_lines(tmp_path_factory):
     """The line each of lvp_logger's rotating logs wrote for one probe record."""
     data_root = tmp_path_factory.mktemp('data_root')
-    # A frozen process with no installer marker keeps its data beside its
-    # executable, so the logs land under data_root, which carries the shipped
+    # A frozen process with no installer marker keeps its data in its bundle's
+    # folder, so the logs land under data_root, which carries the shipped
     # settings.json an installation does: the logger reads debug_mode from it.
     (data_root / 'data').mkdir()
     shutil.copy(REPO / 'data' / 'settings.json', data_root / 'data' / 'settings.json')
-    code = _CHILD.format(exe=str(data_root / 'LumaViewPro.exe'), repo=str(REPO))
+    code = _CHILD.format(exe=str(data_root / 'LumaViewPro.exe'), bundle=str(data_root))
     done = subprocess.run(
         [sys.executable, '-c', code], capture_output=True, text=True, timeout=60, cwd=str(REPO)
     )

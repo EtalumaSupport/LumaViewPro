@@ -1,5 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The headless REST server, run as ``python -m lumascope.rest [--simulate] [--installation FOLDER]``.
+"""The headless REST server: ``python -m lumascope.rest [--simulate] [--installation FOLDER]``.
+
+An installed LumaViewPro, which has no Python, starts the same ``main`` as
+its own program, ``rest_server\\lumaviewpro_server.exe``, with the same flags.
 
 Brings the scope up as the GUI does -- the single-instance lock, the
 prepared settings, ``ScopeSession.create`` with the plugins, the startup
@@ -45,10 +48,10 @@ def _close(session: ScopeSession) -> None:
     notifications.reported(session.shutdown, category='Hardware')
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Run the server until it is closed."""
+def main(argv: list[str] | None = None, *, program: str = 'python -m lumascope.rest') -> int:
+    """Run the server until it is closed; ``program`` is the name ``--help`` gives it."""
     parser = argparse.ArgumentParser(
-        prog='python -m lumascope.rest',
+        prog=program,
         description='Serve the Lumascope API over HTTP, where rest_api in the settings says.',
     )
     parser.add_argument(

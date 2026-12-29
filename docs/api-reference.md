@@ -16654,7 +16654,7 @@ How this process was launched: the one answer every reader takes.
 `SOURCE`: a Python interpreter running a checkout or pip install.
 `BUNDLE`: a PyInstaller build the installer did not install (a build
 run from `dist`). `INSTALLED`: a PyInstaller build in the folder the
-installer wrote, its marker beside the exe.
+installer wrote, which holds its marker.
 
 - `source`
 - `bundle`

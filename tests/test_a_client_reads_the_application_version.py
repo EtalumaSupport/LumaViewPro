@@ -49,6 +49,7 @@ def test_a_source_run_says_so(session):
 def test_the_runtime_is_the_processs_not_a_copy(session, tmp_path, monkeypatch):
     # The session asks afresh: a packaged build's process answers bundle.
     monkeypatch.setattr('sys.frozen', True, raising=False)
+    monkeypatch.setattr('sys._MEIPASS', str(tmp_path), raising=False)
     monkeypatch.setattr('sys.executable', str(tmp_path / 'LumaViewPro.exe'))
 
     assert session.app_runtime is path_utils.AppRuntime.BUNDLE

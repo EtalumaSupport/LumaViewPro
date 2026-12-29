@@ -101,19 +101,17 @@ def test_every_shipped_log_names_its_backups_by_the_one_namer(tmp_path):
 def _run_with_data_root(data_root: pathlib.Path, code: str):
     """Run ``code`` with the real ``lvp_logger`` keeping its logs under ``data_root``.
 
-    A frozen process with no installer marker keeps its data beside its
-    executable, so pointing the executable into ``data_root`` moves the log
-    folder there and leaves the checkout's own logs alone. The root carries
+    A frozen process with no installer marker keeps its data in its bundle's
+    folder, so pointing the bundle at ``data_root`` moves the log folder
+    there and leaves the checkout's own logs alone. The root carries
     the shipped ``settings.json``, as an installation does: the logger reads
     ``debug_mode`` from it.
     """
     (data_root / 'data').mkdir(exist_ok=True)
     shutil.copy(REPO / 'data' / 'settings.json', data_root / 'data' / 'settings.json')
     exe = data_root / 'LumaViewPro.exe'
-    # A frozen process has the bundle's folder beside sys.frozen; this
-    # checkout's holds the build's files.
     prefix = (
-        f'import sys\nsys.frozen = True\nsys._MEIPASS = {str(REPO)!r}\n'
+        f'import sys\nsys.frozen = True\nsys._MEIPASS = {str(data_root)!r}\n'
         f'sys.executable = {str(exe)!r}\n'
     )
     return _run(prefix + code, data_root)

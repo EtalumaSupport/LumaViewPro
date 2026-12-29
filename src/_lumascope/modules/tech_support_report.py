@@ -75,10 +75,12 @@ from _lumascope.modules.lumascope_api.diagnostics import (
     LedSenseRefusal,
 )
 from _lumascope.lib.led_selftest import LedSelftestFinding
+from _lumascope.lib.build_files import frozen
 from _lumascope.modules.path_utils import (
     CaptureLocationError,
     folder_to_make,
     get_log_dir,
+    launch_root,
     require_capture_location,
     resolve_data_file,
     written_whole,
@@ -2351,16 +2353,20 @@ class TechSupportReport:
         except Exception as e:
             lines.append(f'  loaded-module census failed: {type(e).__name__}: {e}')
         try:
-            exe_dir = pathlib.Path(sys.executable).resolve().parent
+            # The folder the process's libraries are in: a build's own, which
+            # a program a folder down shares, or a source run's interpreter's.
+            library_dir = (
+                launch_root() if frozen() else pathlib.Path(sys.executable).resolve().parent
+            )
             lines.append('')
-            lines.append(f'C-runtime files on disk under {exe_dir}:')
+            lines.append(f'C-runtime files on disk under {library_dir}:')
             from _lumascope.modules.app_environment import crt_dll_pattern
 
             crt_pattern = crt_dll_pattern()
             found_any = False
-            for p in sorted(exe_dir.rglob('*.dll')):
+            for p in sorted(library_dir.rglob('*.dll')):
                 if crt_pattern.match(p.name):
-                    lines.append(f'  {p.relative_to(exe_dir)}  ({p.stat().st_size} bytes)')
+                    lines.append(f'  {p.relative_to(library_dir)}  ({p.stat().st_size} bytes)')
                     found_any = True
             if not found_any:
                 lines.append('  (none)')

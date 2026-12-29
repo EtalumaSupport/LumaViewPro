@@ -16,12 +16,15 @@ transcript, rather than invented examples.
 
 from __future__ import annotations
 
+import os
 import re
+import sys
 
 from _lumascope.modules.app_environment import (
     C_RUNTIME_DLL_FAMILIES,
     crt_dll_pattern,
 )
+from _lumascope.modules.tech_support_report import TechSupportReport
 
 # Every C-runtime file a real build reported shipping, at app root and in
 # package subfolders.
@@ -123,3 +126,21 @@ class TestLoadedModuleCensusPattern:
             'python313.dll',
         ):
             assert interesting.search(name), f'{name} dropped from the census'
+
+
+def test_a_report_from_a_program_a_folder_down_lists_the_builds_runtimes(
+    sim_session, tmp_path, monkeypatch
+):
+    # The REST server's exe is a folder under the build whose libraries it
+    # loads; its own folder holds none, so a listing of that reads as clean.
+    build = tmp_path / 'LumaViewPro'
+    (build / 'rest_server').mkdir(parents=True)
+    (build / 'vcomp140.dll').write_bytes(b'runtime')
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(sys, '_MEIPASS', os.path.join(build, 'rest_server', '..'), raising=False)
+    monkeypatch.setattr(sys, 'executable', str(build / 'rest_server' / 'lumaviewpro_server.exe'))
+
+    TechSupportReport(sim_session)._step_runtime_census(tmp_path)
+
+    listed = (tmp_path / 'runtime_census' / 'runtime_census.txt').read_text(encoding='utf-8')
+    assert '  vcomp140.dll  (7 bytes)' in listed.splitlines(), listed

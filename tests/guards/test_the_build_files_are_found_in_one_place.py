@@ -9,8 +9,8 @@ environment walked up from its own ``__file__`` or the interpreter's path,
 the FX2 search computed a fifth answer of its own, and a reader took
 whichever answer was nearest. This walk refuses, in production code, a read
 of ``__file__`` outside the two owners, the simulated board package's own
-folder, the REST app's own Swagger UI folder, the Windows libusb's own folder and the entry's own ``src/`` line, and a folder made from ``sys.executable`` outside ``launch_root``
-and the support report's listing of the interpreter's own folder.
+folder, the REST app's own Swagger UI folder, the Windows libusb's own folder and the entry's own ``src/`` line, and a folder made from ``sys.executable`` outside
+the support report's listing of a source run's interpreter's own folder.
 """
 
 from __future__ import annotations
@@ -38,8 +38,7 @@ _FILE_READERS = {
     ('lumaviewpro_qt.py', '<module>'),
 }
 _EXECUTABLE_FOLDER_READERS = {
-    ('src/_lumascope/modules/path_utils.py', 'launch_root'),
-    # The C runtimes beside the interpreter, which is the question asked.
+    # The C runtimes beside a source run's interpreter, which is the question asked.
     ('src/_lumascope/modules/tech_support_report.py', 'TechSupportReport._step_runtime_census'),
 }
 # A call that turns its argument into a folder or a path.

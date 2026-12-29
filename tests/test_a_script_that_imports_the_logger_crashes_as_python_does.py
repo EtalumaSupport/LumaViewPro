@@ -72,19 +72,19 @@ def _program(
 ) -> tuple[subprocess.CompletedProcess, Path]:
     """Run ``body`` after ``start_program_logging()``, its log folder under ``tmp_path``.
 
-    A frozen process with no installer marker keeps its data beside its
-    executable, so pointing the executable into ``tmp_path`` moves the log
-    folder there; the root carries the shipped ``settings.json``, which the
-    logger reads ``debug_mode`` from. ``before_logging`` runs before the
-    logging starts, so a handler it installs is the one the logger's own
-    handlers find already there.
+    A frozen process with no installer marker keeps its data in its bundle's
+    folder, so pointing the bundle at ``tmp_path`` moves the log folder
+    there; the root carries the shipped ``settings.json``, which the logger
+    reads ``debug_mode`` from. ``before_logging`` runs before the logging
+    starts, so a handler it installs is the one the logger's own handlers
+    find already there.
     """
     (tmp_path / 'data').mkdir()
     shutil.copy(REPO / 'data' / 'settings.json', tmp_path / 'data' / 'settings.json')
     prefix = f"""
         import sys
         sys.frozen = True
-        sys._MEIPASS = {str(REPO)!r}
+        sys._MEIPASS = {str(tmp_path)!r}
         sys.executable = {str(tmp_path / 'LumaViewPro.exe')!r}
         {textwrap.indent(textwrap.dedent(before_logging), ' ' * 8).strip()}
         import _lumascope.lvp_logger

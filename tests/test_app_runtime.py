@@ -29,13 +29,12 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 
 @pytest.fixture
 def exe_folder(tmp_path, monkeypatch):
-    """This process as a PyInstaller build whose exe is in a temp folder."""
+    """This process as a PyInstaller build in a temp folder, its exe beside its files."""
     folder = tmp_path / 'LumaViewPro'
     folder.mkdir()
+    (folder / 'version.txt').write_text('9.9.9-frozen\n', encoding='utf-8')
     monkeypatch.setattr(sys, 'frozen', True, raising=False)
-    # The bundle's folder, which a frozen process has beside sys.frozen: this
-    # checkout's holds the build's files.
-    monkeypatch.setattr(sys, '_MEIPASS', str(REPO), raising=False)
+    monkeypatch.setattr(sys, '_MEIPASS', str(folder), raising=False)
     monkeypatch.setattr(sys, 'executable', str(folder / 'LumaViewPro.exe'))
     return folder
 
@@ -66,6 +65,30 @@ def test_a_frozen_build_beside_the_marker_is_installed_and_keeps_its_data_in_doc
 
     assert path_utils.app_runtime() is AppRuntime.INSTALLED
     assert path_utils.get_source_root() == documents / f'LumaViewPro {version}'
+
+
+def test_a_program_in_a_folder_under_the_installation_is_that_installations(tmp_path, monkeypatch):
+    # The REST server's exe is a folder down, on the libraries of the folder
+    # above, which PyInstaller's loader hands it as `<its folder>/..`. Taken
+    # for an uninstalled copy it would write its logs under Program Files.
+    installation = tmp_path / 'LumaViewPro'
+    (installation / 'rest_server').mkdir(parents=True)
+    (installation / INSTALLED_MARKER).write_text('')
+    (installation / 'version.txt').write_text('9.9.9-served\n', encoding='utf-8')
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(
+        sys, '_MEIPASS', os.path.join(installation, 'rest_server', '..'), raising=False
+    )
+    monkeypatch.setattr(
+        sys, 'executable', str(installation / 'rest_server' / 'lumaviewpro_server.exe')
+    )
+    documents = tmp_path / 'Documents'
+    # platformdirs is a conftest stand-in; the Documents folder is the user's.
+    monkeypatch.setattr(sys.modules['platformdirs'], 'user_documents_dir', lambda: str(documents))
+
+    assert path_utils.launch_root() == installation
+    assert path_utils.app_runtime() is AppRuntime.INSTALLED
+    assert path_utils.get_source_root() == documents / 'LumaViewPro 9.9.9-served'
 
 
 def test_an_installed_build_whose_version_txt_names_no_version_is_refused(exe_folder, monkeypatch):
@@ -305,15 +328,15 @@ print(json.dumps(answer))
 
 @pytest.fixture
 def installed(tmp_path):
-    """An installed build's folders: its exe's, with the marker; its bundle,
-    holding the shipped data and a version; and an empty Documents.
+    """An installed build's folders: its exe's and its bundle, which are one,
+    with the marker, the shipped data and a version; and an empty Documents.
 
     The bundle's data is the checkout's tracked files, as the build ships
     them from a fresh clone, so no checkout's own current.json is in it."""
     exe_folder = tmp_path / 'LumaViewPro'
     exe_folder.mkdir()
     (exe_folder / INSTALLED_MARKER).write_text('')
-    bundle = tmp_path / 'bundle'
+    bundle = exe_folder
     for item in subprocess.run(
         ['git', 'ls-files', 'data/'],
         cwd=str(REPO),

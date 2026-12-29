@@ -11,7 +11,6 @@ import os
 import pathlib
 import shutil
 import stat
-import sys
 import uuid
 from collections.abc import Iterator
 from enum import Enum, StrEnum
@@ -562,7 +561,7 @@ def capture_location_problem(parent_dir: pathlib.Path) -> str | None:
     return None
 
 
-# The installer drops this file beside the exe; nothing else writes it.
+# The installer drops this file in the folder it installs; nothing else writes it.
 INSTALLED_MARKER = 'marker.lvpinstalled'
 
 
@@ -572,7 +571,7 @@ class AppRuntime(StrEnum):
     ``SOURCE``: a Python interpreter running a checkout or pip install.
     ``BUNDLE``: a PyInstaller build the installer did not install (a build
     run from ``dist``). ``INSTALLED``: a PyInstaller build in the folder the
-    installer wrote, its marker beside the exe.
+    installer wrote, which holds its marker.
     """
 
     SOURCE = 'source'
@@ -588,15 +587,17 @@ class AppRuntime(StrEnum):
 def launch_root() -> pathlib.Path:
     """The folder this process was launched from, links not followed.
 
-    The exe's folder for a PyInstaller build, where the installer drops its
-    marker; otherwise the checkout whose ``src/`` the interpreter found this
-    module in. Links are not followed: a simulator run from a scratch folder
-    of links into a clone keeps its logs and settings in that folder, not the
-    clone's.
+    The bundle's folder for a PyInstaller build, where the installer drops
+    its marker; otherwise the checkout whose ``src/`` the interpreter found
+    this module in. The bundle's, not the exe's own: a program the build
+    keeps in a folder under it belongs to the same installation, and is
+    handed the bundle as ``<its folder>/..``, made plain here. Links are not
+    followed: a simulator run from a scratch folder of links into a clone
+    keeps its logs and settings in that folder, not the clone's.
     ``_lumascope.lib.build_files.build_root`` follows them, for the build's own files and git.
     """
     if frozen():
-        return pathlib.Path(os.path.abspath(sys.executable)).parent
+        return pathlib.Path(os.path.abspath(build_root()))
     return pathlib.Path(os.path.abspath(__file__)).parents[3]
 
 

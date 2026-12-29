@@ -35,12 +35,9 @@ def installed(tmp_path, monkeypatch):
     install = tmp_path / 'install'
     install.mkdir()
     (install / INSTALLED_MARKER).write_text('')
+    (install / 'version.txt').write_text('9.9.9-installed\n', encoding='utf-8')
     monkeypatch.setattr(sys, 'frozen', True, raising=False)
-    # The bundle's folder, which a frozen process has beside sys.frozen: this
-    # checkout's holds the build's files.
-    monkeypatch.setattr(
-        sys, '_MEIPASS', str(pathlib.Path(__file__).resolve().parents[1]), raising=False
-    )
+    monkeypatch.setattr(sys, '_MEIPASS', str(install), raising=False)
     monkeypatch.setattr(sys, 'executable', str(install / 'LumaViewPro.exe'))
 
 
