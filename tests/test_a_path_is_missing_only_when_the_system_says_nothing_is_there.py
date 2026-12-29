@@ -29,7 +29,7 @@ _MODES_BIND = pytest.mark.skipif(
 )
 
 
-def test_each_thing_at_a_path_is_answered_as_what_it_is(tmp_path):
+def test_each_thing_at_a_path_is_answered_as_what_it_is(tmp_path, request):
     a_file = tmp_path / 'a_file.tiff'
     a_file.write_bytes(b'x')
     a_folder = tmp_path / 'a_folder'
@@ -46,6 +46,9 @@ def test_each_thing_at_a_path_is_answered_as_what_it_is(tmp_path):
         broken.symlink_to(tmp_path / 'never_made')
         loop = tmp_path / 'loop'
         loop.symlink_to(loop)
+        # Left behind, it stops the search CI makes of the run's folders for a
+        # red probe's logs, and none is uploaded.
+        request.addfinalizer(loop.unlink)
         linked = tmp_path / 'linked'
         linked.symlink_to(a_file)
         pipe = tmp_path / 'pipe'
