@@ -1,10 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Focus-score toggle gates the costly Vollath compute on the preview path.
+"""The focus-score setting gates the costly Vollath compute on the preview path.
 
 The engineering-mode preview computes a Vollath focus score once per 0.5s.
-That convolution dominates the per-frame engineering-stats cost, while the
+That convolution dominates the engineering-stats cost, while the
 caller (with the plugin installed) cannot easily leave engineering mode. The
-"Focus Score" engineering-tab toggle suppresses it; mean and std stay. The
+``focus_score_enabled`` setting suppresses it; mean and std stay. The
 flag is read LIVE each frame -- caching it on the first frame would freeze
 the value the same way an earlier debug gate did.
 
@@ -43,9 +43,10 @@ def test_predicate_indexes_the_live_setting():
 
 
 def test_focus_function_gated_by_the_toggle():
-    # The expensive call must be guarded by the predicate; when off the label
-    # shows 'off' instead of recomputing.
-    assert 'if self._focus_score_enabled(ctx):' in SRC
+    # The score is asked of the API only while the setting shows it; when off
+    # the label shows 'off'.
+    assert 'score_shown = self._focus_score_enabled(ctx)' in SRC
+    assert 'imaging.frame_measures(focus_score=score_shown)' in SRC
     assert "af_score = 'off'" in SRC
 
 

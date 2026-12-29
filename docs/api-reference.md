@@ -138,6 +138,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Frame`](#Frame)
 - [`FrameCaptured`](#FrameCaptured)
 - [`FrameHistogram`](#FrameHistogram)
+- [`FrameMeasures`](#FrameMeasures)
 - [`FramePointPlate`](#FramePointPlate)
 - [`FrameRecord`](#FrameRecord)
 - [`FrameRule`](#FrameRule)
@@ -8709,6 +8710,7 @@ never by time.
 | [`disable_streaming`](#ImagingAPI.disable_streaming) | Stop camera streaming, and wait. |
 | [`display_pixels`](#ImagingAPI.display_pixels) | `frame` as the live view shows it: 2-D 8-bit gray, for a window to draw. |
 | [`enable_streaming`](#ImagingAPI.enable_streaming) | Start the camera's live feed, and wait. |
+| [`frame_measures`](#ImagingAPI.frame_measures) | The newest buffered frame's statistics and focus score, for a window to show; no camera read. |
 | [`histogram`](#ImagingAPI.histogram) | The newest buffered frame's histogram, for a window to draw; no camera read. |
 | [`judge_frame`](#ImagingAPI.judge_frame) | Whether `frame` counts for each source's last change, as a capture waits on it. |
 | [`pixels_with_scale_bar`](#ImagingAPI.pixels_with_scale_bar) | `frame`'s pixels with the scale bar drawn, as a capture of it would carry it. |
@@ -8917,6 +8919,41 @@ lane, waited for up to 30 s, since a start has been measured near
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
 - 500: [`CameraStreamStartFailedError`](#CameraStreamStartFailedError): [`camera_stream_start_failed`](#reason-camera_stream_start_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+
+<a id="ImagingAPI.frame_measures"></a>
+### `ImagingAPI.frame_measures`
+
+```python
+def frame_measures(self, focus_score: bool = False) -> FrameMeasures | None
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/imaging/frame_measures`.
+
+The newest buffered frame's statistics and focus score, for a window to show; no camera read.
+
+The statistics are of the pixels `histogram` counts: every fourth
+pixel of every fourth row, converted to 8 bits as the live picture is
+and with no scale bar. The focus score is autofocus's own, of every
+pixel of the frame's center quarter, and costs several times the
+statistics, so it is worked out only when asked for. Measured at each
+read; how often to read it is the window's.
+
+**Args**
+
+- `focus_score`: Whether to work out the focus score too.
+
+**Returns**
+
+FrameMeasures | None: The measures and the frame they are of; None with no camera, or no frame stored yet.
+
+**Raises**
+
+- `FrameDepthError`: `'frame_depth_exceeded'`, the frame holds a value above the significant bits it states, so it cannot be converted; a fault in what wrote it.
+
+**Outcomes by REST status**
+
+- 500: [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 
 <a id="ImagingAPI.histogram"></a>
 ### `ImagingAPI.histogram`
@@ -12831,6 +12868,20 @@ A frame's 8-bit values, counted in 128 equal bins over 0-255.
 - <a id="FrameHistogram.counts"></a>`counts`: `tuple[int, ...]` -- The sampled pixels in each bin, the darkest bin first.
 - <a id="FrameHistogram.frame_seq"></a>`frame_seq`: `int` -- The `seq` of the frame binned.
 
+<a id="FrameMeasures"></a>
+## `lumascope.FrameMeasures`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`ImagingAPI.frame_measures`](#ImagingAPI.frame_measures).
+
+What a live frame measures, for a window to show beside its histogram.
+
+**Fields**
+
+- <a id="FrameMeasures.focus_score"></a>`focus_score`: `float | None` -- The score autofocus would give the frame, its center quarter's; None when it was not asked for, and when the center shows nothing to focus on (every pixel black or blown).
+- <a id="FrameMeasures.frame_seq"></a>`frame_seq`: `int` -- The `seq` of the frame measured.
+- <a id="FrameMeasures.statistics"></a>`statistics`: `ImageStatistics` -- The statistics of the frame's 8-bit values, over the pixels its histogram counts.
+
 <a id="FramePointPlate"></a>
 ## `lumascope.FramePointPlate`
 
@@ -13068,7 +13119,7 @@ delivered frame is not stated.
 ## `lumascope.ImageStatistics`
 
 A record ([`to_dict()`](#to_dict)).  
-Held in: [`SavedStill.statistics`](#SavedStill.statistics).
+Held in: [`FrameMeasures.statistics`](#FrameMeasures.statistics), [`SavedStill.statistics`](#SavedStill.statistics).
 
 What an image's pixel values are, in its own counts.
 
@@ -20662,6 +20713,7 @@ Each member's route. The server also answers routes of its own, which no member 
 | `GET` | `/api/v1/scope/imaging/delivered_rate` | [`ImagingAPI.delivered_rate`](#ImagingAPI.delivered_rate) |
 | `POST` | `/api/v1/scope/imaging/disable_streaming` | [`ImagingAPI.disable_streaming`](#ImagingAPI.disable_streaming) |
 | `POST` | `/api/v1/scope/imaging/enable_streaming` | [`ImagingAPI.enable_streaming`](#ImagingAPI.enable_streaming) |
+| `GET` | `/api/v1/scope/imaging/frame_measures` | [`ImagingAPI.frame_measures`](#ImagingAPI.frame_measures) |
 | `GET` | `/api/v1/scope/imaging/histogram` | [`ImagingAPI.histogram`](#ImagingAPI.histogram) |
 | `GET` | `/api/v1/scope/imaging/read_streaming` | [`ImagingAPI.read_streaming`](#ImagingAPI.read_streaming) |
 | `GET` | `/api/v1/scope/imaging/significant_bits` | [`ImagingAPI.significant_bits`](#ImagingAPI.significant_bits) |
@@ -20891,7 +20943,7 @@ Every setting a new install holds, one row each. The columns:
 | <a id="setting.logging.autofocus"></a>`logging.autofocus` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Each autofocus step's focus score logged. |
 | <a id="setting.mode"></a>`mode` | `"normal"` | string | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | `normal` or `engineering`, which starts the GUI in engineering mode: a still or run image on a turret scope names its slot, and system metrics are logged every five minutes. Read by the GUI alone. |
 | <a id="setting.debug_mode"></a>`debug_mode` | `false` | bool | true or false | the installation's settings file only | [`setting`](#ScopeSession.setting) | Every log at DEBUG from its first line, in place of `logging.default.level`; read before the settings are prepared. |
-| <a id="setting.focus_score_enabled"></a>`focus_score_enabled` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The GUI's live view computes and shows each frame's focus score; autofocus is not changed. |
+| <a id="setting.focus_score_enabled"></a>`focus_score_enabled` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The GUI shows the live frame's focus score, the center quarter's as autofocus scores it, in engineering mode; autofocus is not changed. |
 | <a id="setting.profile_trace_enabled"></a>`profile_trace_enabled` | `false` | bool | true or false | the installation's settings file only | [`setting`](#ScopeSession.setting) | Timing traces (serial commands, motion polls, frame readiness, camera callbacks, lock waits) written as CSV; read when the session is created, and never turned off in the process. |
 | <a id="setting.profile_trace_output_dir"></a>`profile_trace_output_dir` | `null` | string or null | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | The folder the timing traces are written to; null, the installation's `logs/profile`. |
 | <a id="setting.memory_profile_enabled"></a>`memory_profile_enabled` | `false` | bool | true or false | the installation's settings file only | [`setting`](#ScopeSession.setting) | Resident memory logged on a cadence, and the top allocators at fixed points; read when the session is created. |

@@ -27,6 +27,7 @@ from _lumascope.modules.finite_number import (
     refuse_unless_count,
     refuse_unless_wait_s,
 )
+import _lumascope.modules.autofocus_functions as autofocus_functions
 import _lumascope.modules.image_utils as image_utils
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.camera import Frame
@@ -55,6 +56,7 @@ from _lumascope.modules.frame_validity import (
     FrameValiditySource,
     Judgment,
 )
+from _lumascope.modules.image_utils import ImageStatistics
 from _lumascope.modules.lumascope_api.camera import (
     AutoGainConvergence,
     AutoGainLock,
@@ -300,6 +302,25 @@ class FrameHistogram:
     """
 
     counts: tuple[int, ...]
+    frame_seq: int
+
+
+@api_fields('statistics', 'focus_score', 'frame_seq')
+@dataclasses.dataclass(frozen=True)
+class FrameMeasures:
+    """What a live frame measures, for a window to show beside its histogram.
+
+    Attributes:
+        statistics: The statistics of the frame's 8-bit values, over the
+            pixels its histogram counts.
+        focus_score: The score autofocus would give the frame, its center
+            quarter's; None when it was not asked for, and when the center
+            shows nothing to focus on (every pixel black or blown).
+        frame_seq: The ``seq`` of the frame measured.
+    """
+
+    statistics: ImageStatistics
+    focus_score: float | None
     frame_seq: int
 
 
@@ -2352,6 +2373,53 @@ class ImagingAPI:
             return None
         counts, _edges = np.histogram(sample, bins=HISTOGRAM_BINS, range=(0, 256))
         return FrameHistogram(counts=tuple(int(n) for n in counts), frame_seq=frame.seq)
+
+    @api(reads=True)
+    def frame_measures(self, focus_score: bool = False) -> FrameMeasures | None:
+        """The newest buffered frame's statistics and focus score, for a window to show; no camera read.
+
+        The statistics are of the pixels ``histogram`` counts: every fourth
+        pixel of every fourth row, converted to 8 bits as the live picture is
+        and with no scale bar. The focus score is autofocus's own, of every
+        pixel of the frame's center quarter, and costs several times the
+        statistics, so it is worked out only when asked for. Measured at each
+        read; how often to read it is the window's.
+
+        Args:
+            focus_score: Whether to work out the focus score too.
+
+        Returns:
+            FrameMeasures | None: The measures and the frame they are of;
+                None with no camera, or no frame stored yet.
+
+        Raises:
+            FrameDepthError: ``'frame_depth_exceeded'``, the frame holds a
+                value above the significant bits it states, so it cannot be
+                converted; a fault in what wrote it.
+        """
+        sample, frame = self.buffered_image(force_to_8bit=True, stride=HISTOGRAM_STRIDE)
+        if sample is None:
+            return None
+        score = self._live_focus_score(frame) if focus_score else None
+        return FrameMeasures(
+            statistics=image_utils.image_statistics(sample),
+            focus_score=score,
+            frame_seq=frame.seq,
+        )
+
+    @staticmethod
+    def _live_focus_score(frame: Frame) -> float | None:
+        """Autofocus's score of a live frame, None where its center shows nothing."""
+        # Cropped before it is converted: the same pixels as autofocus's own
+        # crop of a converted frame, without converting the rest. Kept out of
+        # the autofocus log, which records what a sweep scored.
+        center = autofocus_functions.scored_region(frame.image)
+        if center.dtype != np.uint8:
+            center = image_utils.convert_to_8bit(
+                center, frame.significant_bits, white_bits=frame.white_bits
+            )
+        score = float(autofocus_functions.focus_function(center, skip_score_logging=True))
+        return None if math.isnan(score) else score
 
     @api
     @property

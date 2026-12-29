@@ -27,7 +27,6 @@ lock:
 
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 
 from tests.live_view_driver import LiveView, SlowFrameLines, live_view_widget
@@ -37,7 +36,6 @@ from ui.scope_display import (
     FRAME_SPIKE_MIN_SAMPLES,
     FRAME_SPIKE_RATIO,
     FRAME_SPIKE_WINDOW,
-    ScopeDisplay,
 )
 
 
@@ -317,21 +315,6 @@ def test_floor_is_the_perception_bound_not_the_display_quantum():
     # A long-exposure layer: 100 ms median. The ratio governs there, and a
     # 250 ms interval is still a spike.
     assert len(_next(_settled_at(100.0), 250.0)) == 1
-
-
-# --- The engineering stats run on a stride-4 view -----------------------------
-
-
-def test_engineering_stats_use_a_stride_4_view():
-    frame = np.zeros((1900, 1900), dtype=np.uint8)
-    frame[::4, ::4] = 200
-    # The full-frame mean is 12.5; the stride-4 lattice is uniformly 200.
-    mean, stddev = ScopeDisplay._engineering_stats(frame)
-    assert (mean, stddev) == (200.0, 0.0)
-    assert type(mean) is float and type(stddev) is float
-    colour = np.full((1900, 1900, 3), 7, dtype=np.uint8)
-    mean_c, std_c = ScopeDisplay._engineering_stats(colour)
-    assert (mean_c, std_c) == (7.0, 0.0)
 
 
 # --- A stretch in which no thread of the process ran is not a slow frame -----

@@ -989,6 +989,7 @@ UNITLESS: dict[str, str] = {
         'pixel area times mean intensity in percent of full scale: an integrated '
         'intensity with no physical unit'
     ),
+    'FrameMeasures.focus_score field': 'a focus score, in no unit',
     'ImageStatistics.mean field': "the image's counts",
     'ImageStatistics.standard_deviation field': "the image's counts",
     'Objective.magnification field': 'a ratio',

@@ -69,6 +69,7 @@ EXEMPT = {
     'PositionOutOfRangeError.requested': 'in the unit its sibling unit names: um, mm or slot',
     'SizeSliderStops.reach': 'um, or pixels when the image has no scale',
     'CellCounts.total_object_intensity': 'pixels times percent of full scale',
+    'FrameMeasures.focus_score': 'a focus score, in no unit',
     'AutoGainSettings.target_brightness': 'a fraction of full scale, judged by the auto_gain.target_fraction rule',
     'StepRecord.z_slice': "an index into the step's z-stack",
     'Operation.result(timeout)': "concurrent.futures.Future's signature, in seconds",

@@ -49,7 +49,6 @@ from _lumascope.modules import capture_overlays
 from _lumascope.modules.contrast_stretcher import ContrastStretcher
 from _lumascope.modules import gui_logger
 import _lumascope.modules.image_mode as image_mode
-import _lumascope.modules.autofocus_functions as autofocus_functions
 import _lumascope.modules.image_utils as image_utils
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.frame_validity import FrameValidity
@@ -734,25 +733,10 @@ class ScopeDisplay(Image):
         return now - last_time >= interval
 
     @staticmethod
-    def _engineering_stats(image):
-        """Mean and std for the engineering panel, on a stride-4 view of the frame.
-
-        The numbers are ``image_utils.image_statistics``', the one routine a
-        saved still's statistics come from. A full numpy pass over a 1900x1900
-        frame cost 55-125 ms on the field hosts (numpy widens to float64 for
-        std), on the render thread, twice a second -- each one a stutter the
-        slow-frame instrument then reports.
-        The histogram and the contrast stretcher subsample the same frame the
-        same way; for a display label the difference is in the first decimal.
-        """
-        stats = image_utils.image_statistics(image[::4, ::4])
-        return round(stats.mean, 2), round(stats.standard_deviation, 2)
-
-    @staticmethod
     def _focus_score_enabled(ctx):
-        """Whether the per-frame Vollath focus score is enabled.
+        """Whether the live frame's focus score is shown.
 
-        Read live each frame so the engineering-tab toggle takes effect
+        Read live each frame so a change of the setting takes effect
         without a restart; a value cached on the first frame would freeze at
         whatever the setting was when the first frame arrived.
         """
@@ -769,7 +753,7 @@ class ScopeDisplay(Image):
         """
         return bool(ctx is not None and ctx.settings['debug_mode'])
 
-    def set_engineering_ui(self, mean, stddev, af_score, open_channel):
+    def set_engineering_ui(self, measures, score_shown, open_channel):
         ctx = _app_ctx.ctx
         open_channel_control = ctx.image_settings.channel_control_lookup(channel=open_channel)
         # The channel accordion can collapse between the worker-thread compute
@@ -778,12 +762,18 @@ class ScopeDisplay(Image):
         # on screen to update.
         if open_channel_control is None:
             return
-        new_mean_text = f'Mean: {mean}'
+        new_mean_text = f'Mean: {round(measures.statistics.mean, 2)}'
         if open_channel_control.ids['image_stats_mean_id'].text != new_mean_text:
             open_channel_control.ids['image_stats_mean_id'].text = new_mean_text
-        new_stddev_text = f'StdDev: {stddev}'
+        new_stddev_text = f'StdDev: {round(measures.statistics.standard_deviation, 2)}'
         if open_channel_control.ids['image_stats_stddev_id'].text != new_stddev_text:
             open_channel_control.ids['image_stats_stddev_id'].text = new_stddev_text
+        if not score_shown:
+            af_score = 'off'
+        elif measures.focus_score is None:
+            af_score = '--'
+        else:
+            af_score = measures.focus_score
         new_af_text = f'AF Score: {af_score}'
         if open_channel_control.ids['image_af_score_id'].text != new_af_text:
             open_channel_control.ids['image_af_score_id'].text = new_af_text
@@ -936,23 +926,19 @@ class ScopeDisplay(Image):
             ):
                 self._eng_stats_last_time = now_eng
                 t_eng_start = time.monotonic()
-                mean, stddev = self._engineering_stats(image)
-                # The Vollath focus score is the costly per-frame stat; the
-                # engineering-tab "Focus Score" toggle suppresses it.
-                # Display-only -- autofocus scores its own frames
-                # independently and is unaffected.
-                if self._focus_score_enabled(ctx):
-                    af_score = autofocus_functions.focus_function(
-                        image=image, skip_score_logging=True
-                    )
-                else:
-                    af_score = 'off'
+                # The focus score is the costly one of the three, so it is
+                # asked for only while the setting shows it.
+                score_shown = self._focus_score_enabled(ctx)
+                measures = ctx.scope.imaging.frame_measures(focus_score=score_shown)
                 t_eng_stats = time.monotonic() - t_eng_start
 
-                ScopeSession.post_state_to_ui(
-                    (self, 'engineering_stats'),
-                    lambda: self.set_engineering_ui(mean, stddev, af_score, open_channel),
-                )
+                # None when the camera went since this frame was read; the
+                # labels are then left as they are.
+                if measures is not None:
+                    ScopeSession.post_state_to_ui(
+                        (self, 'engineering_stats'),
+                        lambda: self.set_engineering_ui(measures, score_shown, open_channel),
+                    )
 
         if self.use_bullseye:
             now_be = time.monotonic()

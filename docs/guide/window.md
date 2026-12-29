@@ -244,7 +244,12 @@ that draws it shrinks it and scales its `frame.significant_bits` bits to 0 to
 255 itself. `scope.imaging.histogram` is the
 newest frame's histogram (`FrameHistogram`: `counts`, 128 bins over the 8-bit
 values, and the `frame_seq` of the frame binned), None with no frame: a
-histogram widget draws these counts, never bins a frame itself. A Run or Scan
+histogram widget draws these counts, never bins a frame itself.
+`scope.imaging.frame_measures()` is that frame's numbers (`FrameMeasures`: its
+`statistics`, an `ImageStatistics` of the same 8-bit values, and its
+`frame_seq`), None with no frame; `frame_measures(focus_score=True)` adds the
+`focus_score` autofocus would give it, None when its center shows nothing to
+focus on. A Run or Scan
 button hands its start `protocol.copy_for_run()`, taken at the press: the
 start runs on a worker, so the run runs what was shown when pressed, and the
 person's protocol stays theirs to edit.

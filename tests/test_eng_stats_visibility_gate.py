@@ -57,7 +57,7 @@ def test_render_loop_routes_compute_through_predicate():
     # The expensive compute (the stats and the focus score) must be reached
     # only inside the one `if self._eng_stats_due(...)` block of the render
     # loop, so a closed panel skips it. Asserted on the AST, not on a string:
-    # every call to the stats seam, the focus score or a raw numpy reduction
+    # every call to the API's measures, the focus score or a raw numpy reduction
     # in _render_one_frame lies inside that If's subtree.
     render = _find_func('_render_one_frame')
     assert render is not None
@@ -71,7 +71,7 @@ def test_render_loop_routes_compute_through_predicate():
     ]
     assert len(gates) == 1, 'exactly one _eng_stats_due gate in the render loop'
     inside = {id(n) for n in ast.walk(gates[0])}
-    compute = _calls_named(render, {'_engineering_stats', 'focus_function', 'mean', 'std'})
+    compute = _calls_named(render, {'frame_measures', 'focus_function', 'mean', 'std'})
     assert compute, 'the render loop no longer computes the engineering stats at all'
     escaped = [c for c in compute if id(c) not in inside]
     assert not escaped, f'{len(escaped)} compute call(s) outside the _eng_stats_due gate'

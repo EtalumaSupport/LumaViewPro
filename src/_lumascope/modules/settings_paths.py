@@ -354,7 +354,8 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
     ),
     'logging.autofocus': "Each autofocus step's focus score logged.",
     'focus_score_enabled': (
-        "The GUI's live view computes and shows each frame's focus score; autofocus is not changed."
+        "The GUI shows the live frame's focus score, the center quarter's as autofocus scores it, "
+        'in engineering mode; autofocus is not changed.'
     ),
     'preview_host_downscale': (
         "The GUI's live view shrinks each frame on the CPU before it is drawn, in place of the "
