@@ -1,13 +1,13 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Which window an installer carries, and what the build refuses to ship with it.
+"""Whether an installer carries the engineering plugin, and what the build refuses to ship.
 
 ``build.ps1`` writes its choice into ``window_build.json`` and the release
-spec reads it through ``window_build.read_window_build``: the Kivy window
-with no plugin when there is none (the customer build and a spec run by
-hand), or the Qt window, with the engineering plugin in its own folder. The
-spec then runs the module's gates on what PyInstaller collected. PyInstaller
-does not run here, and a good build meets only a gate's passing side, so each
-refusal is run on names and trees laid out as a build lays them.
+spec reads it through ``window_build.read_plugin_folder``: no plugin when
+there is no file (the customer build and a spec run by hand), or the
+engineering plugin, in its own folder. The spec then runs the module's gates
+on what PyInstaller collected. PyInstaller does not run here, and a good build
+meets only a gate's passing side, so each refusal is run on names and trees
+laid out as a build lays them.
 """
 
 from __future__ import annotations
@@ -61,64 +61,46 @@ def _dist_with_pyside_loose(root: pathlib.Path) -> pathlib.Path:
     return root
 
 
-def test_a_build_that_chose_nothing_is_the_kivy_window_with_no_plugin(tmp_path):
-    build = window_build.read_window_build(str(tmp_path))
-
-    assert (build.entry, build.is_qt, build.plugin_folder) == ('lumaviewpro.py', False, None)
+def test_a_build_that_chose_nothing_carries_no_plugin(tmp_path):
+    assert window_build.read_plugin_folder(str(tmp_path)) is None
 
 
-def test_the_engineering_choice_is_the_qt_window_with_the_plugins_folder(tmp_path):
+def test_the_engineering_choice_names_the_plugins_folder(tmp_path):
     plugin = tmp_path / 'plugin'
     plugin.mkdir()
-    _choose(tmp_path, entry='lumaviewpro_qt.py', plugin_folder=str(plugin))
+    _choose(tmp_path, plugin_folder=str(plugin))
 
-    build = window_build.read_window_build(str(tmp_path))
-
-    assert (build.entry, build.is_qt, build.plugin_folder) == (
-        'lumaviewpro_qt.py',
-        True,
-        str(plugin),
-    )
+    assert window_build.read_plugin_folder(str(tmp_path)) == str(plugin)
 
 
 def test_a_choice_the_spec_cannot_build_is_refused(tmp_path):
-    plugin = tmp_path / 'plugin'
-    plugin.mkdir()
-
-    _choose(tmp_path, entry='lumaviewpro_qt.py', plugin_folder=str(tmp_path / 'gone'))
+    _choose(tmp_path, plugin_folder=str(tmp_path / 'gone'))
     with pytest.raises(SystemExit, match='gone is not a folder'):
-        window_build.read_window_build(str(tmp_path))
+        window_build.read_plugin_folder(str(tmp_path))
 
-    # The Kivy window draws no plugin's panel.
-    _choose(tmp_path, entry='lumaviewpro.py', plugin_folder=str(plugin))
-    with pytest.raises(SystemExit, match='only the Qt window'):
-        window_build.read_window_build(str(tmp_path))
-
-    _choose(tmp_path, entry='other.py', plugin_folder=None)
-    with pytest.raises(SystemExit, match=r"'other\.py'"):
-        window_build.read_window_build(str(tmp_path))
-
-    _choose(tmp_path, entry='lumaviewpro_qt.py')
-    with pytest.raises(SystemExit, match="names no 'plugin_folder'"):
-        window_build.read_window_build(str(tmp_path))
+    # Read as no plugin, it would be a customer build under the engineering name.
+    _choose(tmp_path)
+    with pytest.raises(SystemExit, match='names no plugin_folder'):
+        window_build.read_plugin_folder(str(tmp_path))
 
 
-def test_a_qt_build_with_kivy_in_its_archive_is_refused():
-    window_build.check_qt_analysis(['qt.host', 'kivyish'], HOOKS_IN_ORDER)
+def test_a_build_with_the_kivy_window_in_its_archive_is_refused():
+    window_build.check_analysis(['qt.host', 'kivyish', 'uiautomation'], HOOKS_IN_ORDER)
 
-    with pytest.raises(SystemExit, match=r'kivy\.app'):
-        window_build.check_qt_analysis(['qt.host', 'kivy.app'], HOOKS_IN_ORDER)
+    for module in ('kivy.app', 'kivy_deps.sdl2', 'ui.file_dialogs'):
+        with pytest.raises(SystemExit, match=module):
+            window_build.check_analysis(['qt.host', module], HOOKS_IN_ORDER)
 
 
-def test_a_qt_build_whose_window_hook_does_not_run_before_pyside6s_is_refused():
+def test_a_build_whose_window_hook_does_not_run_before_pyside6s_is_refused():
     late = ['pyi_rth_pyside6', 'rthook_qt_window', 'lumaviewpro_qt']
     with pytest.raises(SystemExit, match='before pyi_rth_pyside6'):
-        window_build.check_qt_analysis(['qt.host'], late)
+        window_build.check_analysis(['qt.host'], late)
 
     # Either one gone: the order cannot be told, so it is not taken as good.
     for missing in ('rthook_qt_window', 'pyi_rth_pyside6'):
         with pytest.raises(SystemExit, match='before pyi_rth_pyside6'):
-            window_build.check_qt_analysis(
+            window_build.check_analysis(
                 ['qt.host'], [name for name in HOOKS_IN_ORDER if name != missing]
             )
 
@@ -153,16 +135,16 @@ def test_an_engineering_build_carries_the_plugin_and_its_registration(tmp_path):
 def test_a_customer_build_with_a_plugin_in_it_is_refused(tmp_path):
     clean = tmp_path / 'clean'
     clean.mkdir()
-    window_build.check_plugin(str(clean), ['ui.app'], engineering=False)
+    window_build.check_plugin(str(clean), ['qt.host'], engineering=False)
 
     with pytest.raises(SystemExit, match='etaluma_engineering'):
         window_build.check_plugin(
-            str(clean), ['ui.app', 'etaluma_engineering.panel'], engineering=False
+            str(clean), ['qt.host', 'etaluma_engineering.panel'], engineering=False
         )
 
     registered = _dist_with_plugin_registered(tmp_path / 'registered')
     with pytest.raises(SystemExit, match='etaluma_engineering'):
-        window_build.check_plugin(str(registered), ['ui.app'], engineering=False)
+        window_build.check_plugin(str(registered), ['qt.host'], engineering=False)
 
 
 def _plugin_folder(root: pathlib.Path, needs: str) -> pathlib.Path:

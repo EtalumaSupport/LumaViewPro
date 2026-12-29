@@ -14,7 +14,7 @@
 #   .\build.ps1 -Branch 4.0.0           # specific branch
 #   .\build.ps1 -Sign                    # a signed build (thumbprint.txt)
 #   .\build.ps1 -Engineering 3.0-firmware
-#                                        # the engineering build: the Qt window
+#                                        # the engineering build: LumaViewPro
 #                                        # with the engineering plugin inside,
 #                                        # from this Firmware branch, tag or
 #                                        # commit; needs read access to that
@@ -170,10 +170,12 @@ $ErrorActionPreference = "Stop"
 # and the spec refuses it, so MIN_BUILD_SCRIPT_VERSION is 20.
 #
 # v21: -Engineering <Firmware ref>, or the question an interactive run asks,
-# builds the Qt window with the engineering plugin inside. The script fetches Firmware at that ref, unpacks the plugin's
-# wheel in a folder outside the venv, asks the branch's LumaViewPro whether it
-# takes that plugin, and hands the spec both choices in window_build.json. A
-# v20 copy still builds this branch's customer installer correctly and refuses
+# builds the installer with the engineering plugin inside. The script fetches
+# Firmware at that ref, unpacks the plugin's wheel in a folder outside the
+# venv, asks the branch's LumaViewPro whether it takes that plugin, and hands
+# the spec the plugin's folder in window_build.json. Both installers are the
+# Qt window; the spec decides that, so the script says nothing of it. A v20
+# copy still builds this branch's customer installer correctly and refuses
 # -Engineering as a parameter it does not know, so MIN_BUILD_SCRIPT_VERSION is
 # unchanged.
 $script_version = 21
@@ -303,10 +305,10 @@ if (-not $signing_mode) {
     # by -Engineering.
     if (-not $Engineering -and -not $build_type_given) {
         Write-Host "`nWhich build:"
-        Write-Host "  [1] Customer (Kivy window, no plugin)"
-        Write-Host "  [2] Engineering (Qt window with the engineering plugin; not for customers)"
-        $window_choice = Read-Host -Prompt "Select build [1/2] (default 1)"
-        if ($window_choice -eq "2") {
+        Write-Host "  [1] Customer (no plugin)"
+        Write-Host "  [2] Engineering (the engineering plugin inside; not for customers)"
+        $build_choice = Read-Host -Prompt "Select build [1/2] (default 1)"
+        if ($build_choice -eq "2") {
             $Engineering = (Read-Host -Prompt "Firmware branch, tag or commit for the plugin (default 3.0-firmware)").Trim()
             if (-not $Engineering) { $Engineering = "3.0-firmware" }
         }
@@ -1097,7 +1099,7 @@ if ($Engineering) {
     }
     Write-Host "Engineering plugin: $plugin_version, Firmware $Engineering ($plugin_sha)"
 
-    $window_build = [ordered]@{ entry = "lumaviewpro_qt.py"; plugin_folder = $plugin_folder }
+    $window_build = @{ plugin_folder = $plugin_folder }
     [System.IO.File]::WriteAllText((Join-Path $src "window_build.json"), ($window_build | ConvertTo-Json))
 }
 
@@ -1520,7 +1522,7 @@ Write-Host "  Output:   $output_dir"
 Write-Host "  Version:  $version"
 Write-Host "  Git SHA:  $git_sha_short  ($git_sha)"
 Write-Host "  Build ID: $build_id"
-Write-Host "  Window:   $(if ($Engineering) {"Qt, engineering plugin $plugin_version (Firmware $Engineering, $plugin_sha) - NOT for customers"} else {'Kivy, no plugin'})"
+Write-Host "  Plugin:   $(if ($Engineering) {"engineering plugin $plugin_version (Firmware $Engineering, $plugin_sha) - NOT for customers"} else {'none (the customer build)'})"
 # One consolidated receipt of what the installer actually carries. The
 # per-dependency "Found X" / "No X" lines are 600 lines earlier and read as
 # routine chatter; a driver that silently did not ship is the single most

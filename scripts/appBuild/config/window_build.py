@@ -1,15 +1,15 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Which window an installer carries, with or without the engineering plugin.
+"""The Qt window's build: the engineering plugin in it or not, and what is refused.
 
-One spec builds both installers. ``build.ps1 -Engineering`` writes
-``WINDOW_BUILD_FILE`` into the clone before PyInstaller runs, naming the
-launcher the app starts from and the folder the plugin's wheel was unpacked
-in; with no file (the customer build, a spec run by hand) the app is the
-Kivy window and carries no plugin.
+One spec builds both installers, each the Qt window. ``build.ps1
+-Engineering`` writes ``WINDOW_BUILD_FILE`` into the clone before PyInstaller
+runs, naming the folder the plugin's wheel was unpacked in; with no file (the
+customer build, a spec run by hand) the app carries no plugin.
 
 Before PyInstaller runs, ``build.ps1`` asks this module, run as a script,
-whether the branch's LumaViewPro takes the plugin. The spec runs the gates on what PyInstaller collected, for faults a
-build finishes without a word about and only an installed copy shows.
+whether the branch's LumaViewPro takes the plugin. The spec runs the gates on
+what PyInstaller collected, for faults a build finishes without a word about
+and only an installed copy shows.
 """
 
 from __future__ import annotations
@@ -20,12 +20,8 @@ import json
 import os
 import sys
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
 
 WINDOW_BUILD_FILE = 'window_build.json'
-
-KIVY_ENTRY = 'lumaviewpro.py'
-QT_ENTRY = 'lumaviewpro_qt.py'
 
 # Run before any of PyInstaller's own runtime hooks; its file says why.
 QT_RUNTIME_HOOK = 'rthook_qt_window'
@@ -36,51 +32,24 @@ _PYSIDE6_RUNTIME_HOOK = 'pyi_rth_pyside6'
 LOOSE_PACKAGES = ('PySide6', 'shiboken6')
 
 
-@dataclass(frozen=True)
-class WindowBuild:
-    """The launcher the app starts from, and the plugin's folder or None."""
-
-    entry: str
-    plugin_folder: str | None
-
-    @property
-    def is_qt(self) -> bool:
-        """Whether the app is the Qt window."""
-        return self.entry == QT_ENTRY
-
-
-def read_window_build(build_root: str) -> WindowBuild:
-    """Return what ``build.ps1`` chose; the Kivy window with no plugin when it wrote no file.
+def read_plugin_folder(build_root: str) -> str | None:
+    """Return the folder of the plugin ``build.ps1`` chose; None when it wrote no file.
 
     Raises:
-        SystemExit: the file is not the build's handoff, or names a build
-            there is none of: a launcher that is neither window's, a plugin
-            folder that is not there, a plugin in the Kivy window.
+        SystemExit: the file is not the build's handoff, or the folder it
+            names is not there.
     """
     path = os.path.join(build_root, WINDOW_BUILD_FILE)
     if not os.path.exists(path):
-        return WindowBuild(KIVY_ENTRY, None)
+        return None
     with open(path, encoding='utf-8') as file:
         handoff = json.load(file)
-    try:
-        entry = handoff['entry']
-        plugin_folder = handoff['plugin_folder']
-    except KeyError as missing:
-        raise SystemExit(
-            f'FATAL: {path} names no {missing}: build.ps1 writes entry and plugin_folder.'
-        ) from None
-    if entry not in (KIVY_ENTRY, QT_ENTRY):
-        raise SystemExit(
-            f'FATAL: {path} names the launcher {entry!r}; there are {KIVY_ENTRY} and {QT_ENTRY}.'
-        )
-    if plugin_folder is not None:
-        if entry != QT_ENTRY:
-            raise SystemExit(
-                f'FATAL: {path} puts a plugin in {entry}; only the Qt window draws its panel.'
-            )
-        if not os.path.isdir(plugin_folder):
-            raise SystemExit(f"FATAL: {path}: the plugin's folder {plugin_folder} is not a folder.")
-    return WindowBuild(entry, plugin_folder)
+    if 'plugin_folder' not in handoff:
+        raise SystemExit(f'FATAL: {path} names no plugin_folder, which build.ps1 writes.')
+    plugin_folder = handoff['plugin_folder']
+    if not os.path.isdir(plugin_folder):
+        raise SystemExit(f"FATAL: {path}: the plugin's folder {plugin_folder} is not a folder.")
+    return plugin_folder
 
 
 def _of_package(names: Collection[str], *packages: str) -> list[str]:
@@ -88,8 +57,8 @@ def _of_package(names: Collection[str], *packages: str) -> list[str]:
     return sorted(name for name in names if name.split('.')[0] in packages)
 
 
-def check_qt_analysis(archived: Collection[str], run_order: Sequence[str]) -> None:
-    """Refuse a Qt build that reaches Kivy, or loads Qt before the window's own hook.
+def check_analysis(archived: Collection[str], run_order: Sequence[str]) -> None:
+    """Refuse a build that reaches the Kivy window, or loads Qt before the window's own hook.
 
     Args:
         archived: The modules the Analysis put in the archive.
@@ -98,11 +67,12 @@ def check_qt_analysis(archived: Collection[str], run_order: Sequence[str]) -> No
     Raises:
         SystemExit: Naming what is wrong.
     """
-    kivy = _of_package(archived, 'kivy', 'kivy_deps')
-    if kivy:
+    kivy_window = _of_package(archived, 'kivy', 'kivy_deps', 'ui')
+    if kivy_window:
         raise SystemExit(
-            f'FATAL: window gate: the Qt window reaches Kivy: {len(kivy)} module(s) in the '
-            f'archive, first {kivy[0]}. Something the Qt launcher imports imports it.'
+            f'FATAL: window gate: the build reaches the Kivy window: {len(kivy_window)} '
+            f'module(s) of it in the archive, first {kivy_window[0]}. Something the Qt '
+            f'launcher imports imports it.'
         )
     # No log of the installed app can show this one: the launcher sets the
     # same switch again, after PySide6 has already read it.
@@ -115,7 +85,7 @@ def check_qt_analysis(archived: Collection[str], run_order: Sequence[str]) -> No
 
 
 def check_pyside_is_loose(dist_root: str, archived: Collection[str]) -> None:
-    """Refuse a Qt build whose PySide6 or Shiboken6 Python files a person cannot replace.
+    """Refuse a build whose PySide6 or Shiboken6 Python files a person cannot replace.
 
     Raises:
         SystemExit: Naming the module in the archive, or the file not shipped.

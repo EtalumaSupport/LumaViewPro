@@ -6686,7 +6686,7 @@ class TestWindowsBuildIsWindowed_559:
         assert 'console=False' in spec, (
             'Windows PyInstaller spec must use console=False so the '
             'frozen .exe does not spawn a bootloader console window '
-            'alongside the Kivy app. Pre-fix console=True left an '
+            'alongside the app. Pre-fix console=True left an '
             'orphan terminal on the lock-loser path. Issue #559.'
         )
         assert 'console=True' not in spec, (

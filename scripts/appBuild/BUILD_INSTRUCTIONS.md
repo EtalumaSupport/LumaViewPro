@@ -450,9 +450,9 @@ another's.
 
 ## The Engineering Build
 
-A second installer for Etaluma's lab and its board assembly house: the Qt
-window with the engineering plugin inside, on a PC with no Python. It never
-goes to a customer.
+A second installer for Etaluma's lab and its board assembly house: LumaViewPro
+with the engineering plugin inside, on a PC with no Python. It never goes to a
+customer.
 
 ```powershell
 .\build.ps1 -Engineering 3.0-firmware
@@ -479,8 +479,9 @@ other, and both use the same `Documents\LumaViewPro <version>` data folder:
 - The next customer release installed on a lab PC replaces the engineering
   build; install that release's engineering build again.
 - An engineering build of an older `X.Y.Z` is refused over a newer customer one.
-- Add/Remove Programs names both `LumaViewPro`; the window's title, which ends
-  in `(Qt)`, tells them apart.
+- Add/Remove Programs names both `LumaViewPro`, and so does the window's title.
+  The engineering build's window has the Engineering panel; the customer
+  build's has none.
 
 ## Release Checklist
 
