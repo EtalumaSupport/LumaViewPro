@@ -37,6 +37,11 @@
 # run; the report is kept as the artifact `slow-marks-report`, and
 # `tools/slow_marks.py apply` writes it into the tests.
 #
+# The nightly's call also runs the Qt tests that open a real window
+# (`native_windows`, qt/tests/conftest.py), which every other run skips: a job
+# of its own on 3.13, one test at a time, since side by side the runner's
+# software OpenGL draws too slowly for the tests of the drawn rate.
+#
 # The audit job checks every pinned package against the published security
 # advisories (pip-audit, PyPI's advisory database), on every run but a push's:
 # an advisory is published on its own day, and at a push it turned every
@@ -276,3 +281,66 @@ jobs:
       # check zero files and exit 0 -- a guard that cannot fire.
       - name: Project rules
         run: git ls-files '*.py' '*.kv' | xargs python tools/check_rules.py --paths
+
+  qt-windows:
+    # Only the nightly's call passes a ref.
+    if: inputs.ref
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Simulator runtime
+        run: src/_lumascope/drivers/sim_wire/runtime/build_sim_runtime.sh
+
+      # Xvfb is the display and Mesa the OpenGL, as in the test job; the xcb
+      # libraries are what Qt's own window platform loads on Linux.
+      - name: Virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libgl1 libegl1 libgl1-mesa-dri \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+
+      # The runner has nobody signed in at a screen, so the system refuses to be
+      # kept awake, and LumaViewPro's box saying so stands over the window: it
+      # dims the colors a test reads and takes the keys a test types. A signed-in
+      # desktop allows it, and so does this rule.
+      - name: Allow the computer to be kept awake
+        run: |
+          printf '%s\n' 'polkit.addRule(function(action, subject) {' \
+            '  if (action.id.indexOf("org.freedesktop.login1.inhibit-") == 0) return polkit.Result.YES;' \
+            '});' | sudo tee /etc/polkit-1/rules.d/49-allow-inhibit.rules
+          sudo systemctl restart polkit
+          systemd-inhibit --what=idle:sleep --who=ci --why=check true
+
+      - name: Tests
+        run: |
+          xvfb-run -a -s '-screen 0 1920x1080x24' \
+            python -m pytest -rfE --native-windows -m native_windows \
+            $(git grep -l native_windows -- 'qt/tests/test_*.py')
+
+      - name: Failure files of a red run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-failures-qt-windows
+          path: build/test_failures/**
+          if-no-files-found: ignore
+          retention-days: 14
