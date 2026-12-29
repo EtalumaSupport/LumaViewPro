@@ -3,7 +3,9 @@
 ``.uf2`` copied to it is judged by what comes back; each board's port is
 found by its own USB identity (`bootloader`). A motor board's bring-up
 (`bootloader.bring_up`) refuses what it cannot finish before it touches the
-board.
+board. Its update (`bootloader.update_motor_board`) ends with the build
+running and the unit's file on the board from every state it can be found
+in, or says what the board was left as.
 
 The simulator has no bootloader drive, so a drive here is a folder of the
 test's, listed as a mount: a stand-in by design until the bench record says
@@ -13,17 +15,30 @@ listing reads; a port that fails at its open is scripted (``scripted://``).
 """
 
 import json
+import os
 
 import pytest
 import serial
 from serial.tools.list_ports_common import ListPortInfo
 
 from _lumascope.drivers import bootloader
-from _lumascope.drivers.exceptions import BoardBootloaderError, FirmwareUpdateFailedError
+from _lumascope.drivers.board_files import BoardFiles
+from _lumascope.drivers.exceptions import (
+    BoardBootloaderError,
+    BoardNoReplyError,
+    FirmwareUpdateFailedError,
+)
 from _lumascope.drivers.firmware_packages import MOTOR_BUILD, read_package
-from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID, PYSERIAL
+from _lumascope.drivers.serial_backend import (
+    EL0940_LED_USB_ID,
+    EL0940_MOTOR_USB_ID,
+    PYSERIAL,
+    PyserialBackend,
+)
+from _lumascope.drivers.unit_file import migrated, unit_file_bytes
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.protocol_scripted import ScriptedBoard
+from tests.board_file_ports.stub_builds import STUB_UID, stub_package
 from tests.uf2_images import (
     RP2350,
     bootloader_drive,
@@ -506,3 +521,468 @@ def test_a_drive_beside_the_board_is_refused_before_its_unit_file_is_read(
 
     assert told.value.reason == 'another_board_in_its_bootloader'
     assert file_ports['motor'].written == []
+
+
+# ---------------------------------------------------------------------------
+# The whole update of a motor board
+# ---------------------------------------------------------------------------
+
+# A field unit's own file: enough of one to make the 5.0 unit's file from.
+FIELD_UNIT = {
+    'Serial Number': 'SN12074',
+    'Axis Present': {'X': 0, 'Y': 0, 'Z': 1, 'T': 0},
+    'Axis Microsteps per mm / Objective': {'Z': 80630},
+}
+
+# A board that is not the one the port's MicroPython states it is.
+OTHER_UID = 'df66141727295628'
+
+
+class _MotorBoard(PyserialBackend):
+    """One motor board on USB and the backend its port is on: a real
+    MicroPython, its port listed under its chip id while the board runs and
+    gone while it waits in its bootloader, as the drive ``mounts`` lists.
+
+    A stand-in by design: no simulator has a bootloader, and the runtime
+    under the port is 1.29.0 throughout, so a board on 1.19.1 is one whose
+    stated version is changed on its way to the host until an image lands.
+
+    Attributes:
+        lists: The chip id it lists; ``comes_back_as``, the one it lists
+            once an image was copied.
+        others: Any other motor boards listed, each a port and its chip id.
+        answers_the_call: Whether it comes up in its bootloader when sent.
+    """
+
+    def __init__(self, file_ports, mounts, tmp_path):
+        self.folder = tmp_path / 'board'
+        self.folder.mkdir()
+        self.drive = bootloader_drive(tmp_path / 'RPI-RP2')
+        self._sent = tmp_path / 'bootloader'
+        self._runtime = file_ports['motor'] = RuntimeBoard(self.folder)
+        self.lists = self.comes_back_as = STUB_UID
+        self.others = []
+        self.answers_the_call = True
+        mounts.append(lambda: self.drive if self.waiting and self.answers_the_call else None)
+
+    @property
+    def sent_to_its_bootloader(self) -> bool:
+        return self._sent.exists()
+
+    @property
+    def copied_to(self) -> bool:
+        return any(self.drive.glob('*.uf2'))
+
+    @property
+    def waiting(self) -> bool:
+        return self.sent_to_its_bootloader and not self.copied_to
+
+    def on_1_19_1(self) -> None:
+        self._runtime.to_host = (b"'1.29.0'", b"'1.19.1'")
+
+    def put_in_its_bootloader(self) -> None:
+        self._sent.touch()
+
+    def holds(self) -> dict[str, bytes]:
+        return {path.name: path.read_bytes() for path in self.folder.iterdir()}
+
+    def comports(self):
+        ports = list(self.others)
+        if self.copied_to:
+            self._runtime.to_host = None
+            ports.append(('mpy://motor', self.comes_back_as))
+        elif not self.waiting:
+            ports.append(('mpy://motor', self.lists))
+        listed = []
+        for port, uid in ports:
+            info = ListPortInfo(port, skip_link_detection=True)
+            info.vid, info.pid = EL0940_MOTOR_USB_ID
+            info.serial_number = uid
+            listed.append(info)
+        return listed
+
+    def open(self, **kwargs):
+        # serial.Serial opens a device's name alone, and this port is a URL.
+        return serial.serial_for_url(kwargs.pop('port'), **kwargs)
+
+
+@pytest.fixture
+def unit(file_ports, mounts, tmp_path):
+    """A field motor board on 1.19.1, holding its firmware, a source module
+    of it and its unit's file."""
+    board = _MotorBoard(file_ports, mounts, tmp_path)
+    board.on_1_19_1()
+    (board.folder / 'main.py').write_bytes(b'pass\n')
+    (board.folder / 'field.py').write_bytes(b'# the field firmware\n')
+    (board.folder / 'motorconfig.json').write_text(json.dumps(FIELD_UNIT))
+    return board
+
+
+def _update(board, tmp_path, *, backup='b', told=lambda line: None, **given):
+    """The stub motor build put on ``board`` as LumaViewPro would, nobody
+    there to short TP_BOOT; ``given`` over that."""
+    package = stub_package('motor')
+    image = tmp_path / 'runtime.uf2'
+    if not image.exists():
+        runtime_image(image, package.micropython)
+    bootloader.update_motor_board(
+        board,
+        package,
+        bootloader.judge_image(image, runtime=package.micropython),
+        tmp_path / backup,
+        told,
+        **{
+            'uid': None,
+            'prepared': None,
+            'kept': None,
+            'by_hand': None,
+            'changing': lambda uid, backup: None,
+            **given,
+        },
+    )
+
+
+def _refused(board, tmp_path, **given):
+    """The reason an update ends with, and its whole failure."""
+    with pytest.raises((BoardBootloaderError, FirmwareUpdateFailedError)) as told:
+        _update(board, tmp_path, **given)
+    return told.value
+
+
+def _made_from_the_field_file() -> bytes:
+    return unit_file_bytes(migrated(FIELD_UNIT).unit)
+
+
+@pytest.mark.firmware_tier
+def test_a_field_motor_board_ends_on_the_build_with_its_unit_file_and_its_own_files(unit, tmp_path):
+    """The caller is told the board's chip id and where its files are before
+    anything on the board changes; what is kept there is the board as it was
+    and, beside it, the unit's file it is given."""
+    before = unit.holds()
+    changing = []
+
+    def record(uid, backup):
+        changing.append((uid, backup, unit.sent_to_its_bootloader, unit.holds()))
+
+    unit.lists = STUB_UID.upper()
+    _update(unit, tmp_path, changing=record)
+
+    backup = tmp_path / 'b'
+    assert changing == [(STUB_UID, backup, False, before)]
+    assert unit.copied_to
+    assert unit.holds() == {
+        **stub_package('motor').files,
+        'motorconfig.json': before['motorconfig.json'],
+        'motorconfig2.json': _made_from_the_field_file(),
+    }
+    assert {p.name: p.read_bytes() for p in (backup / 'files').iterdir()} == before
+    assert (backup / 'motorconfig2.json').read_bytes() == _made_from_the_field_file()
+
+
+@pytest.mark.firmware_tier
+def test_a_board_on_the_builds_micropython_is_installed_on_with_no_bootloader(unit, tmp_path):
+    """Its old firmware here answers nothing, so an update that had to end
+    one session and open another would fail on the silence."""
+    unit._runtime.to_host = None
+    (unit.folder / 'main.py').write_bytes(b'import time\nwhile True:\n    time.sleep(1)\n')
+
+    _update(unit, tmp_path)
+
+    assert not unit.sent_to_its_bootloader
+    assert unit.holds()['main.py'] == stub_package('motor').files['main.py']
+    assert unit.holds()['motorconfig2.json'] == _made_from_the_field_file()
+
+
+@pytest.mark.firmware_tier
+def test_an_oems_lock_refuses_what_it_names_and_leaves_the_board_as_it_was(unit, tmp_path):
+    """``Main`` locks the firmware, ``uf2`` the MicroPython: a board that
+    needs no other MicroPython is updated past a ``uf2`` of 0. A file
+    prepared for the unit is Etaluma's own, and is not asked."""
+
+    def locked(**flags):
+        stated = json.dumps({**FIELD_UNIT, 'Overwritable': flags})
+        (unit.folder / 'motorconfig.json').write_text(stated)
+        return unit.holds()
+
+    for flag in ('Main', 'uf2'):
+        held = locked(**{flag: 0})
+        refused = _refused(unit, tmp_path)
+        assert refused.reason == 'locked'
+        assert f'Overwritable {flag} 0' in str(refused)
+        assert unit.holds() == held
+        assert not unit.sent_to_its_bootloader
+        assert not (tmp_path / 'b').exists()
+
+    unit._runtime.to_host = None
+    _update(unit, tmp_path)
+    assert unit.holds()['motorconfig2.json'] != _UNIT_FILE
+
+    locked(Main=0)
+    (unit.folder / 'motorconfig2.json').unlink()
+    _update(unit, tmp_path, backup='second', prepared=_UNIT_FILE)
+    assert unit.holds()['motorconfig2.json'] == _UNIT_FILE
+
+
+@pytest.mark.firmware_tier
+def test_the_boards_own_unit_file_is_the_one_it_holds_else_made_from_its_field_one(unit, tmp_path):
+    """A board with neither, or with none a unit can be read from, is
+    refused as it was. One whose 5.0 file is damaged gets it made again, and
+    the person is told."""
+    unit._runtime.to_host = None
+    refused = {}
+    for name, field in {'neither': None, 'unusable': b'{'}.items():
+        (unit.folder / 'motorconfig.json').unlink(missing_ok=True)
+        if field is not None:
+            (unit.folder / 'motorconfig.json').write_bytes(field)
+        held = unit.holds()
+        refused[name] = _refused(unit, tmp_path).reason
+        assert unit.holds() == held
+    assert refused == {'neither': 'no_unit_file', 'unusable': 'unit_file_not_made'}
+
+    (unit.folder / 'motorconfig.json').write_text(json.dumps(FIELD_UNIT))
+    (unit.folder / 'motorconfig2.json').write_bytes(b'{ damaged')
+    said = []
+    _update(unit, tmp_path, told=said.append)
+    assert unit.holds()['motorconfig2.json'] == _made_from_the_field_file()
+    assert any('motorconfig2.json cannot be read' in line for line in said)
+
+    (unit.folder / 'motorconfig2.json').write_bytes(_UNIT_FILE)
+    _update(unit, tmp_path, backup='second')
+    assert unit.holds()['motorconfig2.json'] == _UNIT_FILE
+
+
+@pytest.mark.firmware_tier
+def test_a_board_found_in_its_bootloader_has_its_files_kept_once_it_can_be_read(unit, tmp_path):
+    """Its drive states neither its chip id nor its files, so the caller is
+    told of the change before the copy with neither, and again with both
+    before the install."""
+    before = unit.holds()
+    unit.put_in_its_bootloader()
+    changing = []
+    said = []
+
+    _update(
+        unit,
+        tmp_path,
+        told=said.append,
+        changing=lambda uid, backup: changing.append((uid, backup, unit.copied_to)),
+    )
+
+    assert changing == [(None, None, False), (STUB_UID, tmp_path / 'b', True)]
+    assert any(str(tmp_path / 'b') in line for line in said)
+    kept = tmp_path / 'b' / 'files'
+    assert {p.name: p.read_bytes() for p in kept.iterdir()} == before
+    assert unit.holds()['motorconfig2.json'] == _made_from_the_field_file()
+
+
+@pytest.mark.firmware_tier
+def test_a_cut_update_is_finished_with_what_it_kept_wherever_the_cut_left_the_board(unit, tmp_path):
+    """The cut left the board's own files gone, so only the kept unit file
+    can bring the unit back: from its bootloader, and from its prompt. The
+    first backup stays as it was and no other is made."""
+    kept = tmp_path / 'first'
+    kept.mkdir()
+    (kept / 'motorconfig2.json').write_bytes(_UNIT_FILE)
+    for path in unit.folder.iterdir():
+        path.unlink()
+    unit.put_in_its_bootloader()
+
+    _update(unit, tmp_path, uid=STUB_UID, kept=kept)
+    from_its_bootloader = unit.holds()
+    for path in unit.folder.iterdir():
+        path.unlink()
+    _update(unit, tmp_path, uid=STUB_UID, kept=kept)
+
+    whole = {**stub_package('motor').files, 'motorconfig2.json': _UNIT_FILE}
+    assert from_its_bootloader == unit.holds() == whole
+    assert [path.name for path in kept.iterdir()] == ['motorconfig2.json']
+    assert not (tmp_path / 'b').exists()
+
+
+def test_a_finish_whose_kept_unit_file_is_gone_is_refused_before_any_board_is_touched(tmp_path):
+    refused = _refused(_Untouched(), tmp_path, kept=tmp_path / 'gone')
+
+    assert refused.reason == 'no_unit_file'
+
+
+@pytest.mark.firmware_tier
+def test_a_finish_that_cannot_go_on_never_says_the_board_is_as_it_was(unit, tmp_path):
+    kept = tmp_path / 'first'
+    kept.mkdir()
+    (kept / 'motorconfig2.json').write_bytes(_UNIT_FILE)
+    (unit.folder / 'lib').mkdir()
+
+    refused = _refused(unit, tmp_path, uid=STUB_UID, kept=kept)
+
+    assert refused.reason == 'install_not_begun'
+    assert 'Nothing on the board was changed' not in str(refused)
+    assert str(kept) in str(refused)
+
+
+def test_a_finish_that_cannot_reach_its_board_says_where_the_first_try_kept_its_files(
+    mounts, file_ports, tmp_path
+):
+    """Its port held, another board in its place, and another board's drive
+    beside it."""
+    kept = tmp_path / 'first'
+    kept.mkdir()
+    (kept / 'motorconfig2.json').write_bytes(_UNIT_FILE)
+    file_ports['motor'] = ScriptedBoard(open_fault=serial.SerialException('port busy'))
+    board = _Listed('scripted://motor')
+
+    refused = [
+        _refused(board, tmp_path, kept=kept),
+        _refused(board, tmp_path, kept=kept, uid=STUB_UID),
+    ]
+    mounts.append(bootloader_drive(tmp_path / 'A'))
+    refused.append(_refused(board, tmp_path, kept=kept))
+
+    assert [(failure.reason, failure.backup) for failure in refused] == [
+        ('port_held', kept),
+        ('not_the_board_asked', kept),
+        ('another_board_in_its_bootloader', kept),
+    ]
+
+
+@pytest.mark.firmware_tier
+def test_what_is_kept_is_on_this_computers_drive_before_the_board_changes(
+    unit, monkeypatch, tmp_path
+):
+    """One power cut can take this computer and the board together, and the
+    finish installs the kept unit's file as it finds it."""
+    before = unit.holds()
+    flushed = set()
+    fsync = os.fsync
+
+    def flush(descriptor):
+        # A stand-in by design, passing the call on: no test cuts the power.
+        flushed.add(os.fstat(descriptor).st_ino)
+        fsync(descriptor)
+
+    monkeypatch.setattr(os, 'fsync', flush)
+    kept = {}
+
+    def changing(uid, backup):
+        for path in backup.rglob('*'):
+            if path.is_file():
+                kept[path.name] = path.stat().st_ino in flushed
+
+    _update(unit, tmp_path, changing=changing)
+
+    assert kept == dict.fromkeys([*before, 'MANIFEST.json', 'motorconfig2.json'], True)
+
+
+@pytest.mark.firmware_tier
+def test_another_board_after_the_copy_gets_no_file(unit, tmp_path):
+    """A drive states no chip id, so the image may have gone to another
+    board than the one sent to its bootloader."""
+    before = unit.holds()
+    unit.comes_back_as = OTHER_UID
+
+    refused = _refused(unit, tmp_path)
+
+    assert refused.reason == 'another_board_after_the_copy'
+    assert OTHER_UID in str(refused) and STUB_UID in str(refused)
+    assert refused.backup == tmp_path / 'b'
+    assert unit.holds() == before
+
+
+@pytest.mark.firmware_tier
+def test_a_board_named_by_its_chip_id_is_updated_beside_another(unit, file_ports, tmp_path):
+    file_ports['other'] = ScriptedBoard()
+    unit.others = [('scripted://other', OTHER_UID)]
+
+    _update(unit, tmp_path, uid=STUB_UID.upper())
+
+    assert unit.holds()['motorconfig2.json'] == _made_from_the_field_file()
+    assert file_ports['other'].written == []
+
+
+def test_another_board_than_the_one_named_is_refused_unopened(mounts, file_ports, tmp_path):
+    board = _MotorBoard(file_ports, mounts, tmp_path)
+    file_ports['motor'] = ScriptedBoard()
+    board.lists = OTHER_UID
+
+    refused = _refused(board, tmp_path, uid=STUB_UID)
+
+    assert refused.reason == 'not_the_board_asked'
+    assert OTHER_UID in str(refused)
+
+
+def test_with_nobody_there_a_board_that_cannot_be_reached_fails_at_once(
+    mounts, file_ports, monkeypatch, tmp_path
+):
+    """No board is waited for that only a person could put in its
+    bootloader: one that is not there, and one that lets no session in."""
+    monkeypatch.setattr(bootloader, 'BY_HAND_S', 600.0)
+    monkeypatch.setattr(bootloader, 'BOOTLOADER_S', 600.0)
+    said = []
+    absent = _refused(_Listed(), tmp_path, told=said.append)
+
+    def lets_no_session_in(*args):
+        # A stand-in by design: a board that does this takes mpremote ten
+        # seconds to give up on.
+        raise BoardNoReplyError('could not enter raw repl')
+
+    monkeypatch.setattr(bootloader, 'BoardFiles', lets_no_session_in)
+    silent = _refused(_Listed('scripted://motor'), tmp_path, told=said.append)
+
+    assert (absent.reason, silent.reason) == ('no_bootloader_drive', 'backup_failed')
+    assert 'could not enter raw repl' in str(silent)
+    assert not any('TP_BOOT' in line for line in said)
+
+
+@pytest.mark.firmware_tier
+def test_a_board_that_never_reaches_its_bootloader_says_how_it_returns_and_where_its_files_are(
+    unit, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(bootloader, 'BOOTLOADER_S', 0.5)
+    unit.answers_the_call = False
+
+    refused = _refused(unit, tmp_path)
+
+    assert refused.reason == 'no_bootloader_drive'
+    assert 'switch the microscope off and unplug its USB cable' in str(refused)
+    assert refused.backup == tmp_path / 'b'
+
+
+@pytest.mark.firmware_tier
+def test_a_board_that_does_not_take_its_sending_is_told_by_its_reason(unit, monkeypatch, tmp_path):
+    def not_taken(self, code):
+        # A stand-in by design: the runtime under the port takes any code.
+        raise BoardNoReplyError('could not exec command')
+
+    monkeypatch.setattr(BoardFiles, 'leave_running', not_taken)
+
+    refused = _refused(unit, tmp_path)
+
+    assert refused.reason == 'no_bootloader_drive'
+    assert 'could not exec command' in str(refused)
+    assert refused.backup == tmp_path / 'b'
+
+
+@pytest.mark.firmware_tier
+def test_files_that_cannot_be_kept_after_the_copy_leave_the_update_unfinished(unit, tmp_path):
+    """The MicroPython is on by then, so the board is not as it was."""
+    unit.put_in_its_bootloader()
+    (unit.folder / 'motorconfig.json').unlink()
+
+    refused = _refused(unit, tmp_path)
+
+    assert refused.reason == 'install_not_begun'
+    assert 'holds no motorconfig2.json' in str(refused)
+    assert 'Nothing on the board was changed' not in str(refused)
+
+
+@pytest.mark.firmware_tier
+def test_a_caller_that_cannot_record_the_change_stops_it(unit, tmp_path):
+    before = unit.holds()
+
+    def cannot(uid, backup):
+        raise OSError('the disk is full')
+
+    with pytest.raises(OSError, match='the disk is full'):
+        _update(unit, tmp_path, changing=cannot)
+
+    assert not unit.sent_to_its_bootloader
+    assert unit.holds() == before

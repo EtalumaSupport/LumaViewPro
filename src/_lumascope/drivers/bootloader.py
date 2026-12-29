@@ -1,6 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """A motor board taken to its bootloader, a ``.uf2`` copied onto it, and the
-whole bring-up of one to the 5.0 build (`bring_up`).
+whole update of one to the 5.0 build (`update_motor_board`), which the tool's
+bring-up calls with a person beside it (`bring_up`).
 
 An RP2040 in its bootloader is a drive, found here by the ``Board-ID`` its
 ``INFO_UF2.TXT`` states, never by its label. A board reaches it one of
@@ -21,20 +22,24 @@ drive again, a MicroPython image's the board's port. Each failure raises
 `BoardBootloaderError` with its reason.
 
 Two drives cannot be told apart by a copy, so a second is refused, never
-guessed at; so is a second board of one kind, and a drive mounted while the
-motor board lists its port, which is some other board's.
+guessed at; so is a second board of one kind, unless the caller names the
+one it means by its chip id, and a drive mounted while the motor board lists
+its port, which is some other board's. A drive states no id, so a board
+copied to is known again by its port's.
 """
 
+import contextlib
 import logging
 import pathlib
 import re
 import shutil
 import struct
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 import psutil
+from serial.tools.list_ports_common import ListPortInfo
 
 from _lumascope.drivers.board_files import BoardFiles
 from _lumascope.drivers.exceptions import (
@@ -42,13 +47,21 @@ from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
     BoardPortFailedError,
     FirmwareUpdateFailedError,
+    HardwareError,
 )
-from _lumascope.drivers.firmware_packages import MOTOR_BUILD, read_package
+from _lumascope.drivers.firmware_packages import MOTOR_BUILD, FirmwarePackage, read_package
 from _lumascope.drivers.firmware_updater import (
+    KeptUnit,
+    OnBoard,
     back_up,
-    board_unit_file,
+    install_in_session,
     install_motor_build,
+    judged_after_the_copy,
+    judged_before_the_copy,
+    keep_unit,
+    kept_unit,
     read_unit_file,
+    session_after_the_copy,
 )
 from _lumascope.drivers.serial_backend import (
     EL0940_LED_USB_ID,
@@ -222,28 +235,69 @@ def board_port(backend: SerialBackend, board: str) -> str | None:
     Raises:
         BoardBootloaderError: ``two_boards``.
     """
-    ports = _listed(backend, board)
+    ports = [p.device for p in _listed(backend, board)]
     if len(ports) > 1:
         raise BoardBootloaderError('two_boards', f'{board} boards on {", ".join(ports)}')
     return ports[0] if ports else None
 
 
-def _listed(backend: SerialBackend, board: str) -> list[str]:
+def _listed(backend: SerialBackend, board: str) -> list[ListPortInfo]:
     """Every port listed under the ``board``'s USB identity."""
-    return [p.device for p in backend.comports() if (p.vid, p.pid) == BOARD_USB_ID[board]]
+    return [p for p in backend.comports() if (p.vid, p.pid) == BOARD_USB_ID[board]]
 
 
-def _drive_or_port(backend: SerialBackend) -> tuple[pathlib.Path | None, str | None]:
-    """Where the motor board is: its drive, its port, or neither; never
-    both, since a board in its bootloader lists no port.
+def _uid_of(listed: ListPortInfo) -> str | None:
+    """The chip id a board lists as its USB serial number, in the lower case
+    its ``INFO`` states it in, whatever the system gives; None when the
+    listing carries none."""
+    return listed.serial_number.lower() if listed.serial_number else None
+
+
+def _uid_at(backend: SerialBackend, port: str) -> str | None:
+    """The chip id of the motor board on ``port``, as `_uid_of` reads it."""
+    return next((_uid_of(p) for p in _listed(backend, 'motor') if p.device == port), None)
+
+
+def _under(listed: list[ListPortInfo], uid: str | None) -> list[str]:
+    """The ports of ``listed`` a board of chip id ``uid`` is on; every one
+    with None."""
+    return [p.device for p in listed if uid is None or _uid_of(p) == uid.lower()]
+
+
+def _others(listed: list[ListPortInfo], uid: str) -> str:
+    """What a failure says of the boards of ``listed``, none of them ``uid``."""
+    found = ', '.join(f'board {_uid_of(p)} on {p.device}' for p in listed)
+    return f'{found}; the board being updated is {uid.lower()}'
+
+
+def _drive_or_port(
+    backend: SerialBackend, uid: str | None = None
+) -> tuple[pathlib.Path | None, str | None]:
+    """Where the motor board is, the one of chip id ``uid`` when it is
+    given: its drive, its port, or neither; never both, since a board in its
+    bootloader lists no port.
+
+    A drive states no id, so one found while only another motor board lists
+    its port may be the board's, and is taken.
 
     Raises:
         BoardBootloaderError: ``two_bootloader_drives``, ``two_boards``,
             ``drive_not_read``, or ``another_board_in_its_bootloader``, a
             drive beside the motor board's port.
+        FirmwareUpdateFailedError: ``not_the_board_asked``: no drive is
+            there, and every motor board listed is another than ``uid``;
+            none was opened.
     """
     drive = _one_drive()
-    port = board_port(backend, 'motor')
+    if uid is None:
+        port = board_port(backend, 'motor')
+    else:
+        listed = _listed(backend, 'motor')
+        port = next(iter(_under(listed, uid)), None)
+        if port is None and drive is None and listed:
+            raise FirmwareUpdateFailedError(
+                'not_the_board_asked', _others(listed, uid), board='motor'
+            )
     if drive is not None and port is not None:
         raise BoardBootloaderError(
             'another_board_in_its_bootloader', f'{drive}, the motor board on {port}'
@@ -251,12 +305,36 @@ def _drive_or_port(backend: SerialBackend) -> tuple[pathlib.Path | None, str | N
     return drive, port
 
 
+def _opened(backend: SerialBackend, port: str) -> BoardFiles:
+    """A file session on the motor board on ``port``.
+
+    Raises:
+        BoardBootloaderError: ``port_held``.
+        HardwareError: as `BoardFiles` raises; `BoardNoReplyError` for a
+            board that lets no session in.
+    """
+    try:
+        return BoardFiles(backend, port, _LABEL)
+    except BoardPortFailedError as ex:
+        raise BoardBootloaderError('port_held', port) from ex
+
+
+def _send_to_the_bootloader(files: BoardFiles) -> None:
+    """Send the board ``files`` is open on to its bootloader, which ends the
+    session.
+
+    Raises:
+        BoardBootloaderError: ``no_bootloader_drive``: the board did not
+            take it.
+    """
+    try:
+        files.leave_running(_BOOTLOADER_CODE)
+    except HardwareError as ex:
+        raise BoardBootloaderError('no_bootloader_drive', str(ex)) from ex
+
+
 def to_the_bootloader(
-    backend: SerialBackend,
-    backup_to: pathlib.Path,
-    told: Callable[[str], None],
-    *,
-    folders_refused: bool = False,
+    backend: SerialBackend, backup_to: pathlib.Path, told: Callable[[str], None]
 ) -> tuple[pathlib.Path, list[str] | None]:
     """The motor board in its bootloader, its files backed up first when a
     session enters it.
@@ -267,9 +345,6 @@ def to_the_bootloader(
             exist yet.
         told: Takes each line a person reads: what the tool does, and
             what to do by hand.
-        folders_refused: Whether a board whose root holds a folder is
-            refused, before its backup, for a board about to be installed
-            on.
 
     Returns:
         Its drive, and each file's path backed up from the board's root;
@@ -280,9 +355,8 @@ def to_the_bootloader(
         BoardBootloaderError: ``two_bootloader_drives``, ``two_boards``,
             ``another_board_in_its_bootloader``, ``drive_not_read``,
             ``port_held`` or ``no_bootloader_drive``.
-        FirmwareUpdateFailedError: ``backup_failed``, or with
-            ``folders_refused`` ``board_holds_a_folder``; nothing on the
-            board changed.
+        FirmwareUpdateFailedError: ``backup_failed``; nothing on the board
+            changed.
         HardwareError: the board answered, and its answer was damaged.
     """
     drive, port = _drive_or_port(backend)
@@ -293,17 +367,15 @@ def to_the_bootloader(
         told('No motor board is listed on USB.')
         return _by_hand(told), None
     try:
-        files = BoardFiles(backend, port, _LABEL)
-    except BoardPortFailedError as ex:
-        raise BoardBootloaderError('port_held', port) from ex
+        files = _opened(backend, port)
     except BoardNoReplyError as ex:
         told(f'The board on {port} lets no session in: {ex}')
         return _by_hand(told), None
     with files:
         told(f'Backing up the board on {port} to {backup_to}')
-        backed_up = back_up(files, port, 'motor', backup_to, folders_refused=folders_refused)
+        backed_up = back_up(files, port, 'motor', backup_to)
         told(f'Backed up {len(backed_up)} files; sending the board to its bootloader')
-        files.leave_running(_BOOTLOADER_CODE)
+        _send_to_the_bootloader(files)
     return _wait_for_a_drive(BOOTLOADER_S), backed_up
 
 
@@ -337,23 +409,29 @@ def copy_erase_image(image: JudgedImage, drive: pathlib.Path) -> pathlib.Path:
     return back
 
 
-def copy_runtime(image: JudgedImage, drive: pathlib.Path, backend: SerialBackend) -> str:
-    """Copy a MicroPython image to ``drive``; the port the board then lists.
+def copy_runtime(
+    image: JudgedImage, drive: pathlib.Path, backend: SerialBackend, *, uid: str | None = None
+) -> str:
+    """Copy a MicroPython image to ``drive``; the port the board then lists,
+    the one of chip id ``uid`` when it is given.
 
     Raises:
-        BoardBootloaderError: ``uf2_not_taken``,
-            ``two_boards_after_the_copy`` or ``board_did_not_return``.
+        BoardBootloaderError: ``uf2_not_taken``, ``board_did_not_return``,
+            with ``uid`` ``another_board_after_the_copy``, without it
+            ``two_boards_after_the_copy``.
     """
     uf2 = image.path
     _copy(uf2, drive)
     deadline = time.monotonic() + RETURN_S
-    while not (ports := _listed(backend, 'motor')):
+    while not (ports := _under(listed := _listed(backend, 'motor'), uid)):
         if time.monotonic() >= deadline:
+            if listed:
+                raise BoardBootloaderError('another_board_after_the_copy', _others(listed, uid))
             raise BoardBootloaderError(
                 'board_did_not_return', f'no port in {RETURN_S:.0f} s after {uf2.name}'
             )
         time.sleep(_POLL_S)
-    if len(ports) > 1:
+    if uid is None and len(ports) > 1:
         raise BoardBootloaderError('two_boards_after_the_copy', ', '.join(ports))
     return ports[0]
 
@@ -430,6 +508,162 @@ def timed_step(told: Callable[[str], None], words: str) -> Callable[..., None]:
     return lambda result='done': told(f'  {result} ({time.monotonic() - started:.1f} s)')
 
 
+def update_motor_board(
+    backend: SerialBackend,
+    package: FirmwarePackage,
+    image: JudgedImage,
+    backup_to: pathlib.Path,
+    told: Callable[[str], None],
+    *,
+    uid: str | None,
+    prepared: bytes | None,
+    kept: pathlib.Path | None,
+    by_hand: Callable[[Callable[[str], None]], pathlib.Path] | None,
+    changing: Callable[[str | None, pathlib.Path | None], None],
+) -> None:
+    """The motor board, from any state it can be reached in, to ``package``
+    running on the MicroPython that build names, holding its unit's file.
+
+    A board that lists its port is read first and its files kept, with the
+    unit's file it is to hold (`keep_unit`); where it runs that MicroPython
+    already the build goes on in the same session, else it is sent to its
+    bootloader and ``image`` copied to it. A board waiting in its bootloader
+    can be read only after the copy, which leaves its files on it, so they
+    are kept then. It is never erased: its own files stay on it, and the
+    install removes the code the build does not carry.
+
+    Args:
+        backend: The serial backend its port is on.
+        package: The build to install.
+        image: The MicroPython that build names.
+        backup_to: The folder its files are kept in, which must not exist
+            yet; not used with ``kept``.
+        told: Takes each line of what is being done.
+        uid: The board's chip id, its USB serial number, in either case, so
+            that no other board is written to; None for the one motor board
+            connected.
+        prepared: The unit's file to install, as `read_unit_file` read it;
+            None for the board's own.
+        kept: The backup of an update of this board that was cut short,
+            which this one finishes: its unit's file is installed and no
+            other backup made. None for an update from its start.
+        by_hand: Waits for a person to put the board in its bootloader and
+            answers its drive, when no session reaches it; None where nobody
+            is there to do it, and the update fails instead.
+        changing: Called before the board is changed, with what is known of
+            it by then: its chip id and the folder its files are kept in,
+            each None while unknown. A board that waited in its bootloader
+            is told twice: before the copy, and before the install, once it
+            could be read. What it raises ends the update there.
+
+    Raises:
+        FirmwareUpdateFailedError: the step that failed, by its reason.
+        BoardBootloaderError: the bootloader step that failed, by its
+            reason.
+    """
+
+    def keep(files: BoardFiles, port: str, on_board: OnBoard, *, copied: bool) -> KeptUnit:
+        told(f'Keeping the files of the board on {port} in {backup_to}')
+        unit, notes = keep_unit(
+            files, port, package, on_board, backup_to, prepared=prepared, copied=copied
+        )
+        for note in notes:
+            told(f'  {note}')
+        return unit
+
+    unit = None if kept is None else kept_unit(kept)
+    with _backup_named(kept):
+        drive, port = _drive_or_port(backend, uid)
+    files = None
+    if port is not None:
+        uid = uid or _uid_at(backend, port)
+        try:
+            with _backup_named(kept):
+                files = _opened(backend, port)
+        except HardwareError as ex:
+            if by_hand is None or not isinstance(ex, BoardNoReplyError):
+                raise FirmwareUpdateFailedError(
+                    'backup_failed' if kept is None else 'install_not_begun',
+                    str(ex),
+                    board=package.board,
+                    backup=kept,
+                ) from ex
+            told(f'The board on {port} lets no session in: {ex}')
+    if files is not None:
+        with files:
+            on_board = judged_before_the_copy(files, package, kept)
+            if unit is None:
+                unit = keep(files, port, on_board, copied=False)
+            changing(uid, unit.backup)
+            if on_board.runs_the_runtime_of(package):
+                told(f'It runs MicroPython {package.micropython} already')
+                done = timed_step(told, f'Installing build {package.build}')
+                install_in_session(
+                    files,
+                    backend,
+                    port,
+                    package,
+                    on_board,
+                    unit_file=unit.unit_file,
+                    backed_up_to=unit.backup,
+                )
+                done(f'build {package.build} running, its motor drivers ok')
+                return
+            done = timed_step(told, 'To the bootloader')
+            with _backup_named(unit.backup):
+                _send_to_the_bootloader(files)
+        with _backup_named(unit.backup):
+            drive = _wait_for_a_drive(BOOTLOADER_S)
+        done(f'in its bootloader at {drive}')
+    else:
+        if drive is not None:
+            told(f'The board is in its bootloader already: {drive}')
+        elif by_hand is not None:
+            drive = by_hand(told)
+        else:
+            raise BoardBootloaderError(
+                'no_bootloader_drive', 'no motor board is listed on USB either', backup=kept
+            )
+        changing(uid, kept)
+    backup = None if unit is None else unit.backup
+    done = timed_step(told, f'MicroPython from {image.path.name}')
+    with _backup_named(backup):
+        port = copy_runtime(image, drive, backend, uid=uid)
+    done(f'answering on {port}')
+    done = timed_step(told, f'Installing build {package.build}')
+    if unit is not None:
+        install_motor_build(
+            backend, port, package, unit_file=unit.unit_file, backed_up_to=unit.backup
+        )
+    else:
+        with session_after_the_copy(backend, port, package, None) as files:
+            on_board = judged_after_the_copy(files, package, None)
+            unit = keep(files, port, on_board, copied=True)
+            changing(uid or _uid_at(backend, port), unit.backup)
+            install_in_session(
+                files,
+                backend,
+                port,
+                package,
+                on_board,
+                unit_file=unit.unit_file,
+                backed_up_to=unit.backup,
+            )
+    done(f'build {package.build} running, its motor drivers ok')
+
+
+@contextlib.contextmanager
+def _backup_named(backup: pathlib.Path | None) -> Iterator[None]:
+    """A step on a board whose files are kept in ``backup``: its failure says
+    where they are."""
+    try:
+        yield
+    except BoardBootloaderError as ex:
+        raise BoardBootloaderError(ex.reason, ex.detail, backup=backup) from ex
+    except FirmwareUpdateFailedError as ex:
+        raise FirmwareUpdateFailedError(ex.reason, ex.detail, board=ex.board, backup=backup) from ex
+
+
 def bring_up(
     backend: SerialBackend,
     unit_folder: pathlib.Path | None,
@@ -437,62 +671,38 @@ def bring_up(
     backup_to: pathlib.Path,
     told: Callable[[str], None],
 ) -> None:
-    """The motor board from any state to the 5.0 build this LumaViewPro
-    carries, holding the unit's ``motorconfig2.json``.
+    """The one motor board connected, from any state, to the 5.0 build this
+    LumaViewPro carries (`update_motor_board`), with a person there to short
+    TP_BOOT on a board no session enters.
 
-    The unit's file is ``unit_folder``'s, or with None the board's own: the
-    one it holds, else one made from its field firmware's
-    (``board_unit_file``), which needs a board running its firmware, not one
-    waiting in its bootloader. That file and the runtime image (the
-    MicroPython the build needs, for the RP2040) are read before anything on
-    the board changes; then the board is backed up and sent to its
-    bootloader, its MicroPython copied on, and the build installed with the
-    unit's file. The board is not erased: its
-    own files (`motorconfig.json`, the INIs, a calibration) stay on it, and
-    the install removes the code the build does not carry.
+    The unit's file is ``unit_folder``'s, or with None the board's own. That
+    folder, the build and the runtime image (the MicroPython the build
+    needs, for the RP2040) are read before any board is touched.
 
     Raises:
-        FirmwareUpdateFailedError: ``no_unit_file``,
-            ``unit_file_refused``, ``unit_file_not_made``, ``backup_failed`` or
-            ``board_holds_a_folder`` before anything on the board changes,
-            or the install's step that failed.
+        FirmwareUpdateFailedError: ``no_unit_file`` or ``unit_file_refused``
+            before any board is touched, or the step that failed.
         BoardBootloaderError: the runtime image refused before anything is
             touched (``judge_image``), or the bootloader step that failed,
             by its reason.
-        HardwareError: the board answered, and its answer was damaged.
         OSError, ValueError: the build carried, or the runtime image,
             cannot be read.
     """
-    unit_file = None if unit_folder is None else read_unit_file(unit_folder)
+    prepared = None if unit_folder is None else read_unit_file(unit_folder)
     package = read_package(MOTOR_BUILD)
     image = judge_image(runtime, runtime=package.micropython)
-    if unit_file is None:
-        _, port = _drive_or_port(backend)
-        if port is None:
-            raise FirmwareUpdateFailedError(
-                'no_unit_file',
-                'no motor board is listed on USB to read it from, and no folder was given',
-                board='motor',
-            )
-        unit_file, notes = board_unit_file(backend, port)
-        told(f"Unit file: the board's own; build {package.build}")
-        for note in notes:
-            told(f'  {note}')
-    else:
-        told(f'Unit file: {unit_folder / "motorconfig2.json"}; build {package.build}')
-    told(f'Backup folder: {backup_to}')
-    done = timed_step(told, 'To the bootloader')
-    drive, backed_up = to_the_bootloader(backend, backup_to, told, folders_refused=True)
-    done(f'in its bootloader at {drive}')
-    done = timed_step(told, f'MicroPython from {runtime.name}')
-    port = copy_runtime(image, drive, backend)
-    done(f'answering on {port}')
-    done = timed_step(told, f'Installing build {package.build} with the unit file')
-    install_motor_build(
+    whose = "the board's own" if unit_folder is None else unit_folder / 'motorconfig2.json'
+    told(f'Unit file: {whose}; build {package.build}')
+    update_motor_board(
         backend,
-        port,
         package,
-        unit_file=unit_file,
-        backed_up_to=backup_to if backed_up is not None else None,
+        image,
+        backup_to,
+        told,
+        uid=None,
+        prepared=prepared,
+        kept=None,
+        by_hand=_by_hand,
+        # The person at the tool reads each step; nothing outlives it.
+        changing=lambda uid, backup: None,
     )
-    done(f'build {package.build} running, its motor drivers ok')

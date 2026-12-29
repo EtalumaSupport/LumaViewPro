@@ -428,13 +428,13 @@ class CameraFirmwareMissingError(Fault, Exception):
 
 
 # What each way a board's firmware update can fail says, by its reason: the
-# first seven leave the board as it was, the rest come after the install has
-# begun. ``{board}`` is the board, ``{detail}`` what failed, in the drivers'
-# words.
+# first eight are raised with nothing written to the board, the rest after the
+# install has begun. ``{board}`` is the board, ``{detail}`` what failed, in
+# the drivers' words.
 _UPDATE_FAILED_WORDS: Mapping[str, str] = {
     'no_unit_file': (
         "The {board} board's firmware was not updated: it needs the unit's file the firmware "
-        'reads, and {detail}. Nothing on the board was changed. Please send a support report to '
+        'reads, and {detail}. Nothing was written to the board. Please send a support report to '
         'Etaluma support.'
     ),
     'unit_file_refused': (
@@ -446,6 +446,11 @@ _UPDATE_FAILED_WORDS: Mapping[str, str] = {
         "The {board} board's firmware was not updated: the unit's file the firmware reads could "
         'not be made from the one the board holds ({detail}). Nothing on the board was changed. '
         'Please send a support report to Etaluma support.'
+    ),
+    'locked': (
+        "The {board} board's firmware was not updated: the board is locked against it ({detail}). "
+        'Nothing on the board was changed. Please contact the company that supplied the '
+        'microscope.'
     ),
     'backup_failed': (
         "The {board} board's firmware was not updated: the board could not be read, or its "
@@ -474,9 +479,9 @@ _UPDATE_FAILED_WORDS: Mapping[str, str] = {
         'report to Etaluma support.'
     ),
     'install_not_begun': (
-        "The {board} board's update is not finished: its MicroPython was replaced, and its "
-        'firmware could not be installed after it ({detail}). Please update it again. If that '
-        'fails too, send a support report to Etaluma support.'
+        "The {board} board's update was begun and is not finished: its firmware could not be "
+        'installed ({detail}). Please update it again. If that fails too, send a support report '
+        'to Etaluma support.'
     ),
     'install_failed': (
         "The {board} board's firmware was not updated: writing it failed ({detail}). The board "
@@ -529,6 +534,11 @@ _UPDATE_FAILED_WORDS: Mapping[str, str] = {
 BOARD_NAMED: Mapping[str, str] = {'led': 'LED', 'motor': 'motor'}
 
 
+def _backup_words(backup) -> str:
+    """What a failure says of the folder the board's files are kept in."""
+    return '' if backup is None else f" The board's files as they were are in {backup}."
+
+
 class FirmwareUpdateFailedError(Fault, Exception):
     """A board's firmware update, or its restore, failed, at the stage its
     reason names.
@@ -537,13 +547,16 @@ class FirmwareUpdateFailedError(Fault, Exception):
     computer fails it too. The words say whether the board was changed and,
     once its files are backed up, where the backup is.
 
-    Outcomes, the first seven with nothing on the board changed:
+    Outcomes, the first eight with nothing written to the board:
         ``'no_unit_file'`` -- the unit's file the build reads could not be
-            read from the folder named for it, or the board holds none.
+            read from the folder named for it, or from the one an unfinished
+            update kept it in, or the board holds none.
         ``'unit_file_refused'`` -- the unit's file in the folder named for
             it is not one the board would take.
         ``'unit_file_not_made'`` -- the unit's file could not be made from
             the field one the board holds.
+        ``'locked'`` -- the board's own file states an OEM's lock on what
+            the update would change.
         ``'backup_failed'`` -- the port could not be opened, the board could
             not be read, or its files could not be read into the backup
             folder.
@@ -557,8 +570,9 @@ class FirmwareUpdateFailedError(Fault, Exception):
             motor board, the board on the port runs another than the build
             names; no file was written.
         ``'install_not_begun'`` -- after a motor board's MicroPython was
-            replaced, the board could not be read or its root holds a
-            folder; no file was written.
+            replaced, or in finishing an update cut short, the board could
+            not be read, its files not kept, or its root holds a folder; no
+            file was written.
         ``'install_failed'`` -- a removal or a write failed once the install
             had begun; the board runs no firmware until it is updated again.
         ``'firmware_did_not_start'`` -- after the restart the board is at its
@@ -584,6 +598,7 @@ class FirmwareUpdateFailedError(Fault, Exception):
             another firmware than its backup recorded.
 
     Attributes:
+        detail: What failed, in the drivers' words.
         board: The board updated, as its build names it (``led``, ``motor``).
         backup: The folder holding the board's files as they were, or None
             when the update failed before it held them.
@@ -596,10 +611,9 @@ class FirmwareUpdateFailedError(Fault, Exception):
 
     def __init__(self, reason: str, detail: str, *, board: str, backup=None):
         words = _UPDATE_FAILED_WORDS[reason].format(board=BOARD_NAMED[board], detail=detail)
-        if backup is not None:
-            words += f" The board's files as they were are in {backup}."
-        super().__init__(words)
+        super().__init__(words + _backup_words(backup))
         self.reason = reason
+        self.detail = detail
         self.board = board
         self.backup = backup
 
@@ -614,12 +628,12 @@ _BOOTLOADER_FAILED_WORDS: Mapping[str, str] = {
     ),
     'two_boards': (
         'Two boards of one kind are connected ({detail}). Please disconnect every board but the '
-        'one to work on. Nothing on either board was changed.'
+        'one to work on. Nothing was written to either board.'
     ),
     'another_board_in_its_bootloader': (
         'Another board is waiting in its bootloader beside the motor board ({detail}), and could '
         "take the motor board's image. Please disconnect it. If it is the LED Pico, remove its "
-        'routing jumper. Nothing on either board was changed.'
+        'routing jumper. Nothing was written to either board.'
     ),
     'drive_not_read': (
         "A drive could not be read in the search for the board's bootloader ({detail}). Please "
@@ -627,11 +641,13 @@ _BOOTLOADER_FAILED_WORDS: Mapping[str, str] = {
     ),
     'port_held': (
         'The motor board on {detail} could not be opened: another program holds its port. '
-        'Please close LumaViewPro, Thonny and any other serial program, then try again. Nothing on '
-        'the board was changed.'
+        'Please close every other program that may be using it (another LumaViewPro, Thonny, a '
+        'serial terminal), then try again. Nothing was written to the board.'
     ),
     'no_bootloader_drive': (
-        'No board came up in its bootloader ({detail}). Nothing was copied to a board.'
+        'No board came up in its bootloader ({detail}). Nothing was copied to a board. Please '
+        'switch the microscope off and unplug its USB cable, wait a few seconds, then connect '
+        'both again: the board then runs the firmware it holds.'
     ),
     'uf2_not_taken': (
         'The board did not take the firmware image copied to it ({detail}). Please power the board '
@@ -649,6 +665,11 @@ _BOOTLOADER_FAILED_WORDS: Mapping[str, str] = {
         'Two motor boards are connected ({detail}) after MicroPython was copied to one, and which '
         'took it cannot be told. Please disconnect every board but the one to work on, then try '
         'again.'
+    ),
+    'another_board_after_the_copy': (
+        'MicroPython was copied to a board, and the motor board connected after it is not the one '
+        'being updated ({detail}). No firmware was written to it. Please disconnect every other '
+        'board, then update the motor board again.'
     ),
     'not_a_uf2': (
         'The file is not a UF2 firmware image ({detail}). Nothing on the board was changed.'
@@ -692,6 +713,9 @@ class BoardBootloaderError(Fault, Exception):
                 board's port did not come back.
             ``'two_boards_after_the_copy'`` -- a MicroPython image was copied
                 and more than one motor board is then listed.
+            ``'another_board_after_the_copy'`` -- a MicroPython image was
+                copied and the motor board then listed is not the one being
+                updated, by its chip's id.
             ``'not_a_uf2'`` -- the image given is not a UF2 file; judged
                 before any board is touched.
             ``'image_for_another_chip'`` -- the image holds no block for the
@@ -700,16 +724,22 @@ class BoardBootloaderError(Fault, Exception):
                 MicroPython than the build needs, or none.
             ``'not_an_erase_image'`` -- the image given as an erase image
                 states a MicroPython.
+        detail: What was found, in the drivers' words.
+        backup: The folder holding the board's files as they were, or None
+            when the step failed with none taken.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_BOOTLOADER_FAILED_WORDS)
-    title = 'Board Not Brought Up'
+    title = 'Board Firmware Not Updated'
 
     words_for_person = True
 
-    def __init__(self, reason: str, detail: str):
-        super().__init__(_BOOTLOADER_FAILED_WORDS[reason].format(detail=detail))
+    def __init__(self, reason: str, detail: str, *, backup=None):
+        words = _BOOTLOADER_FAILED_WORDS[reason].format(detail=detail)
+        super().__init__(words + _backup_words(backup))
         self.reason = reason
+        self.detail = detail
+        self.backup = backup
 
 
 class CameraRunningLumaViewFirmwareError(Fault, HardwareError):

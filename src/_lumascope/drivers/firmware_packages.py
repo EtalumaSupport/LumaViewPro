@@ -8,10 +8,15 @@ every file with its size and hash; the Firmware repo's
 ``data`` folder, beside the board INI files, because every build ships
 that folder whole: the simulator boots a simulated board from one, and an
 LED board in the field is updated to one, so both read them here.
+
+The motor build's manifest also names, under ``image``, the MicroPython the
+build runs on. It goes to a board through its bootloader and is no file of
+the build, so it sits beside the builds and never among ``files``.
 """
 
 import hashlib
 import json
+import pathlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -46,6 +51,8 @@ class FirmwarePackage:
         mpy_version: The .mpy format its compiled files are in, which a
             runtime loads only when its own is the same.
         files: Every file of the build by name, ``main.py`` among them.
+        image: The ``.uf2`` of that MicroPython carried for a board that
+            runs another; None for a build that carries none.
     """
 
     board: str
@@ -53,25 +60,39 @@ class FirmwarePackage:
     micropython: str
     mpy_version: int
     files: Mapping[str, bytes]
+    image: pathlib.Path | None = None
+
+
+def _as_stated(path: pathlib.Path, stated: Mapping) -> bytes:
+    """The file at ``path``, once it is the one a manifest's entry states.
+
+    Raises:
+        OSError: it cannot be read.
+        ValueError: it is not the size and hash stated.
+    """
+    data = path.read_bytes()
+    if len(data) != stated['size'] or hashlib.sha256(data).hexdigest() != stated['sha256']:
+        raise ValueError(f'{path} is not the file the build manifest states')
+    return data
 
 
 def read_package(build: str) -> FirmwarePackage:
     """The build named ``build``, read from its folder.
 
     Raises:
-        OSError: the folder, its manifest or a file it names cannot be read.
-        ValueError: the manifest is not JSON, a file is not the size and
-            hash the manifest states, or its compiled files are not all in
-            one .mpy format.
+        OSError: the folder, its manifest, a file it names or its image
+            cannot be read.
+        ValueError: the manifest is not JSON, a file or the image is not
+            the size and hash the manifest states, or its compiled files
+            are not all in one .mpy format.
     """
     folder = BUILDS / build
     manifest = json.loads((folder / 'MANIFEST.json').read_text())
-    files = {}
-    for name, stated in manifest['files'].items():
-        data = (folder / name).read_bytes()
-        if len(data) != stated['size'] or hashlib.sha256(data).hexdigest() != stated['sha256']:
-            raise ValueError(f'{folder / name} is not the file the build manifest states')
-        files[name] = data
+    files = {name: _as_stated(folder / name, stated) for name, stated in manifest['files'].items()}
+    image = None
+    if 'image' in manifest:
+        image = BUILDS.parent / manifest['image']['name']
+        _as_stated(image, manifest['image'])
     versions = {data[_MPY_VERSION_AT] for name, data in files.items() if name.endswith('.mpy')}
     if len(versions) != 1:
         raise ValueError(f'{folder}: its compiled files are in .mpy formats {sorted(versions)}')
@@ -81,4 +102,5 @@ def read_package(build: str) -> FirmwarePackage:
         micropython=manifest['micropython'],
         mpy_version=versions.pop(),
         files=MappingProxyType(files),
+        image=image,
     )
