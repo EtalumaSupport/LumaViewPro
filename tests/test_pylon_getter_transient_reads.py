@@ -153,6 +153,7 @@ def test_a_failed_feature_probe_raises_and_keeps_the_camera():
         'supports_conversion_gain_mode',
         'supports_line_noise_reduction',
         'supports_black_level',
+        'supports_clock_latch',
     ):
         cam = bare_pylon_camera()
         _induce_nodemap(cam)

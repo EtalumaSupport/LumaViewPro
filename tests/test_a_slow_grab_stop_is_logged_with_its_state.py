@@ -77,9 +77,8 @@ def test_a_slow_stop_is_a_warning_with_its_elapsed_time_after_the_state_it_stopp
         'grabber_status=7 ',
         'Statistic_Total_Buffer_Count=7 ',
         'NumQueuedBuffers=3 ',
-        'BslAcquisitionStopMode=Complete ',
+        'BslAcquisitionStopMode=Complete',
         'StatisticReadWriteTimeoutCount=0 ',
-        'AcquisitionActive=Complete ExposureActive=Complete live_read_ms=0.0',
     ):
         assert field in pre[0], f'{field} missing from the pre-stop line: {pre[0]}'
     # The transport layer's timeout and retry settings are not read: a

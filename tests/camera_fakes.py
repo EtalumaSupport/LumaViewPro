@@ -67,10 +67,6 @@ def bare_pylon_camera():
     cam._pixel_format_cache = None
     cam._use_camera_emulation = False
     cam._mark_disconnected = MagicMock()
-    # At GC, __del__ calls disconnect(), which blocks up to 2s in
-    # _wait_for_acquisition_idle against the MagicMock; stub it so plain
-    # fakes tear down fast.
-    cam._wait_for_acquisition_idle = MagicMock(return_value=True)
     from pypylon import genicam
 
     # The body's reverse nodes, typed; a name removed is a node it lacks,
@@ -175,7 +171,7 @@ def _reverse_nodes(boolean_node) -> dict:
 def disconnectable_pylon_camera():
     """bare_pylon_camera prepared so the REAL disconnect() can run.
 
-    Grab-loop, idle-wait, and Stage B worker internals are stubbed so
+    Grab-loop and frame worker internals are stubbed so
     tests can drive disconnect() end-to-end and assert the SDK teardown
     calls (Close / DetachDevice / DestroyDevice) and state transitions
     on the fake handle.
@@ -183,7 +179,6 @@ def disconnectable_pylon_camera():
     cam = bare_pylon_camera()
     cam.is_grabbing = lambda: False
     cam.stop_grabbing = MagicMock()
-    cam._wait_for_acquisition_idle = MagicMock(return_value=True)
     cam._stop_image_grab_worker = MagicMock(return_value=True)
     return cam
 

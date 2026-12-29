@@ -16,9 +16,6 @@ node, and a read or write that fails is a failure, not an absence:
   offered, naming the node, which the bench sweep logs as that knob's record
   and goes on, calling every one on every camera; a write the camera does not
   take raises as the camera's refusal;
-- the idle wait at disconnect polls ``AcquisitionActive`` alone on a camera
-  without ``ExposureActive``, and cannot poll one without
-  ``AcquisitionActive``;
 - the stream grabber's status line names a missing node;
 - the range query at connect tells a camera without ``Gain``,
   ``ExposureTime`` or ``SensorPixelWidth`` at INFO and leaves the profile's
@@ -184,33 +181,6 @@ def test_a_bench_knob_write_the_camera_does_not_take_raises(failure, raised):
             continue
         offenders.append(f'{label}: answered {answer!r}')
     assert not offenders, '\n'.join(offenders)
-
-
-def _flag(value):
-    node = MagicMock()
-    node.GetValue.return_value = value
-    return node
-
-
-def test_the_idle_wait_polls_acquisition_alone_on_a_camera_without_exposure_active():
-    cam = _camera(device={'AcquisitionActive': _flag(False)})
-    assert PylonCamera._wait_for_acquisition_idle(cam, timeout_s=0.5) is True
-
-
-def test_the_idle_wait_cannot_poll_a_camera_without_acquisition_active():
-    """Older firmware / non-Basler cameras may not expose AcquisitionActive;
-    the wait answers False at once so disconnect goes on."""
-    cam = _camera()
-    assert PylonCamera._wait_for_acquisition_idle(cam, timeout_s=2.0) is False
-
-
-def test_a_failed_idle_poll_is_told_at_warning(caplog):
-    lost = MagicMock()
-    lost.GetValue.side_effect = genicam.RuntimeException('usb gone')
-    cam = _camera(device={'AcquisitionActive': lost})
-    with caplog.at_level(logging.WARNING):
-        assert PylonCamera._wait_for_acquisition_idle(cam, timeout_s=0.5) is False
-    assert any('usb gone' in r.getMessage() for r in caplog.records)
 
 
 def test_the_stream_grabber_status_line_names_a_missing_node(caplog):

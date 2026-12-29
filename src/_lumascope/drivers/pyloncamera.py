@@ -384,12 +384,11 @@ class PylonCamera(NamedNodeCamera):
 
         When the device is already known to be removed (cable unplug,
         callback err_code=433 already observed), the SDK-touching
-        teardown steps (StopGrabbing, wait_for_acquisition_idle, Close)
-        are SKIPPED; a removal marked while the teardown runs is asked
-        again before Close, which is then skipped too. Calling these on a
-        dead device handle is the pypylon #225 abort hazard: StopGrabbing
-        can hang or trigger a native abort, and Close on an already-removed
-        handle has been observed to crash.
+        teardown steps (StopGrabbing, Close) are SKIPPED; a removal marked
+        while the teardown runs is asked again before Close, which is then
+        skipped too. Calling these on a dead device handle is the pypylon
+        #225 abort hazard: StopGrabbing can hang or trigger a native abort,
+        and Close on an already-removed handle has been observed to crash.
 
         A camera it may close is closed and destroyed (``DestroyDevice``,
         which releases the device to another program or a new connect). One
@@ -412,12 +411,8 @@ class PylonCamera(NamedNodeCamera):
                             f'[CAM Class ] stop_grabbing during disconnect raised: {e}; '
                             f'continuing teardown'
                         )
-                    # Drain in-flight frames after StopGrabbing before releasing
-                    # the device handle (Basler `acquisition-status.html`). Bounded.
-                    self._wait_for_acquisition_idle(timeout_s=2.0)
-                    # The worker stops AFTER stop_grabbing + idle-wait
-                    # (so SDK has stopped firing callbacks and in-flight
-                    # frames have drained from the SDK side) and BEFORE
+                    # The worker stops AFTER stop_grabbing (so the SDK has
+                    # stopped firing callbacks) and BEFORE
                     # Close() / DetachDevice() / DestroyDevice() (so the
                     # worker has released its grabResult refs and the SDK
                     # input queue won't underrun on teardown). Inverting
@@ -425,8 +420,8 @@ class PylonCamera(NamedNodeCamera):
                     # per `class_pylon_1_1_c_grab_result_ptr.html`.
                     worker_ended = self._stop_image_grab_worker()
                     # A removal latched since the check at entry -- during the
-                    # StopGrabbing or the idle wait -- is asked again here, so
-                    # Close() never meets a handle marked removed.
+                    # StopGrabbing or the worker's stop -- is asked again here,
+                    # so Close() never meets a handle marked removed.
                     if self.is_device_removed():
                         _log_safely(
                             'disconnect: device removed during the teardown -- '
@@ -454,7 +449,7 @@ class PylonCamera(NamedNodeCamera):
                 else:
                     _log_safely(
                         'disconnect: device already removed -- skipping '
-                        'StopGrabbing/wait_idle/Close (pypylon #225 hazard); '
+                        'StopGrabbing/Close (pypylon #225 hazard); '
                         'releasing Python-side handle only'
                     )
                     # Worker stop is safe regardless of device state: it
@@ -814,13 +809,9 @@ class PylonCamera(NamedNodeCamera):
 
         Host-side reads first (frames stored, the stream grabber's status and
         statistics, the instant camera's buffer counts, the transport layer's
-        access counters), then the stop mode,
-        then a timed live read of ``AcquisitionActive`` / ``ExposureActive``:
-        the values say whether an exposure or transfer was in flight, and the
-        read's time says whether the camera's control channel was already
-        slow before the stop. A node that is absent or unreadable is named
-        in the line by ``_safe_node``'s sentinel; a nodemap that cannot be
-        fetched is named by its error.
+        access counters), then the stop mode. A node that is absent or
+        unreadable is named in the line by ``_safe_node``'s sentinel; a
+        nodemap that cannot be fetched is named by its error.
         """
         if camera is None:
             return 'no camera'
@@ -843,72 +834,9 @@ class PylonCamera(NamedNodeCamera):
         try:
             nm = camera.GetNodeMap()
             parts.append(f'BslAcquisitionStopMode={self._safe_node(nm, "BslAcquisitionStopMode")}')
-            t0 = time.perf_counter()
-            acquisition_active = self._safe_node(nm, 'AcquisitionActive')
-            exposure_active = self._safe_node(nm, 'ExposureActive')
-            live_read_ms = (time.perf_counter() - t0) * 1000.0
-            parts.append(
-                f'AcquisitionActive={acquisition_active} ExposureActive={exposure_active} '
-                f'live_read_ms={live_read_ms:.1f}'
-            )
         except _PYLON_ERRORS as e:
             parts.append(f'device_nodemap=<{type(e).__name__}: {e}>')
         return ' '.join(parts)
-
-    _ACQ_IDLE_POLL_INTERVAL_S = 0.020
-
-    def _wait_for_acquisition_idle(self, timeout_s: float = 2.0) -> bool:
-        """Poll AcquisitionActive (and ExposureActive when available)
-        until the camera reports idle, or until ``timeout_s`` elapses.
-
-        Per Basler ``acquisition-status.html`` both nodes are exposed
-        on ace 2 / dart M / dart R cameras. Used by ``disconnect()``
-        between ``stop_grabbing()`` and ``Close()`` so in-flight frames
-        have time to drain before the device handle is released.
-
-        Bounded by ``timeout_s`` so a stuck-active camera cannot block
-        disconnect indefinitely; on timeout the disconnect path
-        proceeds and a warning is logged for diagnosis.
-
-        Args:
-            timeout_s: Wall-clock timeout in seconds. Caller picks per
-                use-case (disconnect uses 2.0).
-
-        Returns:
-            bool: True if the camera reached idle within timeout. False
-                if timeout expired, the nodes are not present (older
-                firmware / non-Basler), or a poll error fired.
-        """
-        if self.active is None:
-            return True
-        deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            try:
-                acq_node = self._node('AcquisitionActive')
-                if acq_node is None:
-                    # Older firmware or non-Basler -- can't poll, bail
-                    # quickly without warning (this is expected).
-                    return False
-                acq_active = bool(acq_node.GetValue())
-                # A camera without ExposureActive is polled on
-                # AcquisitionActive alone.
-                exp_node = self._node('ExposureActive')
-                exp_active = bool(exp_node.GetValue()) if exp_node is not None else False
-                if not acq_active and not exp_active:
-                    return True
-            except _PYLON_ERRORS as e:
-                _cam_log.warning(
-                    f'[CAM Class ] _wait_for_acquisition_idle: node poll '
-                    f'failed: {e}; bailing on idle wait'
-                )
-                return False
-            time.sleep(self._ACQ_IDLE_POLL_INTERVAL_S)
-        _cam_log.warning(
-            f'[CAM Class ] _wait_for_acquisition_idle: timed out after '
-            f'{timeout_s}s waiting for AcquisitionActive=False; '
-            f'proceeding with teardown'
-        )
-        return False
 
     def _log_stream_grabber_status(self, label: str) -> None:
         """Snapshot StreamGrabber Status into the camera trace log.
@@ -997,14 +925,7 @@ class PylonCamera(NamedNodeCamera):
                     '[CAM Class ] Grabbing: pixel format unknown; delivered depth unknown'
                 )
             else:
-                if _fmt.startswith('Mono8'):
-                    _bits = 8
-                elif 'Mono12' in _fmt:
-                    _bits = 12
-                elif 'Mono10' in _fmt:
-                    _bits = 10
-                else:
-                    _bits = 8
+                _bits = self.significant_bits_for_format(_fmt)
                 _dtype = 'uint8' if _bits <= 8 else 'uint16'
                 _cam_log.info(
                     f'[CAM Class ] Grabbing: pixel_format={_fmt} delivers={_bits}-bit ({_dtype})'
@@ -1421,16 +1342,11 @@ class PylonCamera(NamedNodeCamera):
 
     def supports_clock_latch(self) -> bool:
         """True if the camera exposes the timestamp latch command and its value."""
-        if not self.active:
-            return False
-        try:
-            return (
-                self._node('TimestampLatch') is not None
-                and self._node('TimestampLatchValue') is not None
-            )
-        except _PYLON_ERRORS as e:
-            # No disconnect teardown: ``NamedNodeCamera`` says why.
-            raise CameraReadFailedError(f'Clock latch probe failed: {type(e).__name__}: {e}') from e
+        return (
+            bool(self.active)
+            and self._has_node('TimestampLatch')
+            and self._has_node('TimestampLatchValue')
+        )
 
     def latch_clock(self) -> None:
         """Execute ``TimestampLatch``. See ``Camera.latch_clock``.
@@ -2164,29 +2080,16 @@ class PylonCamera(NamedNodeCamera):
     def supports_conversion_gain_mode(self) -> bool:
         """True if the camera exposes the conversion-gain-mode node.
         See ``Camera.supports_conversion_gain_mode``."""
-        if not self.active:
-            return False
-        try:
-            return self._node('BslConversionGainMode') is not None
-        except _PYLON_ERRORS as e:
-            raise CameraReadFailedError(
-                f'BslConversionGainMode probe failed: {type(e).__name__}: {e}'
-            ) from e
+        return bool(self.active) and self._has_node('BslConversionGainMode')
 
     def supports_line_noise_reduction(self) -> bool:
         """True if the camera exposes the line-noise-reduction nodes.
         See ``Camera.supports_line_noise_reduction``."""
-        if not self.active:
-            return False
-        try:
-            return (
-                self._node('BslLineNoiseReductionEnable') is not None
-                and self._node('BslLineNoiseReduction') is not None
-            )
-        except _PYLON_ERRORS as e:
-            raise CameraReadFailedError(
-                f'BslLineNoiseReduction probe failed: {type(e).__name__}: {e}'
-            ) from e
+        return (
+            bool(self.active)
+            and self._has_node('BslLineNoiseReductionEnable')
+            and self._has_node('BslLineNoiseReduction')
+        )
 
     def set_black_level(self, value: float) -> float | None:
         """Set BlackLevel, with BlackLevelSelector 'All' where the body has
@@ -2784,24 +2687,6 @@ class PylonCamera(NamedNodeCamera):
         self._write_auto_modes(None, 'Continuous' if state else 'Off')
         log_camera_event(f'[CAM Class ] Auto exposure {"enabled" if state else "disabled"}')
 
-    # Stream-grabber stat node names probed in read_diagnostic_snapshot.
-    # All read defensively via _safe_node so missing nodes record
-    # '<missing>' rather than raising. The list spans both transports;
-    # the GigE-only resend counters return '<missing>' on USB3, and
-    # the USB3 underrun counter returns '<missing>' on GigE on some
-    # SDK versions. Per Basler doc stream-grabber-parameters.html.
-    _DIAG_STAT_NODES = (
-        'Statistic_Total_Buffer_Count',
-        'Statistic_Failed_Buffer_Count',
-        'Statistic_Buffer_Underrun_Count',
-        'Statistic_Missed_Frame_Count',
-        'Statistic_Resynchronization_Count',
-        'Statistic_Last_Failed_Buffer_Status',
-        'Statistic_Last_Failed_Buffer_Status_Text',
-        'Statistic_Resend_Packet_Count',
-        'Statistic_Resend_Request_Count',
-        'Statistic_Failed_Packet_Count',
-    )
     _DIAG_STAT_COUNTERS = (
         'Statistic_Total_Buffer_Count',
         'Statistic_Failed_Buffer_Count',
@@ -2811,6 +2696,18 @@ class PylonCamera(NamedNodeCamera):
         'Statistic_Resend_Packet_Count',
         'Statistic_Resend_Request_Count',
         'Statistic_Failed_Packet_Count',
+    )
+
+    # Stream-grabber stat node names probed in read_diagnostic_snapshot.
+    # All read defensively via _safe_node so missing nodes record
+    # '<missing>' rather than raising. The list spans both transports;
+    # the GigE-only resend counters return '<missing>' on USB3, and
+    # the USB3 underrun counter returns '<missing>' on GigE on some
+    # SDK versions. Per Basler doc stream-grabber-parameters.html.
+    _DIAG_STAT_NODES = (
+        *_DIAG_STAT_COUNTERS,
+        'Statistic_Last_Failed_Buffer_Status',
+        'Statistic_Last_Failed_Buffer_Status_Text',
     )
     _DIAG_RATES = (
         ('observed_fps', 'Statistic_Total_Buffer_Count'),
