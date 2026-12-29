@@ -14,6 +14,7 @@ what a real board's drive does. The board's files are a real MicroPython's
 listing reads; a port that fails at its open is scripted (``scripted://``).
 """
 
+import errno
 import json
 import os
 
@@ -412,6 +413,53 @@ def test_a_drive_leaving_is_its_mount_leaving_with_no_file_on_it_read(mounts, tm
         (drive / 'INFO_UF2.TXT').chmod(0o644)
 
     assert len(polls) >= 2, 'the wait never saw the drive listed after the copy'
+
+
+@pytest.fixture
+def unreachable_drive(tmp_path):
+    """A drive whose every use fails, a question whether it is there
+    included, as Windows answers for a device that has gone while it still
+    lists the drive's letter."""
+    device = tmp_path / 'device'
+    device.mkdir()
+    drive = bootloader_drive(device / 'A')
+    device.chmod(0)
+    yield drive
+    device.chmod(0o755)
+
+
+def test_a_copy_that_fails_as_the_drive_leaves_is_judged_by_its_ending(
+    mounts, unreachable_drive, tmp_path
+):
+    """The bootrom leaves as the image's last block lands, so the host can
+    fail the end of a copy the board took, on a drive it lists a while
+    longer: the port the board then lists says it was taken."""
+    polls = []
+
+    def listed_for_one_more_poll():
+        polls.append(None)
+        return unreachable_drive if len(polls) == 1 else None
+
+    mounts.append(listed_for_one_more_poll)
+    image = _image(tmp_path, 'v1.29.0')
+
+    port = bootloader.copy_runtime(image, unreachable_drive, _Listed('scripted://motor'))
+
+    assert port == 'scripted://motor'
+
+
+def test_a_copy_that_fails_on_a_drive_that_stays_says_how_the_copy_failed(
+    mounts, unreachable_drive, tmp_path
+):
+    mounts.append(unreachable_drive)
+
+    with pytest.raises(BoardBootloaderError) as told:
+        bootloader.copy_runtime(
+            _image(tmp_path, 'v1.29.0'), unreachable_drive, _Listed('scripted://motor')
+        )
+
+    assert told.value.reason == 'uf2_not_taken'
+    assert os.strerror(errno.EACCES) in str(told.value)
 
 
 @pytest.mark.slow

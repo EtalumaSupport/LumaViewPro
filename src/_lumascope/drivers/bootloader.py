@@ -459,28 +459,30 @@ def _copy(uf2: pathlib.Path, drive: pathlib.Path) -> None:
 
     The bootrom leaves as the image's last block lands, so the host may
     fail the copy's close on a drive that has already gone: a failed copy
-    whose drive is gone goes on, to be judged by its ending, and one whose
-    drive stayed is the failure.
+    whose drive leaves goes on, to be judged by its ending, and one whose
+    drive stays is the failure. Windows lists a drive's letter for seconds
+    after its device has gone, and fails any question asked of the drive
+    itself, so a failed copy's drive is given the same wait to leave.
 
     Raises:
-        BoardBootloaderError: ``uf2_not_taken``: the copy failed with the
-            drive still there, or the drive stayed.
+        BoardBootloaderError: ``uf2_not_taken``: the drive stayed, whether
+            the copy failed or not.
     """
     logger.info(f'{_LABEL} copying {uf2} ({uf2.stat().st_size} bytes) to {drive}')
+    failed = None
     try:
         shutil.copyfile(uf2, drive / uf2.name)
     except OSError as ex:
-        if drive.exists():
-            raise BoardBootloaderError(
-                'uf2_not_taken', f'copying {uf2.name}: {system_words(ex)}'
-            ) from ex
-        logger.info(f'{_LABEL} the copy ended as the drive left: {system_words(ex)}')
+        failed = ex
+        logger.info(f'{_LABEL} the copy did not end cleanly: {system_words(ex)}')
     deadline = time.monotonic() + LEAVE_S
     while _mounted(drive):
         if time.monotonic() >= deadline:
+            stayed = f'{drive} still there {LEAVE_S:.0f} s after {uf2.name}'
             raise BoardBootloaderError(
-                'uf2_not_taken', f'{drive} still there {LEAVE_S:.0f} s after {uf2.name}'
-            )
+                'uf2_not_taken',
+                stayed if failed is None else f'{stayed}, its copy failed: {system_words(failed)}',
+            ) from failed
         time.sleep(_POLL_S)
 
 

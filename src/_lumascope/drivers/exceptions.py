@@ -707,7 +707,8 @@ class BoardBootloaderError(Fault, Exception):
             ``'port_held'`` -- the board's port could not be opened.
             ``'no_bootloader_drive'`` -- no board came up in its bootloader in
                 the wait's bound.
-            ``'uf2_not_taken'`` -- the copy failed, or the drive stayed after it.
+            ``'uf2_not_taken'`` -- the drive stayed after the copy, whether
+                the copy failed or not.
             ``'drive_did_not_return'`` -- an erase image ended and the board
                 did not come back in its bootloader.
             ``'board_did_not_return'`` -- a MicroPython image ended and the
