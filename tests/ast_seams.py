@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import ast
 import subprocess
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -22,9 +22,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEF_TYPES = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-@cache
+# Bounded: a scan of every file otherwise leaves some four million tree objects
+# in its worker, and each full collection after it walks them all, seconds long
+# on a slow runner.
+@lru_cache(maxsize=16)
 def parse_module(rel_path: str) -> ast.Module:
-    """Parse a production module once per test session."""
+    """Parse a production module, keeping the last few parsed."""
     return ast.parse((REPO_ROOT / rel_path).read_text())
 
 
