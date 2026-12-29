@@ -5,7 +5,7 @@ LumaViewPro is distributed under the MIT License (see `docs/LICENSE`). It bundle
 This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §4(d) and comparable attribution requirements from BSD, LGPL, GPL and the other licenses that apply to bundled components.
 
 **Last updated**: 2026-12-28 (for LumaViewPro 4.1.0). The package list is every package the Windows build installs from `requirements-build.txt`, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes, macholib). Versions are not listed: each installed package's exact version and its own license files are in its `<name>-<version>.dist-info` folder in the installation folder.
-**Regenerating**: For each package `requirements-build.txt` pins for Windows, read the license its Windows wheel declares (`pip download --no-deps --platform win_amd64 --only-binary=:all: <name>==<pin>`, then the wheel's `METADATA` and its license files).
+**Regenerating**: For each package `requirements-build.txt` pins for Windows, read the license its Windows wheel declares (`pip download --no-deps --platform win_amd64 --only-binary=:all: <name>==<pin>`, then the wheel's `METADATA` and its license files). Then list the libraries inside each wheel (its `.dll` files and what is linked into them): each is named below, or by a license file the wheel carries.
 
 ---
 
@@ -30,7 +30,7 @@ This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §
 | pypylon | BSD-3-Clause (the wrapper; the wheel's metadata declares Other/Proprietary). It carries the Basler pylon runtime, below. | https://github.com/basler/pypylon |
 | ids-peak | IDS license terms (proprietary) | https://pypi.org/project/ids-peak/ |
 | ids-peak-ipl | IDS license terms (proprietary) | https://pypi.org/project/ids-peak-ipl/ |
-| PyAV (`av`) | BSD-3-Clause wrapper over FFmpeg (see FFmpeg, x264 and x265 below) | https://github.com/PyAV-Org/PyAV |
+| PyAV (`av`) | BSD-3-Clause wrapper over FFmpeg (the libraries inside its wheel are listed below) | https://github.com/PyAV-Org/PyAV |
 | FastAPI | MIT | https://github.com/fastapi/fastapi |
 | uvicorn | BSD-3-Clause | https://github.com/Kludex/uvicorn |
 | pydantic | MIT | https://github.com/pydantic/pydantic |
@@ -97,6 +97,38 @@ These libraries are statically or dynamically linked into `imagecodecs` and are 
 
 **Authoritative per-build list**: the imagecodecs wheel carries each codec's license text in its `imagecodecs/licenses/` folder, and the installation carries that folder, in the installation folder; the wrapper's own license is in `imagecodecs-<version>.dist-info/licenses/`.
 
+## C / C++ libraries bundled inside the PyAV wheel
+
+PyAV's Windows wheel is shipped unmodified. Its `av.libs/` folder holds FFmpeg, x264 and x265 (under "Bundled binaries" below) and the libraries here, which FFmpeg runs on. The wheel carries no license text for them: the texts and copyright notices are in `docs/licenses/LICENSE.pyav-libraries.txt`, and the LGPL's and GPL's in their own files beside it. The DLLs are separate files, each user-replaceable.
+
+| Library | License | Upstream | Where it is |
+|---|---|---|---|
+| dav1d | BSD-2-Clause | https://code.videolan.org/videolan/dav1d | `libdav1d` DLL |
+| FreeType | FreeType License (FTL), chosen from its FTL OR GPL-2.0-or-later | https://freetype.org/ | `libfreetype` DLL |
+| FriBidi | LGPL-2.1-or-later | https://github.com/fribidi/fribidi | `libfribidi` DLL |
+| HarfBuzz | MIT-Modern-Variant ("Old MIT") | https://github.com/harfbuzz/harfbuzz | `libharfbuzz` DLL |
+| GNU libiconv | LGPL-2.1-or-later | https://www.gnu.org/software/libiconv/ | `libiconv` DLL |
+| LAME (`libmp3lame`, the fork `bwlame` 4.1.0) | LGPL-2.0-or-later | https://lame.sourceforge.io/ | Linked into FFmpeg's `avcodec` DLL |
+| libass | ISC | https://github.com/libass/libass | Linked into FFmpeg's `avfilter` DLL |
+| libunibreak | Zlib | https://github.com/adah1972/libunibreak | `libunibreak` DLL |
+| libvmaf | BSD-2-Clause-Patent | https://github.com/Netflix/vmaf | `libvmaf` DLL |
+| libvpl | MIT | https://github.com/intel/libvpl | `libvpl` DLL |
+| libvpx | BSD-3-Clause | https://github.com/webmproject/libvpx | `libvpx` DLL |
+| libwebp and libsharpyuv | BSD-3-Clause | https://github.com/webmproject/libwebp | `libwebp`, `libwebpmux` and `libsharpyuv` DLLs |
+| Opus | BSD-3-Clause | https://opus-codec.org/ | `libopus` DLL |
+| SVT-AV1 | BSD-3-Clause-Clear, parts BSD-2-Clause, with the Alliance for Open Media Patent License 1.0 | https://gitlab.com/AOMediaCodec/SVT-AV1 | `libSvtAv1Enc` DLL |
+| zlib | Zlib | https://www.zlib.net/ | `libz` DLL |
+| GCC runtime libraries (libgcc, libstdc++) | GPL-3.0-or-later WITH GCC-exception-3.1 | https://gcc.gnu.org/ | `libgcc_s_seh` and `libstdc++` DLLs |
+| winpthreads, from mingw-w64 | MIT AND BSD-3-Clause | https://www.mingw-w64.org/ | `libwinpthread` DLL |
+| NVIDIA codec headers and AMD AMF headers | MIT | https://github.com/FFmpeg/nv-codec-headers and https://github.com/GPUOpen-LibrariesAndSDKs/AMF | Compiled into FFmpeg's DLLs |
+
+## C / C++ libraries inside the other wheels
+
+- **opencv-python-headless**: `cv2/opencv_videoio_ffmpeg4140_64.dll` is a second FFmpeg, LGPL-2.1-or-later, with libvpx (BSD-3-Clause) and libaom (BSD-2-Clause) linked into it; it is a separate file, user-replaceable per the LGPL. Its license, and those of the libraries linked into OpenCV itself, are in the wheel's `LICENSE-3RD-PARTY.txt`, which the installation carries in OpenCV's `dist-info` folder.
+- **NumPy and SciPy**: beside OpenBLAS (below), their OpenBLAS DLLs hold LAPACK (BSD-3-Clause-Open-MPI) and the GCC runtime library (GPL-3.0-or-later WITH GCC-exception-3.1). Their own license files name both.
+- **Pillow, Matplotlib and pandas**: the libraries linked into them are named, with their license texts, in each package's own license files.
+- **Microsoft's Visual C++ runtime** is also inside the NumPy, pandas, pypylon, PySide6 and Shiboken6 wheels (`msvcp140*.dll`, `vcruntime140*.dll`, `concrt140.dll` and others), as each project redistributes it, under Microsoft's terms for its redistributable files.
+
 ## Bundled web files (not pip-installed)
 
 The REST server's interactive reference (`/docs`) is served from files kept in the source, at `src/_lumascope/rest/swagger_ui/`, unmodified from the package's release:
@@ -124,7 +156,7 @@ These ship inside the application folder after PyInstaller builds the Windows in
 
 | Binary | License | Upstream | How it's bundled |
 |---|---|---|---|
-| FFmpeg shared libraries (`avcodec`, `avformat`, `avutil`, `swscale`, `swresample`) | LGPL-3.0-or-later | https://ffmpeg.org/download.html | Dynamically linked from PyAV. LumaViewPro ships PyAV's stock PyPI wheels, whose FFmpeg is configured with `--enable-version3` (so `avutil` reports "LGPL version 3 or later") and with `--enable-libx264 --enable-libx265`; the wheels' build configuration is https://github.com/PyAV-Org/pyav-ffmpeg. DLLs live in the application's `av.libs/` folder and are user-replaceable per the LGPL. |
+| FFmpeg shared libraries (`avcodec`, `avdevice`, `avfilter`, `avformat`, `avutil`, `swscale`, `swresample`) | LGPL-3.0-or-later | https://ffmpeg.org/download.html | Dynamically linked from PyAV. LumaViewPro ships PyAV's stock PyPI wheels, whose FFmpeg is configured with `--enable-version3` (so `avutil` reports "LGPL version 3 or later") and with `--enable-libx264 --enable-libx265`; the wheels' build configuration is https://github.com/PyAV-Org/pyav-ffmpeg. DLLs live in the application's `av.libs/` folder and are user-replaceable per the LGPL. |
 | x264 (`libx264`) | GPL-2.0-or-later | https://www.videolan.org/developers/x264.html | Bundled in PyAV's wheels and linked by FFmpeg; LumaViewPro encodes its MP4 recordings with it. |
 | x265 (`libx265`) | GPL-2.0-or-later | https://www.videolan.org/developers/x265.html | Bundled in PyAV's wheels and linked by FFmpeg; LumaViewPro does not encode with it. |
 | SDL2 + SDL2_image / SDL2_mixer / SDL2_ttf | zlib license | https://www.libsdl.org/ | Bundled via `kivy_deps.sdl2` and included in the PyInstaller `.spec` via `Tree(sdl2.dep_bins)`. See `docs/licenses/LICENSE.*.txt` for each sub-component. |
@@ -204,6 +236,7 @@ The license texts are in the installation: the families above in `docs/licenses/
 - `docs/licenses/LICENSE.GPL-3.0.txt` (which the LGPL-3.0 adds its permissions to)
 - `docs/licenses/LICENSE.CC0-1.0.txt`
 - `docs/licenses/LICENSE.Python.txt` -- the build interpreter's own license file, copied at each build: the PSF license, the Microsoft C runtime's terms, and the bzip2, libffi, OpenSSL, Tcl and Tk licenses its Windows build links.
+- `docs/licenses/LICENSE.pyav-libraries.txt` -- the licenses and copyright notices of the libraries inside the PyAV wheel, but for the LGPL and GPL ones.
 - `docs/licenses/LICENSE.swagger-ui-bundle.txt` -- the notices of the components compiled into Swagger UI's bundle, as its release ships them.
 - Each bundled package's own license files are not copied here: the installation carries them where its wheel puts them, in the package's `<name>-<version>.dist-info` folder in the installation folder (the IDS license terms among them, and certifi's MPL-2.0 and Pillow's MIT-CMU), and imagecodecs' codec licenses in `imagecodecs\licenses\`.
 - `docs/licenses/LICENSE.FLAC.txt`, `LICENSE.freetype.txt`, `LICENSE.harfbuzz.txt`, `LICENSE.jpeg.txt`, `LICENSE.modplug.txt`, `LICENSE.mpg123.txt`, `LICENSE.ogg-vorbis.txt`, `LICENSE.opus.txt`, `LICENSE.opusfile.txt`, `LICENSE.png.txt`, `LICENSE.tiff.txt`, `LICENSE.webp.txt`, `LICENSE.zlib.txt` — SDL2 sub-component licenses, pre-existing.
