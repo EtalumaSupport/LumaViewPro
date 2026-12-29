@@ -8,8 +8,9 @@ platform's own windows. Argument: the installation's root.
 Each spell slows one step by ``HOLD_MS`` while the camera goes on: the
 window's thread kept busy between paints, the upload inside the paint, the
 hand-over to the screen. The figures are read as the metrics read them, each
-reading handing back the last one's mark. Then a spell of held pictures
-only, one with the view hidden, and one with nothing painted.
+reading handing back the last one's mark. Then live frames on both sides of a
+held picture, of the view hidden and of a freeze, each ``AWAY_S`` long; a spell
+of held pictures only, one with the view hidden, and one with nothing painted.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
 REPORT_MARK = 'LIVE_VIEW_FRAME_PATH_REPORT '
 HOLD_MS = 90.0
 _HOLD_S = HOLD_MS / 1000.0
+AWAY_S = 1.5
 
 
 def main() -> None:
@@ -40,7 +42,7 @@ def main() -> None:
             app.processEvents()
             time.sleep(busy_s or 0.001)
 
-    report: dict = {'hold_ms': HOLD_MS}
+    report: dict = {'hold_ms': HOLD_MS, 'away_ms': AWAY_S * 1000.0}
     with isolated_session(INSTALLATION) as session:
         from qt.dispatch import install_ui_dispatcher
 
@@ -103,6 +105,22 @@ def main() -> None:
         pump(1.5)
         view.swap_s = 0.0
         read('swap_blocked')
+
+        view.show_held(
+            np.full((64, 64), 200, np.uint8), 8, seconds=AWAY_S, channel=None, label=None
+        )
+        pump(AWAY_S + 1.0)
+        read('live_around_a_held_picture')
+        view.hide()
+        pump(AWAY_S)
+        view.show()
+        pump(1.0)
+        read('live_around_hidden')
+        view.set_frozen(True)
+        pump(AWAY_S)
+        view.set_frozen(False)
+        pump(1.0)
+        read('live_around_a_freeze')
 
         view.show_held(np.full((64, 64), 200, np.uint8), 8, seconds=30, channel=None, label=None)
         pump(0.2)

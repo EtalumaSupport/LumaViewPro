@@ -382,6 +382,10 @@ class LiveView(QOpenGLWidget):
         self._arrival_to_swap = collections.deque(maxlen=_LATENCY_WINDOW)
         self._paint_ms = collections.deque(maxlen=_LATENCY_WINDOW)
         self._draw_intervals = _NumberedTimes()
+        # When the last live frame was drawn, for the interval to the next;
+        # None once live frames stopped being due (a held picture, a freeze,
+        # the view hidden), so that time is not read as a slow frame.
+        self._last_live_draw: float | None = None
         self._painted_arrival_ns: int | None = None
         # The asked paints that reached the screen, counted, and their steps.
         self._paints = 0
@@ -536,13 +540,13 @@ class LiveView(QOpenGLWidget):
         recordings and runs carry on as they were. A frame held while
         frozen (a run's saved still) is drawn, and stays until the picture
         is let go, as nothing live replaces it. Let go, the newest frame is
-        drawn, and the draw timing starts over, so the freeze is not counted
-        as a slow frame.
+        drawn, and the intervals between frames start over, so the freeze is
+        not counted as a slow frame.
         """
         if frozen:
             self._frozen_color = self._color
         else:
-            self._draw_times.clear()
+            self._last_live_draw = None
         self._frozen = frozen
         self.update()
 
@@ -868,6 +872,7 @@ class LiveView(QOpenGLWidget):
     def showEvent(self, event: QShowEvent) -> None:
         # An ask made while hidden waited for the person, not for the thread.
         self._asked_ns = None
+        self._last_live_draw = None
         super().showEvent(event)
 
     def paintGL(self) -> None:
@@ -882,6 +887,7 @@ class LiveView(QOpenGLWidget):
             self._held = held = None
         drew_live = False
         if held is not None:
+            self._last_live_draw = None
             key = ('held', held.number)
             if key != self._uploaded_key:
                 self._upload(held.image, held.white_bits)
@@ -953,10 +959,11 @@ class LiveView(QOpenGLWidget):
             if drew_live:
                 self._frames_drawn += 1
                 now = time.monotonic()
-                if self._draw_times:
+                if self._last_live_draw is not None:
                     self._draw_intervals.add(
-                        self._frames_drawn, (now - self._draw_times[-1]) * 1000.0
+                        self._frames_drawn, (now - self._last_live_draw) * 1000.0
                     )
+                self._last_live_draw = now
                 self._draw_times.append(now)
                 while self._draw_times and self._draw_times[0] < now - 1.0:
                     self._draw_times.popleft()

@@ -60,6 +60,13 @@ def test_the_time_the_view_was_hidden_is_no_frames_wait(report):
     assert shown_again['wait']['max_ms'] < 1000, report
 
 
+def test_the_time_no_live_frame_was_due_is_no_interval(report):
+    spells = ('live_around_a_held_picture', 'live_around_hidden', 'live_around_a_freeze')
+    assert all(report[spell]['intervals'] for spell in spells), report
+    counted = [s for s in spells if report[s]['intervals']['max'] >= report['away_ms']]
+    assert counted == [], report
+
+
 def test_a_spell_with_nothing_painted_has_no_figure(report):
     nothing = report['nothing_painted']
     assert nothing == {'paints': 0, 'intervals': {}, 'wait': None, 'paint': None, 'swap': None}
