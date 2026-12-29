@@ -36,7 +36,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
-    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -49,7 +48,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import common_utils, gui_logger, gui_request
 from _lumascope.modules.protocol import schedule_from_parts, schedule_parts
 from _lumascope.modules.scope_session import ScopeSession
-from qt import questions
+from qt import file_dialogs, questions
 from qt.commit_box import CommitBox
 from qt.control_names import name_control
 from qt.dispatch import leave_field
@@ -624,17 +623,15 @@ class ProtocolPanel(Panel):
         self._ask_before_replacing(self._choose_and_load)
 
     def _choose_and_load(self) -> None:
-        path, _filter = QFileDialog.getOpenFileName(
+        path = file_dialogs.choose_file(
             self,
             'Load Protocol',
-            str(self.session.folder_to_load_protocol_from),
+            self.session.folder_to_load_protocol_from,
             'Protocol (*.tsv)',
+            context='load_protocol',
         )
-        if not path:
-            gui_logger.select('FILE_CHOOSE', 'context=load_protocol canceled')
-            return
-        gui_logger.select('FILE_CHOOSE', f'context=load_protocol path={path}')
-        self.load(path, navigate=True)
+        if path is not None:
+            self.load(path, navigate=True)
 
     def load(self, path: str, *, navigate: bool) -> None:
         """Open the protocol at ``path`` through the Session and show it; ``navigate`` goes to its first step."""
@@ -726,15 +723,14 @@ class ProtocolPanel(Panel):
         start = self.session.folder_to_load_protocol_from
         if protocol.file_path is not None:
             start /= protocol.file_path.name
-        dialog = QFileDialog(self, 'Save Protocol As', str(start), 'Protocol (*.tsv)')
-        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
-        dialog.setDefaultSuffix('tsv')
-        if not dialog.exec() or not dialog.selectedFiles():
-            gui_logger.select('FILE_SAVE', 'context=saveas_protocol canceled')
-            return None
-        path = dialog.selectedFiles()[0]
-        gui_logger.select('FILE_SAVE', f'context=saveas_protocol path={path}')
-        return path
+        return file_dialogs.choose_save_file(
+            self,
+            'Save Protocol As',
+            start,
+            'Protocol (*.tsv)',
+            context='saveas_protocol',
+            suffix='tsv',
+        )
 
     def _save(self, protocol: Protocol, path: str) -> None:
         gui_logger.protocol_action('SAVE', path)

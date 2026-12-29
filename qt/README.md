@@ -25,6 +25,7 @@ Flags: `--simulate`, `--skip-startup-motion`,
 | `notifications.py` | The outcome listener: shown notifications as message boxes, remedies as offers |
 | `live_view.py` | The live image (QOpenGLWidget), its figures (`stats()`) |
 | `main_window.py` | The window: bring-up view, live view, docks, status line |
+| `file_dialogs.py` | The one file picker: every folder, file and save question, and a script's answers to them |
 | `panels/__init__.py` | The panel contract (`Panel`, `PanelContext`, `Place`, `Section`) |
 | `panels/registry.py` | The one list of panels |
 | `testing.py` | Isolated installations, a window or a session in one, safe in parallel |

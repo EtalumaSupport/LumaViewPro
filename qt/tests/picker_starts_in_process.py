@@ -1,6 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The image buttons and Save As open their file pickers where the Session says, not at a folder the panel chose.
 
+A script's answer to Load's picker waits across the question asked before it.
+
 The module enters an installation at import, so it runs in a pytest process
 of its own, started by ``test_in_process_checks``.
 """
@@ -19,6 +21,7 @@ from qt.tests.in_process import (  # noqa: E402
     box_window,
     drain_redraws,
     panel_context,
+    pump_until,
     started_session,
 )
 
@@ -99,3 +102,36 @@ def test_save_as_opens_in_the_live_folder_once_the_protocols_folder_is_gone(sess
     drain_redraws(app)
 
     assert offered == [str(pathlib.Path(session.setting('live_folder')) / 'mine.tsv')]
+
+
+def test_a_scripts_answer_waits_across_loads_question_about_unsaved_changes(session, tmp_path):
+    app, session = session
+    from PySide6.QtWidgets import QMessageBox
+
+    from qt import file_dialogs
+    from qt.panels.protocol import ProtocolPanel
+
+    wanted = tmp_path / 'wanted.tsv'
+    session.save_protocol(session.shown_protocol, wanted)
+    session.save_protocol(session.shown_protocol, tmp_path / 'shown.tsv')
+    session.set_protocol_file_name_prefix(session.shown_protocol, 'unsaved')
+    window = box_window()
+    panel = ProtocolPanel(panel_context(session))
+    panel.setParent(window)
+    panel.show()
+
+    script = file_dialogs.ScriptedAnswers()
+    file_dialogs.answer_by(script)
+    try:
+        script.answer_next(str(wanted))
+        panel.load_button.click()
+        (box,) = [b for b in window.findChildren(QMessageBox) if b.isVisible()]
+        assert script.waiting, 'the answer was taken before the question was'
+        next(b for b in box.buttons() if b.text() == "Don't Save").click()
+        pump_until(app, lambda: session.shown_protocol.file_path == wanted)
+    finally:
+        file_dialogs.answer_by(None)
+    drain_redraws(app)
+
+    assert not script.waiting
+    assert script.unanswered == []

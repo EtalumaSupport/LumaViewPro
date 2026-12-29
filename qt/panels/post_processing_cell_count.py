@@ -42,7 +42,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QScrollArea,
@@ -56,6 +55,7 @@ from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.post_processing import CellCountImage
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
+from qt import file_dialogs
 from qt.armed_slider import ArmedSlider
 from qt.commit_box import CommitBox
 from qt.control_names import name_control
@@ -517,16 +517,15 @@ class CellCountPanel(Panel):
 
     def _load_method(self) -> None:
         gui_logger.button('FILE_CHOOSE_OPEN', 'context=load_cell_count_method')
-        chosen, _filter = QFileDialog.getOpenFileName(
+        chosen = file_dialogs.choose_file(
             self,
             'Load a cell-count method',
-            str(self.session.setting('live_folder')),
+            self.session.setting('live_folder'),
             'Method (*.json)',
+            context='load_cell_count_method',
         )
-        if not chosen:
-            gui_logger.select('FILE_CHOOSE', 'context=load_cell_count_method canceled')
+        if chosen is None:
             return
-        gui_logger.select('FILE_CHOOSE', f'context=load_cell_count_method path={chosen}')
         self.load_method(pathlib.Path(chosen))
 
     def load_method(self, path: pathlib.Path) -> None:
@@ -550,16 +549,15 @@ class CellCountPanel(Panel):
 
     def _save_method(self) -> None:
         gui_logger.button('FILE_SAVE_OPEN', 'context=saveas_cell_count_method')
-        chosen, _filter = QFileDialog.getSaveFileName(
+        chosen = file_dialogs.choose_save_file(
             self,
             'Save the cell-count method',
-            str(self.session.setting('live_folder')),
+            self.session.setting('live_folder'),
             'Method (*.json)',
+            context='saveas_cell_count_method',
         )
-        if not chosen:
-            gui_logger.select('FILE_SAVE', 'context=saveas_cell_count_method canceled')
+        if chosen is None:
             return
-        gui_logger.select('FILE_SAVE', f'context=saveas_cell_count_method path={chosen}')
         method = self._method
         gui_request.submit_reported(
             lambda: self.session.post_processing.save_cell_count_method(method, chosen),

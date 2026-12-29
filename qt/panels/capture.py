@@ -64,12 +64,12 @@ from PySide6.QtGui import (
     QPolygonF,
     QShortcut,
 )
-from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QPushButton
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton
 
 from _lumascope.modules import gui_logger, gui_request, image_utils
 from _lumascope.modules.run_events import FrameCaptured, RunEvents
 from _lumascope.modules.scope_session import ScopeSession
-from qt import modality
+from qt import file_dialogs, modality
 from qt.control_names import name_control
 from qt.icon_button import ICON_SIZE, icon_button
 from qt.panels import Panel, PanelContext, Place
@@ -475,13 +475,11 @@ class CapturePanel(Panel):
 
     def _choose_save_folder(self) -> None:
         gui_logger.button('FOLDER_CHOOSE_OPEN', 'context=live_folder')
-        chosen = QFileDialog.getExistingDirectory(
-            self, 'Save folder', str(self.session.setting('live_folder'))
+        chosen = file_dialogs.choose_folder(
+            self, 'Save folder', self.session.setting('live_folder'), context='live_folder'
         )
-        if not chosen:
-            gui_logger.select('FOLDER_CHOOSE', 'context=live_folder canceled')
+        if chosen is None:
             return
-        gui_logger.select('FOLDER_CHOOSE', f'context=live_folder path={chosen}')
         session = self.session
         gui_request.submit_reported(
             lambda: session.set_live_folder(chosen),

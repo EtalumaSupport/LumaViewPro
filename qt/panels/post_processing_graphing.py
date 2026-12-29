@@ -25,7 +25,6 @@ from matplotlib.figure import Figure
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
     QComboBox,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -37,6 +36,7 @@ from _lumascope.modules import gui_logger
 from _lumascope.modules.graph_analysis import Trendline
 from _lumascope.modules.gui_request import run_reported, submit_reported
 from _lumascope.modules.scope_session import ScopeSession
+from qt import file_dialogs
 from qt.commit_box import CommitBox
 from qt.control_names import name_control
 from qt.fitted_image import FittedImage
@@ -184,16 +184,15 @@ class GraphingPanel(QWidget):
 
     def _load_pressed(self) -> None:
         gui_logger.button('FILE_CHOOSE_OPEN', 'context=load_graphing_data')
-        chosen, _filter = QFileDialog.getOpenFileName(
+        chosen = file_dialogs.choose_file(
             self,
             'Load Object-Analysis Data',
-            str(self._session.setting('live_folder')),
+            self._session.setting('live_folder'),
             'CSV (*.csv)',
+            context='load_graphing_data',
         )
-        if not chosen:
-            gui_logger.select('FILE_CHOOSE', 'context=load_graphing_data canceled')
+        if chosen is None:
             return
-        gui_logger.select('FILE_CHOOSE', f'context=load_graphing_data path={chosen}')
         self.load_source(pathlib.Path(chosen))
 
     def load_source(self, results: pathlib.Path) -> None:
@@ -245,13 +244,15 @@ class GraphingPanel(QWidget):
 
     def _save_pressed(self) -> None:
         gui_logger.button('FILE_SAVE_OPEN', 'context=save_graph')
-        chosen, _filter = QFileDialog.getSaveFileName(
-            self, 'Save Graph as PNG', str(self._session.setting('live_folder')), 'PNG (*.png)'
+        chosen = file_dialogs.choose_save_file(
+            self,
+            'Save Graph as PNG',
+            self._session.setting('live_folder'),
+            'PNG (*.png)',
+            context='save_graph',
         )
-        if not chosen:
-            gui_logger.select('FILE_SAVE', 'context=save_graph canceled')
+        if chosen is None:
             return
-        gui_logger.select('FILE_SAVE', f'context=save_graph path={chosen}')
         self.save_graph(pathlib.Path(chosen))
 
     def save_graph(self, path: pathlib.Path) -> None:

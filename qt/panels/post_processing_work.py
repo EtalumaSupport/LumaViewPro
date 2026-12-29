@@ -17,7 +17,7 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Callable
 
-from PySide6.QtWidgets import QFileDialog, QPushButton, QWidget
+from PySide6.QtWidgets import QPushButton, QWidget
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.exceptions import PostProcessingOperation
@@ -25,6 +25,7 @@ from _lumascope.modules.image_utils import IMAGE_SUFFIXES
 from _lumascope.modules.operation import Operation
 from _lumascope.modules.post_processing_api import BuildResult, BuildsResult, CellCountResult
 from _lumascope.modules.scope_session import ScopeSession
+from qt import file_dialogs
 from qt.control_names import name_control
 from qt.progress_dialog import ProgressDialog
 
@@ -57,16 +58,13 @@ def ask_folder(
     cancels, which starts nothing.
     """
     gui_logger.button('FOLDER_CHOOSE_OPEN', f'context={context}')
-    chosen = QFileDialog.getExistingDirectory(
+    chosen = file_dialogs.choose_folder(
         parent,
         f'Select folder ({context})',
-        str(session.post_processing.folder_to_choose_from(operation)),
+        session.post_processing.folder_to_choose_from(operation),
+        context=context,
     )
-    if not chosen:
-        gui_logger.select('FOLDER_CHOOSE', f'context={context} canceled')
-        return None
-    gui_logger.select('FOLDER_CHOOSE', f'context={context} path={chosen}')
-    return pathlib.Path(chosen)
+    return None if chosen is None else pathlib.Path(chosen)
 
 
 def ask_image(
@@ -83,14 +81,14 @@ def ask_image(
     the button. Answers the image chosen, or None when the person cancels.
     """
     gui_logger.button('FILE_CHOOSE_OPEN', f'context={context}')
-    chosen, _filter = QFileDialog.getOpenFileName(
-        parent, title, str(session.post_processing.folder_to_choose_from(operation)), _IMAGES
+    chosen = file_dialogs.choose_file(
+        parent,
+        title,
+        session.post_processing.folder_to_choose_from(operation),
+        _IMAGES,
+        context=context,
     )
-    if not chosen:
-        gui_logger.select('FILE_CHOOSE', f'context={context} canceled')
-        return None
-    gui_logger.select('FILE_CHOOSE', f'context={context} path={chosen}')
-    return pathlib.Path(chosen)
+    return None if chosen is None else pathlib.Path(chosen)
 
 
 def run_build(
