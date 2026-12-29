@@ -150,6 +150,40 @@ def started_session(installation, *, faults_injected: bool = False) -> Iterator[
         installation.remove()
 
 
+@contextlib.contextmanager
+def advanced_settings(installation, settings: dict, **create) -> Iterator[tuple]:
+    """The application, a simulated session on ``installation``, and the Advanced Settings dialog over it, not yet shown.
+
+    Args:
+        settings: The session's settings, as ``ScopeSession.load_user_settings``
+            answers them, with what the check changes.
+        create: What else ``ScopeSession.create`` is handed.
+    """
+    import shiboken6
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from _lumascope.modules.scope_session import ScopeSession
+    from _lumascope.rest.served import ServedBeside
+    from qt.dispatch import install_ui_dispatcher
+    from qt.panels.settings_advanced import AdvancedSettingsDialog
+
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    session = ScopeSession.create(settings, installation.root, simulate=True, **create)
+    install_ui_dispatcher()
+    parent = QWidget()
+    dialog = AdvancedSettingsDialog(
+        session, ServedBeside(lambda session: session.shutdown()), parent
+    )
+    try:
+        yield app, session, dialog
+    finally:
+        dialog.close()
+        drain_redraws(app)
+        shiboken6.delete(parent)
+        session.shutdown()
+        ScopeSession.set_ui_dispatcher(None)
+
+
 def pump_for(app, seconds: float) -> None:
     """Run the loop for ``seconds``: for a check that something does not happen in that time."""
     deadline = time.monotonic() + seconds

@@ -18,10 +18,8 @@ testing.enter(_INSTALLATION)
 import contextlib  # noqa: E402
 
 import pytest  # noqa: E402
-import shiboken6  # noqa: E402
-from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from qt.tests.in_process import drain_redraws, pump_for, pump_until  # noqa: E402
+from qt.tests.in_process import advanced_settings, pump_for, pump_until  # noqa: E402
 
 _ONE_FAN = {'HiLo': 'none', 'PWM': 100}
 
@@ -37,34 +35,15 @@ def _dialog(*, motor_fan=None, firmware='5.0'):
     """The application, a session whose unit has ``motor_fan`` (None: both fans), and the dialog over it, not yet shown."""
     from _lumascope.modules.lumascope_api.simulation import SimulatedScope
     from _lumascope.modules.scope_session import ScopeSession
-    from _lumascope.rest.served import ServedBeside
-    from qt.dispatch import install_ui_dispatcher
-    from qt.panels.settings_advanced import AdvancedSettingsDialog
 
-    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     settings = ScopeSession.load_user_settings(_INSTALLATION.root)
     settings['simulator_tier'] = 'firmware'
     settings['simulator_firmware'] = firmware
     settings['motion']['fan'] = {'on_off': None, 'pwm_pct': None}
-    session = ScopeSession.create(
-        settings,
-        _INSTALLATION.root,
-        simulate=True,
-        simulated_scope=SimulatedScope(motor_fan=motor_fan),
-    )
-    install_ui_dispatcher()
-    parent = QWidget()
-    dialog = AdvancedSettingsDialog(
-        session, ServedBeside(lambda session: session.shutdown()), parent
-    )
-    try:
-        yield app, session, dialog
-    finally:
-        dialog.close()
-        drain_redraws(app)
-        shiboken6.delete(parent)
-        session.shutdown()
-        ScopeSession.set_ui_dispatcher(None)
+    with advanced_settings(
+        _INSTALLATION, settings, simulated_scope=SimulatedScope(motor_fan=motor_fan)
+    ) as opened:
+        yield opened
 
 
 def _reads(session, monkeypatch) -> list:

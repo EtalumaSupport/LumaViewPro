@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Advanced Settings dialog: the scope model, motion, the camera's low-noise modes, the rate and length caps, the protocol options.
+"""The Advanced Settings dialog: the scope model, motion, the camera's low-noise modes, the rate and length caps, the protocol options, the boards' firmware.
 
 The Kivy popup's rows (``ui/advanced_settings.py``), in its General /
 Camera / Protocol sections, in a non-modal dialog opened from the settings
@@ -14,9 +14,10 @@ goes to its writer: ``set_setting`` for a plain setting, the camera's
 members for the low-noise modes, the session's for the model and the
 acceleration limit. Slider travel is the store's range, for display; the
 store or the member judges what is written and the redraw shows what it
-kept. The fans' rows alone show no stored value: they show what the board
+kept. Two parts show no stored value. The fans' rows show what the board
 says the fans are doing, from the session's fan watch, which runs while the
-dialog is open.
+dialog is open. The Firmware section, in engineering mode alone, shows what
+the session offers to install on each board.
 """
 
 from __future__ import annotations
@@ -34,12 +35,15 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from _lumascope.lib.fans import PWM_PERCENT_RANGE, Fan, FanSpeed
 from _lumascope.modules import gui_logger, gui_request
+from _lumascope.modules.exceptions import FirmwareUpdateRecordError
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt.control_names import name_control
@@ -61,6 +65,7 @@ from qt.widths import TextBox
 
 if TYPE_CHECKING:
     from _lumascope.rest.served import ServedBeside
+    from _lumascope.modules.lumascope_api.firmware import FirmwareOffer
     from _lumascope.modules.lumascope_api.motion import FanState
     from _lumascope.modules.operation import Operation
     from lumascope import SettingsChanged
@@ -248,6 +253,181 @@ class _FanRows:
         self.pwm_value.setText(str(pct))
 
 
+def firmware_words(offer: FirmwareOffer) -> str:
+    """What an update would install on a board, and what waits or stands in its way, as its line says it."""
+    lines = []
+    # A board that is gone states nothing, which is not a board running nothing.
+    if offer.installed is not None or offer.refusal is None:
+        lines.append(f'On the board: {offer.installed or "no firmware running"}.')
+    lines.append(
+        f'This LumaViewPro carries build {offer.package_build}. '
+        f'On it, the board needs LumaViewPro {offer.needs_lvp} or newer.'
+    )
+    if offer.waiting is not None and offer.waiting.begun:
+        lines.append(
+            'Its update was begun and did not finish. Update asks for it again, to finish it; '
+            'Withdraw forgets it.'
+        )
+    elif offer.waiting is not None:
+        lines.append(
+            f'Build {offer.waiting.build} installs the next time LumaViewPro starts. Leave the '
+            'microscope on and its USB cable connected.'
+        )
+    if offer.refusal is not None:
+        lines.append(str(offer.refusal))
+    return '\n'.join(lines)
+
+
+class _FirmwareSection:
+    """A line for each board of the scope LumaViewPro's firmware runs on, one Update and one Withdraw for them all.
+
+    In engineering mode alone: outside it no board is looked for and there is
+    no section. The boards' offers are read as the dialog opens and again
+    once an Update or a Withdraw is answered, never at a redraw, since
+    finding the motor board can read every drive of this computer. Each line
+    is drawn from the request that read its board's offer, and stays as it
+    was while the offer is read again.
+    """
+
+    def __init__(self, session: ScopeSession) -> None:
+        self._session = session
+        # Each board's read, whose answer is its offer: None for a board the
+        # scope does not have.
+        self._reads: dict[Board, Operation[FirmwareOffer | None]] = {}
+        # The calls of an Update or a Withdraw not answered yet.
+        self._calls_out = 0
+
+        self.box = QGroupBox('Firmware')
+        self.box.setVisible(False)
+        # Words of the API's, a refusal's among them.
+        self.lines = {Board.LED: WrappedText(), Board.MOTOR: WrappedText()}
+        self.looking = QLabel('Looking for the boards...')
+        self.update_button = name_control(QPushButton('Update'), 'FIRMWARE_UPDATE')
+        self.update_button.setToolTip(
+            'Install the firmware this LumaViewPro carries on each board that can be\n'
+            'updated now, the next time LumaViewPro starts'
+        )
+        self.update_button.clicked.connect(self._update_pressed)
+        self.withdraw_button = name_control(QPushButton('Withdraw'), 'FIRMWARE_WITHDRAW')
+        self.withdraw_button.setToolTip('Withdraw every update that waits, so none is installed')
+        self.withdraw_button.clicked.connect(self._withdraw_pressed)
+        self.actions = QWidget()
+        row = QHBoxLayout(self.actions)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.looking)
+        row.addStretch(1)
+        for button in (self.update_button, self.withdraw_button):
+            # A button in a dialog is auto-default, so a Return a typed box
+            # passes on would press Update.
+            button.setAutoDefault(False)
+            row.addWidget(button)
+
+    def open(self) -> None:
+        """Look for the boards, as the dialog opens; what was shown when it last closed is not shown again."""
+        for line in self.lines.values():
+            show_row(line, False)
+        self._read()
+
+    # ---- the offers ----
+
+    def _read(self) -> None:
+        session = self._session
+        self._reads = {}
+        if session.engineering_mode:
+            # On the diagnostics executor: a slow drive holds the read for as
+            # long as it takes, and neither the window nor a Stop waits on it.
+            self._reads = {
+                board: gui_request.submit_reported(
+                    lambda board=board: session.firmware_offer(board),
+                    self._draw,
+                    'FIRMWARE_OFFER',
+                    lane=session.executor_bundle.diagnostics_executor,
+                )
+                for board in self.lines
+            }
+        self._draw()
+
+    def _offers(self) -> dict[Board, FirmwareOffer]:
+        """The offer of each board that has one, of the reads answered."""
+        answered = {
+            board: read.result()
+            for board, read in self._reads.items()
+            if read.done() and read.exception() is None
+        }
+        return {board: offer for board, offer in answered.items() if offer is not None}
+
+    def _unreadable(self) -> list[Board]:
+        """The boards whose waiting update's record cannot be read."""
+        return [
+            board
+            for board, read in self._reads.items()
+            if read.done() and isinstance(read.exception(), FirmwareUpdateRecordError)
+        ]
+
+    def _updatable(self) -> dict[Board, str]:
+        """The boards that can be updated now, each with the version its offer names."""
+        return {
+            board: offer.needs_lvp
+            for board, offer in self._offers().items()
+            if offer.refusal is None
+        }
+
+    def _to_withdraw(self) -> list[Board]:
+        """The boards with an update to withdraw, one that did not finish or cannot be read among them."""
+        waiting = [board for board, offer in self._offers().items() if offer.waiting is not None]
+        return waiting + self._unreadable()
+
+    # ---- what a person does ----
+
+    def _update_pressed(self) -> None:
+        gui_logger.button('FIRMWARE_UPDATE')
+        session, asked = self._session, self._updatable()
+        self._send('FIRMWARE_UPDATE', [lambda: session.request_firmware_updates(asked)])
+
+    def _withdraw_pressed(self) -> None:
+        gui_logger.button('FIRMWARE_WITHDRAW')
+        session = self._session
+        self._send(
+            'FIRMWARE_WITHDRAW',
+            [
+                lambda board=board: session.withdraw_firmware_update(board)
+                for board in self._to_withdraw()
+            ],
+        )
+
+    def _send(self, label: str, calls: list[Callable[[], object]]) -> None:
+        self._calls_out = len(calls)
+        self._draw()
+        for call in calls:
+            gui_request.submit_reported(
+                call, self._answered, label, lane=self._session.executor_bundle.worker_pool
+            )
+
+    def _answered(self) -> None:
+        self._calls_out -= 1
+        if not self._calls_out:
+            self._read()
+
+    # ---- drawing ----
+
+    def _draw(self) -> None:
+        words = {board: firmware_words(offer) for board, offer in self._offers().items()}
+        for board in self._unreadable():
+            words[board] = 'Its waiting update cannot be read. Withdraw removes it.'
+        reading = False
+        for board, read in self._reads.items():
+            if not read.done():
+                reading = True
+                continue
+            show_row(self.lines[board], board in words)
+            self.lines[board].setText(words.get(board, ''))
+        self.box.setVisible(reading or bool(words))
+        self.looking.setVisible(reading)
+        idle = not reading and not self._calls_out
+        self.update_button.setEnabled(idle and bool(self._updatable()))
+        self.withdraw_button.setEnabled(idle and bool(self._to_withdraw()))
+
+
 class AdvancedSettingsDialog(QDialog):
     """The dialog; ``redraw`` shows every row's stored value and the hardware's gates."""
 
@@ -261,6 +441,7 @@ class AdvancedSettingsDialog(QDialog):
         self.setMinimumWidth(460)
         self._rows = SettingRows(session, self.redraw)
         self._fans = _FanRows(session)
+        self._firmware = _FirmwareSection(session)
         self._models: list[str] = []
         self._hearing = False
 
@@ -272,6 +453,7 @@ class AdvancedSettingsDialog(QDialog):
         body.addWidget(self._build_camera())
         self._protocol_box = self._build_protocol()
         body.addWidget(self._protocol_box)
+        body.addWidget(self._build_firmware())
         layout.addWidget(self._body)
         # Every way the dialog ends (its Close, Escape, the window's close)
         # emits finished once; closeEvent misses Escape and reject.
@@ -427,6 +609,19 @@ class AdvancedSettingsDialog(QDialog):
         self._protocol_form = form
         return box
 
+    def _build_firmware(self) -> QGroupBox:
+        form = QFormLayout(self._firmware.box)
+        for board, text in ((Board.LED, 'LED board'), (Board.MOTOR, 'Motor board')):
+            self._labeled(
+                form,
+                text,
+                'The firmware the board stated when the scope came up,\n'
+                'and the firmware this LumaViewPro installs on it',
+                self._firmware.lines[board],
+            )
+        form.addRow(self._firmware.actions)
+        return self._firmware.box
+
     # ---- open and close ----
 
     def showEvent(self, event) -> None:
@@ -435,6 +630,7 @@ class AdvancedSettingsDialog(QDialog):
             self.session.add_settings_listener(self._settings_changed)
             self.session.add_status_listener(self._status_edge)
             self._fans.open()
+            self._firmware.open()
         self.redraw()
         super().showEvent(event)
 
