@@ -7979,7 +7979,7 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 **Args**
 
 - `mode`: `CameraAutoMode.CONTINUOUS` to arm auto-gain, or `OFF` (`'continuous'` or `'off'` on the wire). Continuous auto-gain runs the camera's exposure loop with it.
-- `settings`: What the arm aims for and settles in; given with `CONTINUOUS`, and only with it. A capture that locks the arm re-arms it afterwards, as live view does.
+- `settings`: What the arm aims for and settles in; given with `CONTINUOUS`, and only with it. A capture locks the arm, and the captures after it share the lock while nothing changes; the camera's auto-gain is turned back on once they stop, within about a second of 10 frames passing with none.
 
 **Returns**
 

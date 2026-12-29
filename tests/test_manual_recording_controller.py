@@ -103,6 +103,10 @@ class _FakeCamera:
         # settings.
         return None
 
+    def run_auto_gain_for_a_recording(self):
+        # No auto-gain arm in this fake: no lock to turn a loop back on from.
+        return None
+
     def refuse_camera_not_connected(self, member):
         # a stand-in by design: this camera is always connected; a start with
         # none is refused on the simulated scope

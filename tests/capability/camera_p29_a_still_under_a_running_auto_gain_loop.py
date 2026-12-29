@@ -15,7 +15,8 @@ instead rests on three facts this measures on the scope:
    as the settled ones are.
 
 It also takes a still straight after the light change, as a caller does
-today, and compares it with a settled one.
+today, and compares it with a settled one, and it times a run of stills with
+auto-gain on: the frames the camera delivered a still, and each pause to settle.
 
     python tests/capability/camera_p29_a_still_under_a_running_auto_gain_loop.py             # simulator
     python tests/capability/camera_p29_a_still_under_a_running_auto_gain_loop.py --hardware  # a Basler scope
@@ -51,6 +52,10 @@ AFTER_A_CHANGE_FRAMES = 60
 HELD_PCT = 1.0
 CHUNK_PCT = 1.0
 STILL_PCT = 5.0
+RUN_OF_STILLS = 120
+# A run shares one settle for 50 frames, so a still costs well under this many
+# frames on average; one that settled for each still costs nine or more.
+RUN_FRAMES_A_STILL = 3.0
 # The least a loop that follows the light moves for a change of `--dim`.
 MOVED_RATIO = 1.5
 # A pixel this near full scale no longer follows the exposure.
@@ -325,6 +330,37 @@ def _probe(session, args):
             f"today's still straight after a light change is within {STILL_PCT} % of a settled one",
             all(abs(r['off_settled_pct']) < STILL_PCT for r in still_rows),
             f'worst {_worst([r["off_settled_pct"] for r in still_rows])} %',
+        )
+
+        delivered = itertools.count()
+        scope.imaging.add_frame_listener(lambda _frame: next(delivered), name='p29_run')
+        scope.imaging.capture_still(force_to_8bit=False)
+        took_s, waited = [], []
+        first = next(delivered)
+        for _ in range(RUN_OF_STILLS):
+            asked = time.monotonic()
+            scope.imaging.capture_still(force_to_8bit=False)
+            took_s.append(time.monotonic() - asked)
+            waited.append(scope.imaging.last_capture_info['drained'])
+        frames_a_still = (next(delivered) - first - 1) / RUN_OF_STILLS
+        pauses = [
+            {'at': at, 'frames': frames, 'ms': round(1000.0 * s)}
+            for at, (frames, s) in enumerate(zip(waited, took_s, strict=True))
+            if frames
+        ]
+        figure(
+            'a_run_of_stills',
+            {
+                'stills': RUN_OF_STILLS,
+                'stills_per_s': round(RUN_OF_STILLS / sum(took_s), 2),
+                'frames_a_still': round(frames_a_still, 2),
+                'pauses_to_settle': pauses,
+            },
+        )
+        check(
+            f'a run of stills takes under {RUN_FRAMES_A_STILL} frames a still',
+            frames_a_still < RUN_FRAMES_A_STILL,
+            f'{frames_a_still:.2f} frames a still, {len(pauses)} pauses',
         )
     finally:
         camera.set_auto_gain(CameraAutoMode.OFF)

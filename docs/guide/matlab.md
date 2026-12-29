@@ -299,8 +299,8 @@ does with its frame fit in one frame period, and about half of it past
 that. A 4K frame at 16 bits is about 16 MB a still: from another computer
 over gigabit Ethernet that is about 7 stills a second at most, where a saved
 still's TIFF is compressed, often to far less. With the channel's auto-gain on,
-each still takes about nine frame periods, so set exposure and gain for a
-fast loop.
+the loop pauses for auto-gain to settle at its first still, after each change
+and every 50 frames, so set exposure and gain for a loop with no pauses.
 
 Framing and focusing by eye read the live view instead: `GET /api/v1/live.jpg` answers the camera's
 newest frame as a JPEG, saved nowhere and changing nothing, and

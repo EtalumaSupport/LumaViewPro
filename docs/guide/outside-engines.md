@@ -171,9 +171,12 @@ configuration, or closing MMStudio, hands control back.
 
 - **Live view's rate on a real scope is not yet measured.** Each live frame
   is a full still, the camera's next frame; on the simulated scope that keeps
-  the camera's rate. With the shown channel's auto-gain on, each still is
-  taken at about 2 frames a second; set `Exposure` and `Gain` in Micro-Manager
-  instead.
+  the camera's rate. With the shown channel's auto-gain on, live view pauses
+  for auto-gain to settle after each change and every 50 frames; a change
+  LumaViewPro does not make, such as a sample brightening by itself, is
+  followed only at the next of those. A single snap waits for auto-gain to
+  settle each time. Set `Exposure` and `Gain` in Micro-Manager for a rate with
+  no pauses.
 - **A refusal's words are in the CoreLog.** When LumaViewPro refuses a setting
   or a move, MMStudio shows its own generic error; LumaViewPro's reason is in
   MMStudio's CoreLog, and in pymmcore-plus too.

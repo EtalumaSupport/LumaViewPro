@@ -539,6 +539,9 @@ class ManualRecordingController:
                 scope.runtime_state.plate_transform() if recording_format.writes_frames else None
             )
             claimed['camera'] = recording_camera(scope) if recording_format.writes_frames else None
+            # A loop a run of stills has locked runs again first, so its
+            # settle is among the changes waited for.
+            scope.camera.run_auto_gain_for_a_recording()
             # A change made just before Record (a gain, an exposure, a move)
             # comes into force first, as it would for a capture, and within
             # a capture's limit: a dead feed or a change that never comes

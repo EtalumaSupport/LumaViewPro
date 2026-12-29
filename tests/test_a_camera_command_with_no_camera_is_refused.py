@@ -51,6 +51,7 @@ from tests.test_a_command_for_absent_motion_hardware_is_refused import (
     make_session,  # noqa: F401 -- the fixture this file's tests take
 )
 from tests.test_run_refusal_contract import _build_real_protocol, _make_single_step_protocol
+from tests.scope_fakes import drain_camera_lane
 from tests.stock_channels import LED1
 
 # Well under the stall bound's 5 s floor, so a recording ended by the stall
@@ -702,7 +703,7 @@ def test_a_camera_removed_as_live_view_re_arms_auto_gain_keeps_the_frame_and_tel
     make_session, monkeypatch, center_posts
 ):
     """The frame was grabbed before the camera left, so it is returned; the
-    re-arm after it has no arm to resume on a camera that went, as an off is
+    re-arm once no more stills follow has no arm to resume on a camera that went, as an off is
     satisfied, and tells nothing: the removal is the camera's status and the
     next command's refusal (Eric, 2026-10-21; camera P03 caught it told twice)."""
     session = make_session('LS850')
@@ -714,9 +715,12 @@ def test_a_camera_removed_as_live_view_re_arms_auto_gain_keeps_the_frame_and_tel
     # A stand-in by design: the simulator refuses a node's next write, and the
     # re-arm is the capture's second auto-gain write (the lock's disarm is the
     # first).
+    re_armed = threading.Event()
+
     def leaves_on_the_re_arm(state=True, **kwargs):
         if state:
             session.scope.simulation.remove_camera()
+            re_armed.set()
             raise CameraWriteFailedError('simulated auto-gain write lost its device')
         return real_auto_gain(state, **kwargs)
 
@@ -726,6 +730,8 @@ def test_a_camera_removed_as_live_view_re_arms_auto_gain_keeps_the_frame_and_tel
     image = im.capture_still().image
 
     assert image is not None
+    assert re_armed.wait(20), 'auto-gain was not turned back on'
+    drain_camera_lane(session.scope)
     assert session.scope.camera.camera_removed
     assert _camera_posts(center_posts) == []
 

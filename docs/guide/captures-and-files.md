@@ -325,7 +325,9 @@ and its `skip` is only the ceiling, for a loop that never holds still. While
 auto-gain runs, every other change starts that settle afresh, so a still
 straight after a light change or a move waits for auto-gain to follow it. A
 still whose time ran out first is kept, and its `auto_gain_convergence` says
-`not_settled`: it may be too dark or too bright.
+`not_settled`: it may be too dark or too bright. Stills taken one after another
+with nothing changed between them share one settle, for up to 50 frames, and
+come at the camera's rate.
 
 Read a saved file's record with `read_file_record`, or keep the `SavedStill`
 or the run's record the capture answered. A `SavedStill` carries no scale:

@@ -298,6 +298,26 @@ class AutoGainSettings:
 
 
 @dataclasses.dataclass(frozen=True)
+class KeptLock:
+    """An auto-gain lock a still leaves on the camera for the next one.
+
+    Attributes:
+        lock: What the lock found.
+        changes: Every source's change count (``FrameValidity.invalidation_counts``)
+            the lock holds for: one more of any, and the scene or the camera
+            is no longer what the loop settled on.
+        locked_at_seq: The frames the camera had delivered at the lock.
+        last_still_seq: The frames it had delivered as the last still under
+            the lock ended.
+    """
+
+    lock: AutoGainLock
+    changes: Mapping[FrameValiditySource, int]
+    locked_at_seq: int
+    last_still_seq: int = 0
+
+
+@dataclasses.dataclass(frozen=True)
 class _AutoGainArm:
     """A commanded continuous auto-gain arm, held until a capture locks it.
 
@@ -309,11 +329,15 @@ class _AutoGainArm:
     stored ``max_exposure_ms`` resolved against the camera's range
     (``CameraAPI._applied_ae_bounds_ms``), None when the arm had none. Every
     reader of the arm's ceiling reads this, never the stored value.
+
+    kept: the lock a run of stills shares, the camera's loop off under it
+    until it is turned back on; None while the loop runs.
     """
 
     settings: AutoGainSettings
     resume_after_capture: bool
     max_exposure_ms: float | None
+    kept: KeptLock | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -383,9 +407,9 @@ class AutoGainLock:
             ms: ``settings.max_exposure_ms`` held to the camera's range, so
             it differs from the stored value when the camera cannot reach
             it; None when the arm had none.
-        resume_after_capture: Whether the arm is re-armed after the capture
-            (a live-view arm), rather than left at the locked values (a
-            protocol step's).
+        resume_after_capture: Whether the arm is re-armed after the capture,
+            or after the run of stills that shares the lock (a live-view
+            arm), rather than left at the locked values (a protocol step's).
         settings: The auto-gain settings the arm was armed with, used to
             re-arm it; None when no arm was recorded.
         stored_exposure_ms: The exposure a caller stores as the channel's
@@ -1204,7 +1228,8 @@ class CameraAPI:
         # The commanded continuous auto-gain arm, or None. Only the API
         # commands the auto mode and no driver reads it back, so this is
         # the single record that an arm is standing. Consumed atomically
-        # by the capture that locks it (under _state_lock).
+        # by the capture that locks it (under _state_lock), which puts it
+        # back with its lock where the next still may share it (KeptLock).
         self._auto_gain_arm: _AutoGainArm | None = None
 
         # The channel whose stored settings the camera holds, or None when it
@@ -2268,8 +2293,10 @@ class CameraAPI:
                 (``'continuous'`` or ``'off'`` on the wire). Continuous
                 auto-gain runs the camera's exposure loop with it.
             settings: What the arm aims for and settles in; given with
-                ``CONTINUOUS``, and only with it. A capture that locks the
-                arm re-arms it afterwards, as live view does.
+                ``CONTINUOUS``, and only with it. A capture locks the arm,
+                and the captures after it share the lock while nothing
+                changes; the camera's auto-gain is turned back on once they
+                stop, within about a second of 10 frames passing with none.
 
         Returns:
             Nothing: the mode in effect is ``auto_gain``. Over REST it is a
@@ -2506,6 +2533,8 @@ class CameraAPI:
         camera has them (the same node and unit the gate compares), else
         from the cache the disarm just resynced from hardware; with no frame
         under the arm within a grab's bound, the lock found nothing usable.
+        An arm a run of stills has locked already is answered with that lock,
+        told when it was made: the loop is off and nothing is written.
 
         Args:
             tell: Tell an attended user what the lock found. A capture may
@@ -2520,6 +2549,8 @@ class CameraAPI:
             arm, self._auto_gain_arm = self._auto_gain_arm, None
         if arm is None:
             return AutoGainLock(state=None)
+        if arm.kept is not None:
+            return arm.kept.lock
         settings = arm.settings
         floor = settings.min_exposure_ms or None
         ceiling = arm.max_exposure_ms
@@ -2686,8 +2717,104 @@ class CameraAPI:
         with self._state_lock:
             return self._auto_gain_arm is not None
 
+    # How old a lock a run of stills shares may grow, in frames, before the
+    # loop is run again. A sample that brightens by itself records no change,
+    # so without a limit a long run would saturate under its first lock.
+    _KEPT_LOCK_FRAMES = 50
+    # How many frames pass with no still before live view has its loop back.
+    _RUN_OF_STILLS_GAP_FRAMES = 10
+
+    def _keep_the_lock(self, kept: KeptLock) -> bool:
+        """Leave a capture's lock on the camera for the next still; whether it was.
+
+        Only a live-view arm's, whose loop held still: a loop that did not
+        settle, or whose off the camera refused, is no lock to share.
+        """
+        lock = kept.lock
+        if not (
+            lock.resume_after_capture
+            and lock.settle == MetBy.STEADY
+            and lock.state not in (AutoGainConvergence.FAILED, AutoGainConvergence.NOT_SETTLED)
+        ):
+            return False
+        kept = dataclasses.replace(kept, last_still_seq=self._scope._frames_delivered())
+        with self._state_lock:
+            self._auto_gain_arm = _AutoGainArm(
+                lock.settings, lock.resume_after_capture, lock.max_exposure_ms, kept
+            )
+        return True
+
+    def _take_the_kept_lock(self, *, to_share: bool) -> KeptLock | None:
+        """Take the lock a run of stills keeps, for a still to share, or turn its loop back on.
+
+        Args:
+            to_share: A still is asking: a lock nothing has changed since,
+                and not too old, is taken from the arm and returned.
+
+        Returns:
+            KeptLock | None: The lock to share. None when none was kept, or
+            the loop was turned back on in its place.
+        """
+        with self._state_lock:
+            arm = self._auto_gain_arm
+            if arm is None or arm.kept is None:
+                return None
+            self._auto_gain_arm = None
+        kept = arm.kept
+        if (
+            to_share
+            and self._frame_validity.invalidation_counts == kept.changes
+            and self._scope._frames_delivered() - kept.locked_at_seq < self._KEPT_LOCK_FRAMES
+        ):
+            return kept
+        self._resume_auto_gain_impl(kept.lock)
+        return None
+
+    def _run_of_stills_has_ended(self) -> bool:
+        """Whether a lock is kept and enough frames have passed with no still under it."""
+        with self._state_lock:
+            arm = self._auto_gain_arm
+        return (
+            arm is not None
+            and arm.kept is not None
+            and self._scope._frames_delivered() - arm.kept.last_still_seq
+            >= self._RUN_OF_STILLS_GAP_FRAMES
+        )
+
+    def _resume_after_a_run_of_stills(self) -> None:
+        """Give live view its auto-gain loop back once a run of stills has ended.
+
+        Asked by the session's stream check, on its thread. The write is the
+        API's own, so it goes to the lane whatever holds the scope, and is
+        judged again there: a still queued ahead of it goes on with the run.
+        """
+
+        def resume() -> None:
+            if self._run_of_stills_has_ended():
+                self._take_the_kept_lock(to_share=False)
+
+        if self._run_of_stills_has_ended():
+            self._scope._queue_on_the_camera_lane(resume, 'set_auto_gain', category='Camera')
+
+    def run_auto_gain_for_a_recording(self) -> None:
+        """Turn the loop back on, and wait for it, where a run of stills has it locked.
+
+        Not part of the L2 surface: a recording asks it before it waits for
+        the changes in force, so its loop runs from its first frame.
+
+        Raises:
+            HardwareCommandRefusedError: As every camera command's.
+        """
+        self._dispatch_camera(
+            self._take_the_kept_lock,
+            'set_auto_gain',
+            kwargs={'to_share': False},
+            timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
+            satisfied_when_absent=None,
+        )
+
     def _resume_auto_gain_impl(self, lock: AutoGainLock, *, to_settle_again: bool = False) -> bool:
-        """Re-arm continuous auto-gain after a capture locked it; whether it was.
+        """Re-arm continuous auto-gain after its lock is done with; whether it was.
 
         Args:
             lock: What the capture's lock found, and how its loop was armed.
@@ -4303,7 +4430,8 @@ class CameraAPI:
         While continuous auto-gain is armed the camera picks its own
         exposure up to the ceiling the arm was given (the sensor maximum
         when it was given none), and the held exposure is the value from
-        before the arm; otherwise the held exposure is the one in force.
+        before the arm; otherwise, and while a run of stills has the arm
+        locked, the held exposure is the one in force.
         With the exposure unknown it is the sensor maximum, the longest a
         frame can take. Right after a write made the exposure shorter, a
         frame begun before the write is still exposing under the longer one
@@ -4325,20 +4453,38 @@ class CameraAPI:
             outgoing = None
         with self._state_lock:
             arm = self._auto_gain_arm
-        bound = None
-        if arm is None:
-            bound = self.exposure_ms
+        if arm is None or arm.kept is not None:
+            bound = self._or_the_sensor_maximum_ms(self.exposure_ms)
         else:
-            bound = arm.max_exposure_ms
-        if bound is None:
-            # A bound for a wait, which has a floor of its own: a range whose
-            # read failed is no maximum known, the failure raised by
-            # setting_limits to every caller that checks a value against it.
-            limits = self.known_setting_limits
-            bound = None if limits is None else limits.max_exposure_ms
+            bound = self._or_the_sensor_maximum_ms(arm.max_exposure_ms)
         if bound is not None and outgoing is not None:
             return max(bound, outgoing[0])
         return bound
+
+    def _or_the_sensor_maximum_ms(self, exposure_ms: float | None) -> float | None:
+        """``exposure_ms``, or the sensor's maximum where it is not known.
+
+        A bound for a wait, which has a floor of its own: a range whose read
+        failed is no maximum known, the failure raised by ``setting_limits``
+        to every caller that checks a value against it.
+        """
+        if exposure_ms is not None:
+            return exposure_ms
+        limits = self.known_setting_limits
+        return None if limits is None else limits.max_exposure_ms
+
+    def _settle_ahead_exposure_s(self) -> float | None:
+        """The longest exposure auto-gain may settle at before the next still, in seconds.
+
+        None when no arm stands, so no still settles one. A settle a caller
+        cannot see at its call may still be ahead: a kept lock that has gone
+        stale, or a change that lands before the still's turn.
+        """
+        with self._state_lock:
+            arm = self._auto_gain_arm
+        if arm is None:
+            return None
+        return (self._or_the_sensor_maximum_ms(arm.max_exposure_ms) or 0.0) / 1000.0
 
     @api(reads=True)
     def applied_gain_db_for(self, stored_gain_db: float) -> AppliedGain:

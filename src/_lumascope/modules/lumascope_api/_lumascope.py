@@ -2663,6 +2663,25 @@ class Lumascope:
         """
         return self._camera_executor
 
+    def _queue_on_the_camera_lane(
+        self, action: Callable[[], None], member: str, *, category: str
+    ) -> None:
+        """Queue ``action`` on the camera lane, after whatever runs there now, its raise reported.
+
+        Queued whatever holds the scope, so a run holding the lane delays it
+        and blocks nothing. A closed lane drops it: the scope has
+        disconnected, and nothing is left to tell.
+        """
+        try:
+            self.camera_lane().submit(
+                IOTask(action=functools.partial(notifications.reported, action, category=category)),
+                member,
+                override=self._camera_override_key,
+            )
+        except HardwareCommandRefusedError as refusal:
+            if refusal.reason != 'scope_disconnected':
+                raise
+
     def _lane_for(self, board: Board) -> SequentialIOExecutor:
         """The lane every command for ``board`` runs on, whichever sub-API sends it."""
         return {

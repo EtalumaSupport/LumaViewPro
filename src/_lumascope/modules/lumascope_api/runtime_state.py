@@ -42,7 +42,6 @@ from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.finite_number import refuse_outside
 from _lumascope.modules.objectives_loader import OBJECTIVE_CONFIRMED_ON_A_TURRET
 from _lumascope.modules.scope_capabilities import FieldOfView, StageDistance
-from _lumascope.modules.sequential_io_executor import IOTask
 
 if TYPE_CHECKING:
     from _lumascope.modules.labware import Labware
@@ -497,7 +496,11 @@ class RuntimeState:
         with self._optics_listeners_lock:
             self._optics_listeners.append(listener)
             self._optics_ungreeted.append(listener)
-        self._on_the_camera_lane(functools.partial(self._greet_with_the_optics, listener))
+        self._scope._queue_on_the_camera_lane(
+            functools.partial(self._greet_with_the_optics, listener),
+            'optics_status',
+            category='Optics',
+        )
 
     @api(in_process=True)
     def remove_optics_listener(self, listener: Callable[[OpticsChanged], None]) -> None:
@@ -540,24 +543,9 @@ class RuntimeState:
         camera command runs after it. A closed lane drops it: the scope has
         disconnected, and nothing is left to tell.
         """
-        self._on_the_camera_lane(self._optics_may_have_changed)
-
-    def _on_the_camera_lane(self, action: Callable[[], None]) -> None:
-        """Queue ``action`` on the camera lane, after whatever runs there now, its raise reported.
-
-        Queued whatever holds the scope, so a run holding the lane delays it
-        and blocks nothing. A closed lane drops it: the scope has
-        disconnected, and nothing is left to tell.
-        """
-        try:
-            self._scope.camera_lane().submit(
-                IOTask(action=functools.partial(notifications.reported, action, category='Optics')),
-                'optics_status',
-                override=self._scope._camera_override_key,
-            )
-        except HardwareCommandRefusedError as refusal:
-            if refusal.reason != 'scope_disconnected':
-                raise
+        self._scope._queue_on_the_camera_lane(
+            self._optics_may_have_changed, 'optics_status', category='Optics'
+        )
 
     def _optics_may_have_changed(self) -> None:
         """Tell the greeted listeners ``optics_status`` when it differs from the answer last told.

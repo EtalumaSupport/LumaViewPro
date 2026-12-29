@@ -62,6 +62,7 @@ from _lumascope.modules.lumascope_api.camera import (
     AutoGainConvergence,
     AutoGainLock,
     ChannelCameraRequest,
+    KeptLock,
     _camera_not_connected,
 )
 from _lumascope.modules.lumascope_api.frame_record import (
@@ -191,6 +192,14 @@ def _not_settled(lock: AutoGainLock) -> AutoGainLock:
     if lock.state == AutoGainConvergence.FAILED:
         return lock
     return dataclasses.replace(lock, state=AutoGainConvergence.NOT_SETTLED)
+
+
+# What an auto-gain lock itself writes; every other source is the scene.
+_THE_LOOPS_OWN = (
+    FrameValiditySource.AUTO_GAIN,
+    FrameValiditySource.GAIN,
+    FrameValiditySource.EXPOSURE,
+)
 
 
 def _counted_by(change: Change) -> str:
@@ -885,7 +894,9 @@ class ImagingAPI:
         once its loop has held still on the scene as it is; a scene that
         changes after that turns the loop back on to settle again. A settle
         never refuses a capture: when its time is spent the loop is locked
-        where it is, and the frame's record says ``NOT_SETTLED``. The deadline clock
+        where it is, and the frame's record says ``NOT_SETTLED``. A live-view
+        arm's lock is kept for the next still, which takes the camera's next
+        frame under it while nothing has changed (``KeptLock``). The deadline clock
         suspends while commanded motion is still physically settling
         (motion has its own authoritative completion signal, and a frame
         budget must not out-vote it), and it governs only the drain and
@@ -924,6 +935,9 @@ class ImagingAPI:
             self._frame_validity.invalidate(
                 FrameValiditySource.CALLER, began_ns=host_clock.steady_ns()
             )
+
+        # Before the deadline too: a kept lock gone stale owes a settle.
+        kept_lock = self._camera._take_the_kept_lock(to_share=True)
 
         hold_start = time.monotonic()
         hold_mark = _FeedMark.read(self._driver)
@@ -993,21 +1007,22 @@ class ImagingAPI:
         # A standing auto-gain arm is locked after its settle drains and
         # before the grab; the loop then re-enters so the lock's own
         # setter writes drain and the gate sees the locked targets.
-        lock: AutoGainLock | None = None
-        # The scene the lock was made on, and whether the time this capture
-        # has for the loop to settle is spent: from then on it is locked
-        # where it is, and no later change turns it back on.
-        scene_locked: dict[FrameValiditySource, int] = {}
+        # A lock shared by a run of stills is this still's from the start.
+        lock: AutoGainLock | None = kept_lock.lock if kept_lock is not None else None
+        shared_lock = lock
+        # Whether the time this capture has for the loop to settle is spent:
+        # from then on it is locked where it is, and no later change turns
+        # it back on.
         settle_time_spent = False
         but_the_loop = (*exclude_sources, FrameValiditySource.AUTO_GAIN)
-        not_the_scene = (*but_the_loop, FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE)
+        not_the_scene = (*exclude_sources, *_THE_LOOPS_OWN)
 
-        def _counts(exclude: tuple[FrameValiditySource, ...]) -> dict[FrameValiditySource, int]:
-            return {
-                s: c
-                for s, c in self._frame_validity.invalidation_counts.items()
-                if s not in exclude
-            }
+        def _counts(
+            exclude: tuple[FrameValiditySource, ...],
+            of: Mapping[FrameValiditySource, int] | None = None,
+        ) -> dict[FrameValiditySource, int]:
+            counts = self._frame_validity.invalidation_counts if of is None else of
+            return {s: c for s, c in counts.items() if s not in exclude}
 
         def _give_the_picture_its_time() -> None:
             # The settle may have used the budget, so what is left to do, the
@@ -1020,19 +1035,29 @@ class ImagingAPI:
 
         def _release_the_lock(*, kept: bool = False) -> None:
             # Every end of the capture but a removal, whose raise is its
-            # report: what its last lock found is told once, and a live
-            # view's loop is turned back on. A loop not settled is told of
-            # the image it exposed, so only of one that was kept.
+            # report: what its last lock found is told once, by the still
+            # that made it, and a live view's loop is turned back on, at
+            # once or after the run of stills that shares the lock. A loop
+            # not settled is told of the image it exposed, so only of one
+            # that was kept.
             if lock is None:
                 return
-            if kept or lock.state != AutoGainConvergence.NOT_SETTLED:
+            if lock is not shared_lock and (kept or lock.state != AutoGainConvergence.NOT_SETTLED):
                 self._camera._notify_auto_gain_outcome(lock)
             if kept and lock.state == AutoGainConvergence.NOT_SETTLED:
                 logger.warning(
                     '[AG CONVERGE] not settled: the still was taken with auto-gain still '
                     f'moving, at exposure={lock.exposure_ms:.3f} ms gain={lock.gain_db:.2f} dB'
                 )
-            self._camera._resume_auto_gain_impl(lock)
+            # Only the stream check ends a run of stills, so with none
+            # running no lock is left standing.
+            if not (
+                kept
+                and kept_lock is not None
+                and self._stream_check_handle is not None
+                and self._camera._keep_the_lock(dataclasses.replace(kept_lock, lock=lock))
+            ):
+                self._camera._resume_auto_gain_impl(lock)
 
         def _settle_time_is_spent() -> bool:
             nonlocal settle_time_spent
@@ -1082,7 +1107,7 @@ class ImagingAPI:
             while True:
                 # Read before the check, so a change landing after it is not
                 # taken for one the loop settled on.
-                scene = _counts(not_the_scene)
+                scene = _counts(_THE_LOOPS_OWN)
                 if self.changes_in_force(exclude_sources):
                     break
                 expired = _deadline_expired()
@@ -1121,9 +1146,14 @@ class ImagingAPI:
                 # state None when nothing stood; no unguarded peek first.
                 lock = self._camera._lock_auto_gain_impl(tell=False)
                 if lock.state is not None:
-                    scene_locked = scene
                     if settle_time_spent or lock.settle == MetBy.COUNT:
                         lock = _not_settled(lock)
+                    after = self._frame_validity.invalidation_counts
+                    kept_lock = KeptLock(
+                        lock,
+                        changes={**scene, **{s: after[s] for s in _THE_LOOPS_OWN if s in after}},
+                        locked_at_seq=self._scope._frames_delivered(),
+                    )
                     _give_the_picture_its_time()
                     continue
 
@@ -1166,7 +1196,9 @@ class ImagingAPI:
             # spans both key sets: a source's first-ever invalidation adds a
             # key the snapshot lacks.
             dirtied = _counts(exclude_sources) != counts_before
-            if lock.state is not None and _counts(not_the_scene) != scene_locked:
+            if kept_lock is not None and _counts(not_the_scene) != _counts(
+                not_the_scene, of=kept_lock.changes
+            ):
                 # The loop was locked on a scene that is no longer there. A
                 # capture with settle time left settles on the new one; past
                 # it, or with the loop refused, the picture is taken under
@@ -1175,7 +1207,7 @@ class ImagingAPI:
                 if not _settle_time_is_spent() and self._camera._resume_auto_gain_impl(
                     lock, to_settle_again=True
                 ):
-                    lock = None
+                    lock = kept_lock = None
                     recheck_cycles += 1
                     continue
                 lock = _not_settled(lock)
@@ -1744,12 +1776,20 @@ class ImagingAPI:
         # the body's own drain-and-recheck deadline -- otherwise a deep
         # legitimate drain (a 60-frame auto-gain settle at the luminescence
         # exposure ceiling) surfaces to the caller as an executor
-        # TimeoutError instead of the body's own 'deadline_expired'.
+        # TimeoutError instead of the body's own 'deadline_expired'. Under
+        # auto-gain it allows for a whole settle whether one is owed yet or
+        # not: a kept lock that has gone stale, or the caller's own change,
+        # owes one only once the capture is on the lane.
+        settle_ahead_s = self._camera._settle_ahead_exposure_s()
         frame_cost_s = max(
             self._camera._grab_sizing_exposure_s(),
+            settle_ahead_s or 0.0,
             self._CAPTURE_DEADLINE_MIN_FRAME_PERIOD_S,
         )
         _, settle_s = self._settle_budget(exclude_sources, frame_cost_s)
+        if settle_ahead_s is not None:
+            ceiling = self._frame_validity.rules()[FrameValiditySource.AUTO_GAIN].skip
+            settle_s = max(settle_s, ceiling * frame_cost_s * self._CAPTURE_DEADLINE_MARGIN)
         if exposed_after_call:
             caller = self._frame_validity.rules()[FrameValiditySource.CALLER].skip
             settle_s += caller * frame_cost_s * self._CAPTURE_DEADLINE_MARGIN
@@ -3038,6 +3078,7 @@ class ImagingAPI:
             self._stream_watch_bound_s = None
             self._stream_stall_reported = False
             return
+        self._camera._resume_after_a_run_of_stills()
         failed_restart = driver.failed_restart
         if failed_restart is not None:
             # A restart after a configuration write that did not take: told
