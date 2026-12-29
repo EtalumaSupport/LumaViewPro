@@ -481,11 +481,9 @@ class LumaViewProApp(TooltipMixin, App):
     # on the close's thread, so it cannot answer a tick that runs between.
     _closing_begun = False
 
-    # Whether the close's question is up or about to be, set on the Kivy
-    # thread when it is asked and cleared when it is answered Cancel. The
-    # popup is posted to the next frame, so a second X before it draws
-    # finds no popup to ask about; this is what it reads.
-    _exit_asked = False
+    # The close's question last shown, on the Kivy thread. A notice can cover
+    # it, so a later close request is judged afresh, never ignored for it.
+    _exit_question = None
 
     # Bring-up's operation (``ScopeSession.start_window_bring_up``), set once, on the
     # Kivy thread; the hand-over, the close and a bring-up popup's remedy all
@@ -1320,11 +1318,9 @@ class LumaViewProApp(TooltipMixin, App):
             # first.
             logger.info('[LVP Main  ] close already in progress; ignoring the request')
             return True
-        if self._exit_asked:
-            # The question is already up (or posted): a second X or Alt-F4
-            # would stack a second one, needing two Cancels. Logged above.
-            logger.info('[LVP Main  ] the exit question is already up; ignoring the request')
-            return True
+        # What it asked about may have ended since, and a notice may cover it:
+        # this request is answered from what is so now.
+        self._take_the_exit_question_down()
 
         # A period, duration, root or step name typed and not yet committed
         # is an edit, so it is committed before the protocol is asked; one the
@@ -1353,21 +1349,26 @@ class LumaViewProApp(TooltipMixin, App):
         if unsaved is not None:
             told.append(f'{unsaved} Exiting discards them.')
 
-        def _not_exiting():
-            self._exit_asked = False
-
-        self._exit_asked = True
-        Clock.schedule_once(
-            lambda dt: show_confirmation_popup(
+        def _ask(_dt):
+            # Two requests in one frame each post a question; the later one
+            # replaces the earlier, so one Cancel always answers.
+            self._take_the_exit_question_down()
+            self._exit_question = show_confirmation_popup(
                 title='Confirm Exit',
                 message='\n\n'.join(told) + '\n\nAre you sure you want to exit?',
                 confirm_text='Confirm Exit',
                 cancel_text='Cancel',
                 on_confirm=lambda: self._close_the_session(session),
-                on_cancel=_not_exiting,
             )
-        )
+
+        Clock.schedule_once(_ask)
         return True
+
+    def _take_the_exit_question_down(self) -> None:
+        """Dismiss the close's question if one is up; one already answered is left as it is."""
+        question, self._exit_question = self._exit_question, None
+        if question is not None:
+            question.dismiss()
 
     def _close_during_bring_up(self) -> None:
         """Begin a close while the scope comes up: the window's part now, the session's once bring-up hands it over.
