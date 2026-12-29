@@ -3,11 +3,12 @@
 
 The contract is the session's four members: ``firmware_offer`` answers what
 an update of the LED board would install, the request waiting, the install
-at this session's start and whether a request would be refused for the
-update itself (``not_released`` outside engineering mode), and offers
-nothing (None) on a scope whose LED is on no serial board or whose LED
-board is gone, and fails (``InstallationFileError``, naming the file in the
-system's words) when the firmware this LumaViewPro carries cannot be read;
+at this session's start and whether a request would be refused, for the
+update itself (``not_released`` outside engineering mode) or for an LED
+board that is gone (``board_absent``), and offers nothing (None) on a scope
+whose LED is on no serial board, connected or not, and fails
+(``InstallationFileError``, naming the file in the system's words) when the
+firmware this LumaViewPro carries cannot be read;
 ``request_firmware_update`` refuses, before it records anything, while
 another holds the control session or anything holds the scope, without the
 version the board will need confirmed, outside engineering mode, and on
@@ -160,11 +161,31 @@ def test_a_scope_with_no_led_board_to_update_is_offered_nothing_whatever_its_rec
         session.shutdown()
 
 
+@pytest.mark.parametrize('camera_present', [True, False])
+def test_a_classic_is_offered_no_led_board_update_connected_or_not(root, camera_present):
+    """A Classic's LED is on its camera's USB: with nothing plugged in, no
+    LED board of it is missing."""
+    session = ScopeSession.create(
+        complete_settings(microscope='LS620'),
+        installation_path=str(root),
+        simulate=True,
+        simulated_scope=SimulatedScope(camera_present=camera_present),
+    )
+    try:
+        session.set_engineering_mode(True)
+        assert session.scope.led_connected is camera_present
+        assert session.firmware_offer(Board.LED) is None
+        with pytest.raises(FirmwareUpdateRefusedError) as refused:
+            session.request_firmware_update(Board.LED, confirmed_needs_lvp=needs_lvp(Board.LED))
+        assert refused.value.reason == 'no_package'
+    finally:
+        session.shutdown()
+
+
 @pytest.mark.slow
-def test_a_led_board_pulled_once_the_scope_is_up_is_offered_nothing_and_refused_board_absent(
-    on_5_0,
-):
+def test_a_led_board_pulled_once_the_scope_is_up_is_offered_as_absent_with_what_waits(on_5_0):
     on_5_0.set_engineering_mode(True)
+    waiting = on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp=needs_lvp(Board.LED))
     on_5_0.scope.simulation.unplug(Board.LED)
     # The board finds its cable pulled at its next command.
     on_5_0.scope.illumination.leds_off()
@@ -173,8 +194,8 @@ def test_a_led_board_pulled_once_the_scope_is_up_is_offered_nothing_and_refused_
     with pytest.raises(FirmwareUpdateRefusedError) as refused:
         on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp=needs_lvp(Board.LED))
 
-    assert offer is None
-    assert refused.value.reason == 'board_absent'
+    assert (offer.installed, offer.waiting) == (None, waiting)
+    assert offer.refusal.reason == refused.value.reason == 'board_absent'
 
 
 @pytest.mark.slow

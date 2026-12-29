@@ -46,7 +46,7 @@ from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import wall_time
 from _lumascope.modules.api_surface import api_fields
-from _lumascope.modules.channel_record import MotorBoardFamily
+from _lumascope.modules.channel_record import LedBoardFamily, MotorBoardFamily
 from _lumascope.modules.exceptions import (
     FirmwareUpdatedNotice,
     FirmwareUpdateRecordError,
@@ -187,8 +187,9 @@ class FirmwareOffer:
             None when none ran.
         refusal: Why a request would be refused now, when it would be for
             the update itself (``'not_released'``) or for its board: the
-            motor board of the update in ``waiting`` is gone or is another,
-            or which motor board is meant cannot be told. None otherwise.
+            board is gone, the motor board connected is not the one of the
+            update in ``waiting``, or which motor board is meant cannot be
+            told. None otherwise.
             Who holds the scope or the control session is not judged here.
     """
 
@@ -292,8 +293,9 @@ class FirmwareAPI:
         """The LED board's, for the serial board the scope came up with."""
         identity = self._scope.illumination.board_identity()
         if identity is None:
+            absent = not self._scope.led_connected and self._has_an_el0940(Board.LED)
             raise FirmwareUpdateRefusedError(
-                'no_package' if self._scope.led_connected else 'board_absent', board=Board.LED
+                'board_absent' if absent else 'no_package', board=Board.LED
             )
         return FirmwareUpdateRequest(
             port=identity.port, uid=identity.uid, build=read_update_package(Board.LED).build
@@ -310,7 +312,7 @@ class FirmwareAPI:
         backend = self._scope._motor_backend
         # A record outranks the model: a board cut off part way names none,
         # and the stored model may not be its scope's.
-        if backend is None or (waiting is None and not self._has_an_el0940_motor_board()):
+        if backend is None or (waiting is None and not self._has_an_el0940(Board.MOTOR)):
             raise FirmwareUpdateRefusedError('no_package', board=Board.MOTOR)
         found = bootloader.motor_boards_found(backend, drives=not self._scope._simulated)
         if not found:
@@ -331,15 +333,20 @@ class FirmwareAPI:
             return dataclasses.replace(unfinished, begun=False, build=build)
         return FirmwareUpdateRequest(port=None, uid=found[0], build=build)
 
-    def _has_an_el0940_motor_board(self) -> bool:
-        """Whether this scope's motor board is the one the update is for, by
-        its model: a person's own Pico lists the same USB identity.
+    def _has_an_el0940(self, board: UpdatableBoard) -> bool:
+        """Whether this scope's ``board`` is the one the update is for, by its
+        model: an LED board that was not found cannot say which kind it is,
+        and a person's own Pico lists the motor board's USB identity.
 
         A model the catalog does not list has one, as an OEM unit's does,
         whose board names a model of its own.
         """
         entry = self._scope.scope_models.get(self._scope.channel_identity.model)
-        return entry is None or entry.motor_board == MotorBoardFamily.EL_0940
+        if entry is None:
+            return True
+        if board == Board.LED:
+            return entry.led_board == LedBoardFamily.EL_0940
+        return entry.motor_board == MotorBoardFamily.EL_0940
 
     def record_request(self, board: Board, request: FirmwareUpdateRequest) -> None:
         """Record ``request`` for the next start of a scope of this kind, replacing any for ``board``.

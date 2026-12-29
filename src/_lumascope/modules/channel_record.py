@@ -797,9 +797,9 @@ class ScopeModel:
         has_turret: Whether the model is built with an objective turret (T):
             the answer ``ScopeCapabilities.has_turret`` gives when the
             scope's motor board did not come up.
-        led_board: The kind of board the model's LEDs are on. Production
-            finds the boards it has and does not read it; the simulator
-            builds from it.
+        led_board: The kind of board the model's LEDs are on. The
+            simulator builds from it, and an LED board that is not connected
+            is offered its firmware update by it.
         motor_board: The kind of motor board the model has; None for a
             model with no motor axes. The simulator builds from it, and a
             motor board's firmware update is offered by it, since any Pico

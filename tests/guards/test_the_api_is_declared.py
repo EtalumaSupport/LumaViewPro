@@ -1400,6 +1400,7 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeSession.rename_step parameter label': _STEP,
     'ScopeSession.renew_control parameter control_session_id': _CONTROL,
     'ScopeSession.request_firmware_update parameter confirmed_needs_lvp': _VERSION,
+    'ScopeSession.request_firmware_updates parameter confirmed_needs_lvp': _VERSION,
     'ScopeSession.select_labware return': _LABWARE,
     'ScopeSession.select_labware parameter labware_id': _LABWARE,
     'ScopeSession.select_model return': _MODEL,

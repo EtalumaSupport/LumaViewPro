@@ -18,10 +18,12 @@ LED board's step `tests/test_a_firmware_update_is_installed_at_the_next_start.py
 from dataclasses import replace
 
 import pytest
+from serial.tools.list_ports_common import ListPortInfo
 
 from _lumascope.drivers import bootloader
 from _lumascope.drivers.exceptions import BoardBootloaderError
-from _lumascope.drivers.serial_backend import PYSERIAL
+from _lumascope.drivers.firmware_packages import FIELD_LED_BUILD, MOTOR_BUILD
+from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, PYSERIAL
 from _lumascope.modules.exceptions import (
     FirmwareUpdatedNotice,
     FirmwareUpdateRecordError,
@@ -36,6 +38,7 @@ from _lumascope.modules.scope_init_config import ScopeInitConfig
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from tests.board_file_ports.motor_board import OTHER_UID, field_motor_board
+from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.stub_builds import STUB_BUILD, STUB_UID, stub_package
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
 from tests.settings_fixtures import complete_settings, installation_of_its_own
@@ -289,6 +292,37 @@ def test_an_led_and_a_motor_request_are_each_installed_and_each_outcome_held(boa
         Board.LED: 'board_absent',
         Board.MOTOR: 'firmware_updated',
     }
+
+
+@pytest.mark.firmware_tier
+def test_one_start_installs_the_led_boards_update_and_the_motor_boards(
+    board, root, heard, file_ports, monkeypatch, tmp_path
+):
+    motor = firmware.read_update_package(Board.MOTOR)
+    packages = {MOTOR_BUILD: motor, FIELD_LED_BUILD: stub_package('led')}
+    monkeypatch.setattr(firmware.firmware_packages, 'read_package', packages.__getitem__)
+    led_folder = tmp_path / 'led'
+    led_folder.mkdir()
+    (led_folder / 'main.py').write_bytes(b'pass\n')
+    file_ports['led'] = RuntimeBoard(led_folder)
+    led_port = ListPortInfo('mpy://led', skip_link_detection=True)
+    led_port.vid, led_port.pid = EL0940_LED_USB_ID
+    motors_listed = board.comports
+    monkeypatch.setattr(board, 'comports', lambda: [led_port, *motors_listed()])
+    _record(root, ASKED)
+    _record(
+        root,
+        FirmwareUpdateRequest(port='mpy://led', uid=None, build=STUB_BUILD),
+        board=Board.LED,
+    )
+
+    _start(root)
+
+    held = firmware.take_updates_at_start()
+    assert [type(held[each]) for each in (Board.LED, Board.MOTOR)] == [FirmwareUpdatedNotice] * 2
+    assert _reasons(heard) == ['firmware_updated'] * 2
+    assert (led_folder / 'main.py').read_bytes() == packages[FIELD_LED_BUILD].files['main.py']
+    assert board.holds()['main.py'] == motor.files['main.py']
 
 
 def test_a_simulated_request_never_takes_a_drive_of_this_computers(

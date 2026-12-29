@@ -1711,12 +1711,13 @@ class ScopeSession:
 
         A board already on the build offered is offered it again: installing
         it again is how a damaged install is repaired. A scope with no such
-        board an update could reach is offered nothing: its LED or its
-        motors are on no board LumaViewPro's firmware runs, or the board is
-        gone. A request for it is refused, ``no_package`` or
-        ``board_absent`` (``request_firmware_update``). A motor board gone
-        while its update waits, or is unfinished, is offered all the same,
-        its ``refusal`` ``board_absent``, so that update can be withdrawn.
+        board is offered nothing, its LED or its motors being on no board
+        LumaViewPro's firmware runs, and a request for one is refused
+        ``no_package`` (``request_firmware_update``). A board the scope
+        should have and that is gone is offered all the same, its
+        ``refusal`` ``board_absent``, so a client says which board an update
+        of the whole scope leaves out, and an update of it that waits can be
+        withdrawn.
 
         The motor board is found on USB whatever firmware it runs, one
         waiting in its bootloader among them, where the drives of this
@@ -1729,7 +1730,7 @@ class ScopeSession:
 
         Returns:
             FirmwareOffer | None: The offer; None when the scope has no such
-            board an update could reach.
+            board.
 
         Raises:
             InstallationFileError: ``'installation_file_unusable'``, the firmware this LumaViewPro carries
@@ -1744,11 +1745,11 @@ class ScopeSession:
         except (FirmwareUpdateRefusedError, BoardBootloaderError) as refused:
             # An LED board's request goes at the next start whatever it ends
             # in, so a person is never left with one to withdraw.
-            if board == Board.LED:
+            if board == Board.LED and refused.reason == 'no_package':
                 return None
             unmet = refused
         waiting = firmware.waiting_request(board)
-        if unmet is not None and unmet.reason in ('no_package', 'board_absent') and waiting is None:
+        if unmet is not None and unmet.reason == 'no_package' and waiting is None:
             return None
         diagnostics = self.scope.diagnostics
         info = diagnostics.led_info if board == Board.LED else diagnostics.motor_info
@@ -1779,7 +1780,8 @@ class ScopeSession:
     ) -> FirmwareUpdateRequest:
         """Ask for ``board``'s firmware to be updated at LumaViewPro's next start.
 
-        Nothing on the board changes in this session: the request is
+        ``request_firmware_updates`` asks for every board of the scope in
+        one call. Nothing on the board changes in this session: the request is
         recorded, and the next start of any host on this installation
         installs it before the scope comes up, then reports the outcome
         (``firmware_update_at_start``). A second request for a board replaces its first,
@@ -1818,21 +1820,91 @@ class ScopeSession:
             FirmwareUpdateRecordError: ``'firmware_update_record_unusable'``, the request could not be recorded,
                 or the motor board's record there before could not be read.
         """
+        return self._firmware_updates_requested(
+            {board: confirmed_needs_lvp}, member='request_firmware_update'
+        )[board]
+
+    @api(admitted_by=(Admission.GUARDED_WRITE,), wire_allowed_by='allow_firmware_update')
+    @_guarded_write
+    def request_firmware_updates(
+        self, confirmed_needs_lvp: Mapping[UpdatableBoard, str]
+    ) -> dict[Board, FirmwareUpdateRequest]:
+        """Ask for the firmware of every board named to be updated at LumaViewPro's next start.
+
+        What ``request_firmware_update`` does for one board, for several in
+        one call: every board is judged before any is recorded, so where one
+        is refused none is asked for. The next start installs them one after
+        the other, the LED board first, and reports each. Over REST it is
+        served only where ``request_firmware_update`` is.
+
+        Args:
+            confirmed_needs_lvp: By board, ``led`` or ``motor``, the version
+                its offer names as the one it needs afterwards
+                (``FirmwareOffer.needs_lvp``), sent back as the person's
+                confirmation. A board not named is not asked for.
+
+        Returns:
+            dict[Board, FirmwareUpdateRequest]: What was recorded, by board.
+
+        Raises:
+            ArgumentRefusedError: ``'missing_key'``, no board is named;
+                ``'not_offered'``, a board named is not ``led`` or
+                ``motor``. Nothing is recorded.
+            HardwareCommandRefusedError: ``'scope_held'``, a run, a
+                recording, a home or a diagnostic holds the scope.
+            FirmwareUpdateRefusedError: ``'needs_lvp_not_confirmed'``,
+                ``'not_released'``, ``'board_absent'``, ``'no_package'`` or
+                ``'another_board_unfinished'``, as
+                ``request_firmware_update``, for the first board refused, its
+                ``board``. Nothing is recorded.
+            BoardBootloaderError: ``'two_boards'`` or ``'drive_not_read'``:
+                which motor board is meant cannot be told. Nothing is
+                recorded.
+            InstallationFileError: ``'installation_file_unusable'``, the firmware this LumaViewPro carries
+                cannot be read, or is not what its manifest states. Nothing
+                is recorded.
+            FirmwareUpdateRecordError: ``'firmware_update_record_unusable'``, the motor board's record there
+                before could not be read, and nothing is recorded; or a
+                request, its ``board``'s, could not be recorded, and one
+                recorded before it waits (``FirmwareOffer.waiting``).
+        """
+        if not confirmed_needs_lvp:
+            raise ArgumentRefusedError(
+                'missing_key', argument='confirmed_needs_lvp', value=confirmed_needs_lvp
+            )
+        return self._firmware_updates_requested(
+            {
+                refuse_unless_offered(
+                    Board,
+                    board,
+                    f'confirmed_needs_lvp[{board!r}]',
+                    within=(Board.LED, Board.MOTOR),
+                ): version
+                for board, version in confirmed_needs_lvp.items()
+            },
+            member='request_firmware_updates',
+        )
+
+    def _firmware_updates_requested(
+        self, confirmed_needs_lvp: Mapping[Board, str], *, member: str
+    ) -> dict[Board, FirmwareUpdateRequest]:
+        """Judge the update of every board named, then record each; ``member`` is the call a refusal names."""
         holder = self._activity_claim.holder
         if holder is not None:
             raise HardwareCommandRefusedError(
-                'scope_held',
-                'request_firmware_update',
-                holder.kind,
-                holder_trigger=holder.run_started_by,
+                'scope_held', member, holder.kind, holder_trigger=holder.run_started_by
             )
-        if confirmed_needs_lvp != needs_lvp(board):
-            raise FirmwareUpdateRefusedError('needs_lvp_not_confirmed', board=board)
-        if not self._engineering_mode:
-            raise FirmwareUpdateRefusedError('not_released', board=board)
-        request = self.scope.firmware.request_now(board)
-        self.scope.firmware.record_request(board, request)
-        return request
+        firmware = self.scope.firmware
+        requests = {}
+        for board, confirmed in confirmed_needs_lvp.items():
+            if confirmed != needs_lvp(board):
+                raise FirmwareUpdateRefusedError('needs_lvp_not_confirmed', board=board)
+            if not self._engineering_mode:
+                raise FirmwareUpdateRefusedError('not_released', board=board)
+            requests[board] = firmware.request_now(board)
+        for board, request in requests.items():
+            firmware.record_request(board, request)
+        return requests
 
     @api(admitted_by=(Admission.GUARDED_WRITE,), wire_allowed_by='allow_firmware_update')
     @_guarded_write

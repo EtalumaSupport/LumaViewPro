@@ -524,6 +524,7 @@ Session things are its members; hardware is `scope`
 | [`renew_control`](#ScopeSession.renew_control) | Renew the control session named by its id, so it does not go silent (`take_control`). |
 | [`report_uncaught`](#ScopeSession.report_uncaught) | Report a raise no call caught in a window, once, as a fault nobody asked for. |
 | [`request_firmware_update`](#ScopeSession.request_firmware_update) | Ask for `board`'s firmware to be updated at LumaViewPro's next start. |
+| [`request_firmware_updates`](#ScopeSession.request_firmware_updates) | Ask for the firmware of every board named to be updated at LumaViewPro's next start. |
 | [`retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) | Resolve the provisional-settings state: retire the file set aside. |
 | [`save_all_bookmarks`](#ScopeSession.save_all_bookmarks) | Save the live Z as the Z bookmark and as the focus of every channel this scope has. |
 | [`save_bookmark`](#ScopeSession.save_bookmark) | Save where the stage is on `axes` as the bookmark (the window's bookmark buttons). |
@@ -1786,12 +1787,13 @@ What an update of `board`'s firmware would install, and whether it may be asked 
 
 A board already on the build offered is offered it again: installing
 it again is how a damaged install is repaired. A scope with no such
-board an update could reach is offered nothing: its LED or its
-motors are on no board LumaViewPro's firmware runs, or the board is
-gone. A request for it is refused, `no_package` or
-`board_absent` (`request_firmware_update`). A motor board gone
-while its update waits, or is unfinished, is offered all the same,
-its `refusal` `board_absent`, so that update can be withdrawn.
+board is offered nothing, its LED or its motors being on no board
+LumaViewPro's firmware runs, and a request for one is refused
+`no_package` (`request_firmware_update`). A board the scope
+should have and that is gone is offered all the same, its
+`refusal` `board_absent`, so a client says which board an update
+of the whole scope leaves out, and an update of it that waits can be
+withdrawn.
 
 The motor board is found on USB whatever firmware it runs, one
 waiting in its bootloader among them, where the drives of this
@@ -1803,7 +1805,7 @@ computer are searched for it.
 
 **Returns**
 
-FirmwareOffer | None: The offer; None when the scope has no such board an update could reach.
+FirmwareOffer | None: The offer; None when the scope has no such board.
 
 **Raises**
 
@@ -3218,7 +3220,8 @@ Route: `POST /api/v1/request_firmware_update`.
 
 Ask for `board`'s firmware to be updated at LumaViewPro's next start.
 
-Nothing on the board changes in this session: the request is
+`request_firmware_updates` asks for every board of the scope in
+one call. Nothing on the board changes in this session: the request is
 recorded, and the next start of any host on this installation
 installs it before the scope comes up, then reports the outcome
 (`firmware_update_at_start`). A second request for a board replaces its first,
@@ -3251,6 +3254,51 @@ FirmwareUpdateRequest: What was recorded.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError): [`not_released`](#reason-not_released), [`board_absent`](#reason-board_absent), [`another_board_unfinished`](#reason-another_board_unfinished); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError): [`needs_lvp_not_confirmed`](#reason-needs_lvp_not_confirmed), [`no_package`](#reason-no_package)
+- 500: [`BoardBootloaderError`](#BoardBootloaderError): [`two_boards`](#reason-two_boards), [`drive_not_read`](#reason-drive_not_read); [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable); [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError): [`firmware_update_record_unusable`](#reason-firmware_update_record_unusable)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ScopeSession.request_firmware_updates"></a>
+### `ScopeSession.request_firmware_updates`
+
+```python
+def request_firmware_updates(
+    self,
+    confirmed_needs_lvp: Mapping[UpdatableBoard, str],
+) -> dict[Board, FirmwareUpdateRequest]
+```
+
+Marks: enters: `guarded_write`.  
+Route: `POST /api/v1/request_firmware_updates`.
+
+Ask for the firmware of every board named to be updated at LumaViewPro's next start.
+
+What `request_firmware_update` does for one board, for several in
+one call: every board is judged before any is recorded, so where one
+is refused none is asked for. The next start installs them one after
+the other, the LED board first, and reports each. Over REST it is
+served only where `request_firmware_update` is.
+
+**Args**
+
+- `confirmed_needs_lvp`: By board, `led` or `motor`, the version its offer names as the one it needs afterwards (`FirmwareOffer.needs_lvp`), sent back as the person's confirmation. A board not named is not asked for.
+
+**Returns**
+
+dict[Board, FirmwareUpdateRequest]: What was recorded, by board.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'missing_key'`, no board is named; `'not_offered'`, a board named is not `led` or `motor`. Nothing is recorded.
+- `HardwareCommandRefusedError`: `'scope_held'`, a run, a recording, a home or a diagnostic holds the scope.
+- `FirmwareUpdateRefusedError`: `'needs_lvp_not_confirmed'`, `'not_released'`, `'board_absent'`, `'no_package'` or `'another_board_unfinished'`, as `request_firmware_update`, for the first board refused, its `board`. Nothing is recorded.
+- `BoardBootloaderError`: `'two_boards'` or `'drive_not_read'`: which motor board is meant cannot be told. Nothing is recorded.
+- `InstallationFileError`: `'installation_file_unusable'`, the firmware this LumaViewPro carries cannot be read, or is not what its manifest states. Nothing is recorded.
+- `FirmwareUpdateRecordError`: `'firmware_update_record_unusable'`, the motor board's record there before could not be read, and nothing is recorded; or a request, its `board`'s, could not be recorded, and one recorded before it waits (`FirmwareOffer.waiting`).
+
+**Outcomes by REST status**
+
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError): [`not_released`](#reason-not_released), [`board_absent`](#reason-board_absent), [`another_board_unfinished`](#reason-another_board_unfinished); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`missing_key`](#reason-missing_key), [`not_offered`](#reason-not_offered); [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError): [`needs_lvp_not_confirmed`](#reason-needs_lvp_not_confirmed), [`no_package`](#reason-no_package)
 - 500: [`BoardBootloaderError`](#BoardBootloaderError): [`two_boards`](#reason-two_boards), [`drive_not_read`](#reason-drive_not_read); [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable); [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError): [`firmware_update_record_unusable`](#reason-firmware_update_record_unusable)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -12780,7 +12828,7 @@ What an update of a board would install, and whether it may be asked for now.
 - <a id="FirmwareOffer.installed"></a>`installed`: `str | None` -- The firmware the board stated when it came up: a 5.0 board's build, else the 3.0 firmware's version, else the field firmware's date, or `'original'` where it states no date either; None when no firmware answered.
 - <a id="FirmwareOffer.needs_lvp"></a>`needs_lvp`: `str` -- The first LumaViewPro version that drives the board once it runs that build; a request names it as confirmed.
 - <a id="FirmwareOffer.package_build"></a>`package_build`: `str` -- The build the update installs, the one this LumaViewPro carries.
-- <a id="FirmwareOffer.refusal"></a>`refusal`: `FirmwareUpdateRefusedError | BoardBootloaderError | None` -- Why a request would be refused now, when it would be for the update itself (`'not_released'`) or for its board: the motor board of the update in `waiting` is gone or is another, or which motor board is meant cannot be told. None otherwise. Who holds the scope or the control session is not judged here.
+- <a id="FirmwareOffer.refusal"></a>`refusal`: `FirmwareUpdateRefusedError | BoardBootloaderError | None` -- Why a request would be refused now, when it would be for the update itself (`'not_released'`) or for its board: the board is gone, the motor board connected is not the one of the update in `waiting`, or which motor board is meant cannot be told. None otherwise. Who holds the scope or the control session is not judged here.
 - <a id="FirmwareOffer.update_at_start"></a>`update_at_start`: `UpdateAtStart | None` -- What the install at this session's start ended in; None when none ran.
 - <a id="FirmwareOffer.waiting"></a>`waiting`: `FirmwareUpdateRequest | None` -- The update asked for and waiting for the next start, or a motor board's that a start began and that did not finish (`begun`), which no start installs until it is asked for again; None when there is neither.
 
@@ -12788,7 +12836,7 @@ What an update of a board would install, and whether it may be asked for now.
 ## `lumascope.FirmwareUpdateRequest`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update).  
+Returned by: [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update), [`ScopeSession.request_firmware_updates`](#ScopeSession.request_firmware_updates).  
 Held in: [`FirmwareOffer.waiting`](#FirmwareOffer.waiting).
 
 An update asked for, as recorded for the next start, and how far a motor board's has come.
@@ -16464,8 +16512,8 @@ never from a header naming another.
 - `bound`: The application is served on `rest_api`'s own address and port, as `build_server` serves it. A request whose `Host` names another is then refused `wrong_host`, and one a page from another site sent `foreign_origin`, before any route sees it, so no web page the user opens can drive the scope. A host that mounts the application in its own server, or a test client, leaves it False: it is not served at that address.
 
 A member the installation serves only when a `rest_api` key is true
--- `request_firmware_update` and `withdraw_firmware_update`, by
-`rest_api.allow_firmware_update` -- is refused
+-- `request_firmware_update`, `request_firmware_updates` and
+`withdraw_firmware_update`, by `rest_api.allow_firmware_update` -- is refused
 `not_allowed_on_this_server` while it is false.
 
 **Raises**
@@ -16742,9 +16790,9 @@ darkfield is transmitted light on a dark field.
 <a id="Board"></a>
 ### `lumascope.Board`
 
-Returned by: [`Lumascope.unconnected_parts`](#Lumascope.unconnected_parts).  
+Returned by: [`Lumascope.unconnected_parts`](#Lumascope.unconnected_parts), [`ScopeSession.request_firmware_updates`](#ScopeSession.request_firmware_updates).  
 Held in: [`DisconnectFailure.board`](#DisconnectFailure.board), [`FirmwareOffer.board`](#FirmwareOffer.board), [`PartStatus.board`](#PartStatus.board), [`ProtocolRunRefusedError.unconnected_parts`](#ProtocolRunRefusedError.unconnected_parts), [`RunOutcome.unconnected_parts`](#RunOutcome.unconnected_parts), [`SimulatedScope.boards_without_firmware`](#SimulatedScope.boards_without_firmware).  
-Taken by: [`ScopeSession.firmware_offer`](#ScopeSession.firmware_offer), [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start), [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update), [`ScopeSession.withdraw_firmware_update`](#ScopeSession.withdraw_firmware_update), [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies).
+Taken by: [`ScopeSession.firmware_offer`](#ScopeSession.firmware_offer), [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start), [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update), [`ScopeSession.request_firmware_updates`](#ScopeSession.request_firmware_updates), [`ScopeSession.withdraw_firmware_update`](#ScopeSession.withdraw_firmware_update), [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies).
 
 A board a scope is brought up from, in the order bring-up connects them.
 
@@ -20699,6 +20747,7 @@ Each member's route. The server also answers routes of its own, which no member 
 | `POST` | `/api/v1/rename_step` | [`ScopeSession.rename_step`](#ScopeSession.rename_step) |
 | `POST` | `/api/v1/renew_control` | [`ScopeSession.renew_control`](#ScopeSession.renew_control) |
 | `POST` | `/api/v1/request_firmware_update` | [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update) |
+| `POST` | `/api/v1/request_firmware_updates` | [`ScopeSession.request_firmware_updates`](#ScopeSession.request_firmware_updates) |
 | `POST` | `/api/v1/retire_set_aside_settings` | [`ScopeSession.retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) |
 | `POST` | `/api/v1/save_all_bookmarks` | [`ScopeSession.save_all_bookmarks`](#ScopeSession.save_all_bookmarks) |
 | `POST` | `/api/v1/save_bookmark` | [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark) |

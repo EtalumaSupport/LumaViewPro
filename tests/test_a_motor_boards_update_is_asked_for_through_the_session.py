@@ -6,13 +6,12 @@ The contract is the motor half of the session's ``firmware_offer``,
 found on USB, whatever its firmware does: by its port, whose listing gives
 its chip id, or on the drive its bootloader serves, which gives none. A
 scope whose model has no EL-0940 motor board is offered nothing whatever is
-on USB (``no_package``), and so is one whose board is gone
-(``board_absent``), unless an update of it is recorded, which can then still
-be withdrawn. Where two boards could be meant, or the board there is not the
-one whose update did not finish, the offer states the refusal the request
-raises. An update that changed its board is, asked for again, finished with
-what its first try kept; withdrawn, it is told with where the board's files
-are.
+on USB (``no_package``), unless an update of it is recorded, which can then
+still be withdrawn. Where the board is gone (``board_absent``), two boards
+could be meant, or the board there is not the one whose update did not
+finish, the offer states the refusal the request raises. An update that
+changed its board is, asked for again, finished with what its first try
+kept; withdrawn, it is told with where the board's files are.
 
 What the next start does with a request is
 ``tests/test_a_motor_boards_update_is_finished_or_told_at_the_start.py``'s,
@@ -181,7 +180,7 @@ def test_a_model_with_no_el_0940_motor_board_is_offered_nothing_for_a_pico_on_us
         assert _ask(session).uid == STUB_UID
 
 
-def test_a_board_gone_is_offered_nothing_but_a_recorded_update_which_can_be_withdrawn(
+def test_a_board_gone_is_offered_as_absent_and_its_recorded_update_can_be_withdrawn(
     board, root, monkeypatch
 ):
     with _session(root) as session:
@@ -194,7 +193,8 @@ def test_a_board_gone_is_offered_nothing_but_a_recorded_update_which_can_be_with
 
         assert (offer.waiting, offer.package_build) == (recorded, STUB_BUILD)
         assert offer.refusal.reason == refused == 'board_absent'
-        assert session.firmware_offer(Board.MOTOR) is None
+        left = session.firmware_offer(Board.MOTOR)
+        assert (left.waiting, left.refusal.reason) == (None, 'board_absent')
         assert _refused(session) == 'board_absent'
 
 

@@ -281,8 +281,8 @@ def build_app(session: ScopeSession, *, bound: bool = False) -> fastapi.FastAPI:
             client, leaves it False: it is not served at that address.
 
     A member the installation serves only when a ``rest_api`` key is true
-    -- ``request_firmware_update`` and ``withdraw_firmware_update``, by
-    ``rest_api.allow_firmware_update`` -- is refused
+    -- ``request_firmware_update``, ``request_firmware_updates`` and
+    ``withdraw_firmware_update``, by ``rest_api.allow_firmware_update`` -- is refused
     ``not_allowed_on_this_server`` while it is false.
 
     Raises:
