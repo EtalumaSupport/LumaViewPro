@@ -38,8 +38,8 @@ GOLDEN = [
     '[HANDLE METRICS] handles=1234 | open_files=17',
     '[THREAD METRICS] count=9 | MainThread=1, ThreadPoolExecutor=2, scope_display=1',
     '[THREAD CPU] total=35.8% | MainThread=31.5% scope_display=4.2%',
-    '[GPU METRICS] util=7.5% (3d=5.2%) | all_3d=61.5% (2 unread) | shared_mem=123 MB'
-    ' | dedicated_mem=46 MB',
+    '[GPU METRICS] util=7.5% (3d=5.2%) | all_3d=61.5% (own 4.1%, 2 unread)'
+    ' | shared_mem=123 MB | dedicated_mem=46 MB',
     '[GC METRICS] blocks=456789 | gen0=101 gen1=12 gen2=3',
     '[SWAP METRICS] used=2.3 GB (11.1%)',
     '[PROCESS IO] read=1600.0 MB | write=3200.0 MB | read_rate=10.00 MB/s | write_rate=20.00 MB/s',
@@ -171,7 +171,7 @@ def host(monkeypatch, tmp_path, sim_scope):
     monkeypatch.setattr(
         common_utils,
         'query_gpu_metrics',
-        lambda: common_utils.GpuReading(7.5, 5.25, 61.5, 2, 123.4, 45.6),
+        lambda: common_utils.GpuReading(7.5, 5.25, 61.5, 4.1, 2, 123.4, 45.6),
     )
     pdh_mb = {
         'standby_normal_bytes': 1000,
@@ -411,12 +411,12 @@ def test_a_gpu_instance_that_fails_is_named_in_its_field(caplog, host, monkeypat
         common_utils,
         'query_gpu_metrics',
         lambda: common_utils.GpuReading(
-            common_utils.CounterFailed(0xC0000BBA), 5.25, None, 0, 123.4, None
+            common_utils.CounterFailed(0xC0000BBA), 5.25, None, None, 0, 123.4, None
         ),
     )
     assert _line(_tick(caplog, host), 'GPU METRICS') == (
         logging.WARNING,
-        '[GPU METRICS] util=unavailable: 0xc0000bba (3d=5.2%) | all_3d=NA% (0 unread)'
+        '[GPU METRICS] util=unavailable: 0xc0000bba (3d=5.2%) | all_3d=NA% (own NA%, 0 unread)'
         ' | shared_mem=123 MB | dedicated_mem=NA MB',
     )
 
@@ -499,6 +499,7 @@ def test_the_gpu_reading_sums_this_processs_instances_and_names_a_failed_one(mon
         util_total_percent=7.5,
         util_3d_percent=5.0,
         all_3d_percent=95.0,
+        own_of_all_3d_percent=5.0,
         all_3d_unread=0,
         shared_mem_mb=common_utils.CounterFailed(0xC0000BC6),
         dedicated_mem_mb=None,
@@ -529,6 +530,10 @@ def test_every_programs_use_is_of_the_card_lumaviewpro_uses_most(monkeypatch):
         ],
     )()
     assert reading.all_3d_percent == 32.0
+    # Its own share is of that card alone, so the two compare: ``util_3d``
+    # adds the cards, as on a laptop that draws on one and shows on the other.
+    assert reading.own_of_all_3d_percent == 12.0
+    assert reading.util_3d_percent == 15.0
 
 
 def test_with_two_cards_and_neither_used_no_card_is_guessed(monkeypatch):
@@ -540,7 +545,7 @@ def test_with_two_cards_and_neither_used_no_card_is_guessed(monkeypatch):
             (False, f'{_CARD}eng_0_engtype_3D', 0, 40.0),
         ],
     )()
-    assert reading.all_3d_percent is None
+    assert (reading.all_3d_percent, reading.own_of_all_3d_percent) == (None, None)
 
 
 class _Display:
