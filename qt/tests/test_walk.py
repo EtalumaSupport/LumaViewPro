@@ -57,6 +57,18 @@ def test_a_stop_ends_the_launch_with_the_exit_question_up():
 
 
 @pytest.mark.native_windows
+def test_a_walk_that_closes_the_window_is_done_only_once_it_is_closing():
+    """Answered, the close ends the program; left with its question up, the walk stops and ends it, exit 1."""
+    done, said, _pictures = _run([{'do': 'close'}, {'do': 'answer', 'button': 'Confirm Exit'}])
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert said[-1].endswith('walk.json: done'), said
+    left, said, pictures = _run([{'do': 'close'}])
+    assert left.returncode == 1, left.stderr[-3000:]
+    assert "a box is open ('Confirm Exit'); answer it first" in said[-2], said
+    assert pictures == ['stopped_at_step_1.png']
+
+
+@pytest.mark.native_windows
 def test_a_stop_ends_the_launch_with_a_typed_value_refused():
     """A refused value stops the window's own close; the walk ends the program all the same."""
     done, said, pictures = _run(

@@ -21,7 +21,7 @@ import types  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QComboBox  # noqa: E402
 
 from qt import file_dialogs, modality  # noqa: E402
 from qt.tests.in_process import drain_redraws, pump_until  # noqa: E402
@@ -215,6 +215,30 @@ def test_an_open_list_and_a_window_of_its_own_are_in_their_pictures_and_refuse_t
     assert walk(_press('CLOSE_ADVANCED_SETTINGS')).outcome == 'done'
     unlisted = walk({'do': 'select', 'path': 'IMAGE_MODE', 'value': '9-bit'})
     assert "IMAGE_MODE has no '9-bit' to pick" in unlisted.outcome
+
+
+def test_a_list_closed_under_a_select_is_opened_again_and_the_value_taken(lvp, walk):
+    """As the system closes it when a person clicks in another program: the pick is made, not lost."""
+    lvp.window.select_panel('Microscope Settings')
+    (mode,) = (
+        box
+        for box in lvp.window.findChildren(QComboBox)
+        if box.accessibleIdentifier() == 'IMAGE_MODE'
+    )
+    value = next(mode.itemText(row) for row in range(mode.count()) if row != mode.currentIndex())
+    closed = []
+
+    def close_the_first_list():
+        if mode.view().isVisible():
+            mode.hidePopup()
+            closed.append(True)
+            timer.stop()
+
+    timer = QTimer()
+    timer.timeout.connect(close_the_first_list)
+    timer.start(20)
+    done = walk({'do': 'select', 'path': 'IMAGE_MODE', 'value': value})
+    assert (done.outcome, closed, mode.currentText()) == ('done', [True], value)
 
 
 def test_an_unattended_walk_ends_the_program_whatever_stopped_it(walk, monkeypatch):

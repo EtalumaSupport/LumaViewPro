@@ -17,6 +17,8 @@ What each action does here:
 
 - ``press``, ``type``, ``select``: on the control named. ``type`` replaces
   what the box holds and leaves the box, unless ``commit`` is false.
+  ``select`` opens the list again when something else closed it, and is
+  done once the control took the pick.
 - ``answer``: presses a button by its words, in the box on top or, with no
   box up, in the notice strip.
 - ``choose``: a press whose file picker is answered ahead
@@ -31,7 +33,9 @@ What each action does here:
   window named; ``<name>_LIST`` is a control's open list.
 - ``read``: logs what a control shows, in the words of ``_READS``.
 - ``hold`` holds the UI thread, ``inject`` calls a simulator fault, ``close``
-  is the window's close button, ``quit`` ends the program.
+  is the window's close button, ``quit`` ends the program. A walk with a
+  ``close`` and no ``quit`` is done once the window is closing: the question
+  a close asks is the walk's to answer.
 
 Before step 1 the notices bring-up raised are closed, unless step 1 is
 ``keep_startup_notices``.
@@ -243,6 +247,9 @@ class Walk:
 
     def _perform(self, step: dict) -> Iterator[float]:
         yield from getattr(self, f'_{step["do"]}')(step)
+        last = self._number == len(self._steps)
+        if last and unattended(self._steps) and not ends_in_quit(self._steps):
+            yield from self._see_the_close_begin()
 
     def _resume(self) -> None:
         # Step 0 is what comes before step 1.
@@ -290,7 +297,7 @@ class Walk:
             file_dialogs.answer_by(None)
             return
         if done:
-            # A walk that pressed close, and no quit, leaves the close to end the program.
+            # With no quit, the close that has begun ends the program.
             if ends_in_quit(self._steps):
                 self._end(0)
             return
@@ -370,30 +377,53 @@ class Walk:
         box = self._control(name)
         if not isinstance(box, QComboBox):
             raise WalkStepError(f'{name} is not a drop-down')
-        # Open already when a shot of the list came before.
-        if not box.view().isVisible():
-            yield from self._click(box, name)
-            yield from self._until(lambda: box.view().isVisible(), f'{name}: its list did not open')
         row = box.findText(value)
         # A maker's name heads the objectives under it and is no choice.
         if row < 0 or not box.model().index(row, box.modelColumn()).flags() & (
             Qt.ItemFlag.ItemIsSelectable
         ):
-            box.hidePopup()
             has = [box.itemText(index) for index in range(box.count())]
             raise WalkStepError(f'{name} has no {value!r} to pick; it lists {has}')
+        view = box.view()
+        deadline = time.monotonic() + _ANSWER_TIMEOUT_S
+        # The system closes an open list under a walk, as when a person clicks
+        # in another program: it is opened again, as a person would.
+        while not (yield from self._bring_the_mouse_to_the_row(box, name, row)):
+            if time.monotonic() > deadline:
+                raise WalkStepError(f'{name}: its list did not stay open')
+        taken: list[int] = []
+        box.activated.connect(taken.append)
+        try:
+            self._send_a_press(view.viewport(), self._row_spot(box, row), f'{name}: {value!r}')
+            yield from self._until(lambda: not view.isVisible(), f'{name}: its list did not close')
+        finally:
+            if shiboken6.isValid(box):
+                box.activated.disconnect(taken.append)
+        if taken != [row]:
+            raise WalkStepError(f'{name} did not take {value!r}')
+
+    def _bring_the_mouse_to_the_row(self, box: QComboBox, name: str, row: int) -> Iterator[float]:
+        """Open ``box``'s list where it is not, and move the mouse to ``row``; whether the list is still open."""
+        view = box.view()
+        # Open already when a shot of the list came before.
+        if not view.isVisible():
+            yield from self._click(box, name)
         # A list takes the release of the press that opened it for no pick, for this long.
         yield QApplication.doubleClickInterval() / 1000 + _POLL_S
+        view.scrollTo(box.model().index(row, box.modelColumn(), box.rootModelIndex()))
+        yield _POLL_S
+        if view.isVisible():
+            self._move_the_mouse(view.viewport(), self._row_spot(box, row))
+            yield _POLL_S
+        return view.isVisible()
+
+    @staticmethod
+    def _row_spot(box: QComboBox, row: int) -> QPoint:
+        """Where a person presses ``row`` in ``box``'s open list."""
         view = box.view()
         index = box.model().index(row, box.modelColumn(), box.rootModelIndex())
-        view.scrollTo(index)
-        yield _POLL_S
         # A row is as wide as its words want, which may be wider than the list shows.
-        spot = (view.visualRect(index) & view.viewport().rect()).center()
-        self._move_the_mouse(view.viewport(), spot)
-        yield _POLL_S
-        self._send_a_press(view.viewport(), spot, f'{name}: {value!r}')
-        yield from self._until(lambda: not view.isVisible(), f'{name}: its list did not close')
+        return (view.visualRect(index) & view.viewport().rect()).center()
 
     def _answer(self, step: dict) -> Iterator[float]:
         words = step['button']
@@ -516,6 +546,19 @@ class Walk:
     def _close(self, _step: dict) -> Iterator[float]:
         self._window.close()
         yield from ()
+
+    def _see_the_close_begin(self) -> Iterator[float]:
+        """Wait until the window is closing, which ends the program; a question left up, or no close at all, is a stop."""
+        deadline = time.monotonic() + _ANSWER_TIMEOUT_S
+        while self._window.isVisible():
+            top = modality.held_by()
+            if isinstance(top, ClosingBox):
+                return
+            if top is not None and not isinstance(top, _GO_BY_THEMSELVES):
+                raise WalkStepError(_answer_it_first(top))
+            if time.monotonic() > deadline:
+                raise WalkStepError(f'the window was not closing after {_ANSWER_TIMEOUT_S:g} s')
+            yield _POLL_S
 
     def _quit(self, _step: dict) -> Iterator[float]:
         # The last step, always; ``_finish`` ends the program.
