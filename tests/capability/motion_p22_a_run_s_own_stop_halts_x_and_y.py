@@ -1,4 +1,4 @@
-"""Motion P22: a run's own stop, `halt`, brings X and Y to rest short of their targets, with Z down throughout.
+"""Motion P22: a run's own stop, its move's `stop()`, brings X and Y to rest short of their targets, with Z down throughout.
 
 The engineering plugin's Board Tests measure the same stop, but they also
 drive Z over 90 % of its travel, which a mounted objective under a mounted
@@ -7,8 +7,8 @@ target does not allow. Here Z never rises for the measurement:
 1. Z homes alone, before the turret or the stage moves.
 2. The startup motion homes the rest, and Z goes back to 0.
 3. X, then Y, starts for the far end of its travel and is halted on the way,
-   under a diagnostic's claim, as Board Tests halt it. Each must come to rest
-   short of its target, and stay there.
+   under a diagnostic's claim, by its own `stop()`, as Board Tests stop it.
+   Each must come to rest short of its target, and stay there.
 4. X, Y and then Z go back to where the board said they were before the first
    home, if `--expect=X,Y,Z` (um) says the same; otherwise Z stays at 0.
 
@@ -53,12 +53,12 @@ def _halt_on_the_way(motion, axis):
     name = f'{axis.lower()}_um'
     _require_z_down(motion)
     motion.move_xy(**{name: near})
-    motion.start_move_xy(**{name: far})
+    move = motion.start_move_xy(**{name: far})
     time.sleep(HALT_AFTER_S)
     asked_at = motion._driver.current_pos(axis)
     asked = time.monotonic()
-    motion.halt()
-    figure(f'{axis}: halt() returned after s', round(time.monotonic() - asked, 3))
+    move.stop()
+    figure(f'{axis}: stop() returned after s', round(time.monotonic() - asked, 3))
     motion.wait_until_finished_moving(timeout_s=10.0)
     rest = motion._driver.current_pos(axis)
     time.sleep(SETTLE_READ_S)

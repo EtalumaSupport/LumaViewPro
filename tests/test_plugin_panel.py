@@ -774,17 +774,22 @@ def test_a_press_of_stop_takes_the_setup_question_down_and_the_run_ends_stopped(
     panels.remove_panel_state_listener(heard)
 
 
-def test_a_run_that_halts_its_own_moves_under_its_claim_is_not_stopped(sim_session):
-    def halts(inputs):
+def test_a_run_that_stops_its_own_move_is_not_stopped_and_moves_again(sim_session):
+    home_sim_scope(sim_session.scope)
+    motion = sim_session.scope.motion
+
+    def stops_its_move(inputs):
         with sim_session.diagnostic_claim():
-            sim_session.scope.motion.halt()
-        return PanelRunResult('halted')
+            motion.start_move_xy(x_um=60000.0).stop()
+            motion.move_xy(x_um=20000.0)
+        return PanelRunResult('moved again')
 
-    panels = _load(sim_session, ('halts', _one_run_panel(halts)))
-    started = panels.start_run('halts', 'go', {})
+    panels = _load(sim_session, ('stops', _one_run_panel(stops_its_move)))
+    started = panels.start_run('stops', 'go', {})
 
-    assert started.result(timeout=_WAIT_S).message == 'halted'
-    assert panels.panel_state('halts').last_end is PanelRunEnd.DONE
+    assert started.result(timeout=_WAIT_S).message == 'moved again'
+    assert motion.get_current_position('X') == pytest.approx(20000.0, abs=1.0)
+    assert panels.panel_state('stops').last_end is PanelRunEnd.DONE
 
 
 def test_stop_is_lit_while_a_plugin_run_is_live_its_question_up_and_no_claim_held(sim_session):

@@ -9244,7 +9244,6 @@ run.
 | [`axis_limits`](#MotionAPI.axis_limits) | Get the travel limits for an axis, in um. |
 | [`axis_positions`](#MotionAPI.axis_positions) | Every stage axis's state and its position, or None where the position is not known. |
 | [`floor_focus_z_um`](#MotionAPI.floor_focus_z_um) | The Z, in um, at which the optics focus on the stage floor. |
-| [`halt`](#MotionAPI.halt) | The scope's own stop of every motor move, for a run's end: `stop_motion` without its withholding. |
 | [`home`](#MotionAPI.home) | Home the given target, and wait for it. |
 | [`start_home`](#MotionAPI.start_home) | Start the home `home` runs; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`jog_step_um`](#MotionAPI.jog_step_um) | The jog step for `axis` under the active objective, in um. |
@@ -9460,41 +9459,6 @@ to focus on lies below it, so a focus search starts here, and
 
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
-
-<a id="MotionAPI.halt"></a>
-### `MotionAPI.halt`
-
-```python
-def halt(self) -> None
-```
-
-Marks: in-process.
-
-The scope's own stop of every motor move, for a run's end: `stop_motion` without its withholding.
-
-Sends the STOP as `stop_motion` does and is refused as it is, and
-refused `'axis_absent'` on a scope with no motors, but it
-withholds no move asked before it and ends neither the live run nor
-a manual recording. A run that ended on its own Stop or a fault halts
-its move here and then puts the stage back, and those moves were
-asked at the run's start, before the halt.
-
-Only the activity holding the scope halts it, acting under its
-taking: a stop that ends none of that work is the holder's own,
-and anyone else's stop goes through `stop_motion`, which ends the
-holder's. Refused before anything is sent otherwise -- the scope
-idle, another activity or the controller holding it, an activity
-that has ended, a scope no session has bound.
-
-**Raises**
-
-- `HardwareCommandRefusedError`: `'not_the_activity'`, the caller does not act under the activity holding the scope; `'axis_absent'`, the scope has no motors; else as `stop_motion`.
-- `MotorStopFailedError`: as `stop_motion`.
-
-**Outcomes**
-
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_the_activity`](#reason-not_the_activity), [`axis_absent`](#reason-axis_absent)
-- [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 
 <a id="MotionAPI.home"></a>
 ### `MotionAPI.home`
@@ -10996,8 +10960,8 @@ home asked before it that has not yet begun, from any client and any
 queue: a home still waiting its turn ends stopped, nothing homed.
 It ends the live run and a manual recording and stops a plugin's
 live run, even when the STOP itself is refused or fails: each is
-told to end before the STOP is sent. Work that stops its own moves under
-the claim it holds uses `halt`, which ends none of them. On a
+told to end before the STOP is sent. Work that stops a move of its
+own calls that move's `Operation.stop`, which ends none of them. On a
 scope with no motors the call ends them and sends nothing: there
 is no board to send a STOP to, and nothing moves.
 

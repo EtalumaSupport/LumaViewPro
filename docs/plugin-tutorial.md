@@ -607,9 +607,9 @@ is handed a `PanelRunInputs`:
 - `is_stopping`, and `on_stop(callback)` for a run that has a stop of its own:
   `callback(closing)` is called at Stop, the panel's or the red STOP's from
   any client, and again with `closing` true if LumaViewPro's close comes
-  after. A run that stops its own moves, under the claim it holds, calls
-  `session.scope.motion.halt()`: `stop_motion()` is a person's STOP, and
-  stops the run.
+  after. A run that stops a move of its own calls the `stop()` of the
+  operation that move's start answered: `stop_motion()` is a person's STOP,
+  and stops the run.
 
 It answers a `PanelRunResult`: a `message` for the person and its `outputs`, the
 absolute paths of the files it wrote. A run closes over the session its plugin's `register` was handed, as

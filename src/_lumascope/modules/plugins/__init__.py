@@ -96,7 +96,7 @@ ENTRY_POINT_GROUP = 'lvp.plugins'
 # fail mid-use. A host change the plugin must follow raises the value
 # here, in the same commit, to the plugin version that follows it.
 MINIMUM_PLUGIN_VERSIONS = {
-    'etaluma_engineering': '1.0.270',
+    'etaluma_engineering': '1.0.276',
 }
 
 # Etaluma's bench tool. Once installed it cannot be disabled any other way,
@@ -112,7 +112,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # it runs on as its module's PLUGIN_API_LEVEL_NEEDED, a constant and not a
 # PluginSpec field: a host that does not know a field fails the plugin's
 # import with a TypeError, before it can say which LumaViewPro it needs.
-PLUGIN_API_LEVEL = 417
+PLUGIN_API_LEVEL = 418
 
 
 class PluginsToLoad(enum.StrEnum):

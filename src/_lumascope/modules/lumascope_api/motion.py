@@ -1417,8 +1417,8 @@ class MotionAPI:
         queue: a home still waiting its turn ends stopped, nothing homed.
         It ends the live run and a manual recording and stops a plugin's
         live run, even when the STOP itself is refused or fails: each is
-        told to end before the STOP is sent. Work that stops its own moves under
-        the claim it holds uses ``halt``, which ends none of them. On a
+        told to end before the STOP is sent. Work that stops a move of its
+        own calls that move's ``Operation.stop``, which ends none of them. On a
         scope with no motors the call ends them and sends nothing: there
         is no board to send a STOP to, and nothing moves.
 
@@ -1436,7 +1436,6 @@ class MotionAPI:
         logger.info(f'[SCOPE API ] stop_motion pressed by {current_caller().words}')
         self._stop_motion_while(lambda: True, pressed=True)
 
-    @api(in_process=True)
     def halt(self) -> None:
         """The scope's own stop of every motor move, for a run's end: ``stop_motion`` without its withholding.
 
@@ -1453,6 +1452,10 @@ class MotionAPI:
         holder's. Refused before anything is sent otherwise -- the scope
         idle, another activity or the controller holding it, an activity
         that has ended, a scope no session has bound.
+
+        A seam for the protocol runner's end, not part of the L2 API: the
+        runner's turret and grease moves are waited and answer no operation
+        to stop.
 
         Raises:
             HardwareCommandRefusedError: ``'not_the_activity'``, the caller
