@@ -489,8 +489,9 @@ class FramesSince(typing.NamedTuple):
             picture's as well as a live frame's.
         wait: From the later of the ask and the last hand-over to the screen,
             to the paint's start; None with no paint, as the next two.
-        paint: The paint itself, a call into a busy graphics card included.
-        swap: The paint's end to its hand-over to the screen.
+        paint: The paint itself.
+        swap: The paint's end to its hand-over to the screen. A busy graphics
+            card shows in this or in ``paint``, as its driver waits.
         intervals_ms: The intervals between the live frames drawn, as
             ``DisplayRates.frame_interval_percentiles_ms``, ``max`` over the
             whole stretch; empty when none was drawn.
@@ -738,14 +739,15 @@ def _gpu_line(tick: _Tick) -> str | None:
     # counters -- AMD / Intel / NVIDIA alike). 3D is the OpenGL/Kivy render
     # engine; shared memory is the meaningful figure on an integrated GPU
     # (no dedicated VRAM). all_3d is every program's 3D use of the adapter
-    # LVP draws on: high beside a low 3d, another program has the card.
+    # LVP uses most, own LVP's part of it: far apart, others have the card.
     gpu = common_utils.query_gpu_metrics()
     if gpu is None:
         return None
     return _leveled(
         f'util={_field(gpu.util_total_percent, ".1f", "%")} '
         f'(3d={_field(gpu.util_3d_percent, ".1f", "%")}) | '
-        f'all_3d={_field(gpu.all_3d_percent, ".1f", "%")} ({gpu.all_3d_unread} unread) | '
+        f'all_3d={_field(gpu.all_3d_percent, ".1f", "%")} '
+        f'(own {_field(gpu.own_of_all_3d_percent, ".1f", "%")}, {gpu.all_3d_unread} unread) | '
         f'shared_mem={_field(gpu.shared_mem_mb, ".0f", " MB")} | '
         f'dedicated_mem={_field(gpu.dedicated_mem_mb, ".0f", " MB")}',
         *gpu,
@@ -929,9 +931,11 @@ def _frame_interval_line(tick: _Tick) -> str | None:
 
 def _frame_path_line(tick: _Tick) -> str | None:
     # Where each painted frame's time went. A high wait is the UI thread
-    # busy with other work; a high swap is the screen or the desktop holding
-    # the frame. A high paint is LVP's drawing or a busy graphics card,
-    # which holds the calls into it: read it beside [GPU METRICS] all_3d.
+    # busy with other work. A graphics card busy with another program holds
+    # the frame wherever its driver waits: in swap on Windows (an NVIDIA
+    # laptop, 0.9 s a frame with paint still at 2 ms), in paint on a Mac.
+    # So read a high swap or paint beside [GPU METRICS] all_3d and own; a
+    # high swap with the card free is the screen or the desktop.
     frames = _frames_of(tick)
     if frames is None or not frames.paints:
         return None

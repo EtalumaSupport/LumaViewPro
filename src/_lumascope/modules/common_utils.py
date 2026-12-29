@@ -930,6 +930,9 @@ class GpuReading(NamedTuple):
         all_3d_percent: Every program's 3D use of the one adapter this
             process uses most; None too where that adapter cannot be told
             (this process on none, or idle on several).
+        own_of_all_3d_percent: This process's part of ``all_3d_percent``.
+            ``util_3d_percent`` adds every adapter, and a PC with two can
+            draw on one and show on the other.
         all_3d_unread: The other programs' 3D instances on that adapter whose
             read failed, left out of the sum.
     """
@@ -937,6 +940,7 @@ class GpuReading(NamedTuple):
     util_total_percent: float | CounterFailed | None
     util_3d_percent: float | CounterFailed | None
     all_3d_percent: float | CounterFailed | None
+    own_of_all_3d_percent: float | CounterFailed | None
     all_3d_unread: int
     shared_mem_mb: float | CounterFailed | None
     dedicated_mem_mb: float | CounterFailed | None
@@ -1047,9 +1051,11 @@ class _GpuPdhCountersOnce(_PdhQueryOnce):
             return None
         return [item for item in items if self._pid_tag in item[0]]
 
-    def _all_3d(self, util) -> tuple[float | CounterFailed | None, int]:
-        """``GpuReading``'s ``all_3d_percent`` and ``all_3d_unread``, from
-        every process's ``util`` instances."""
+    def _all_3d(
+        self, util
+    ) -> tuple[float | CounterFailed | None, float | CounterFailed | None, int]:
+        """``GpuReading``'s ``all_3d_percent``, ``own_of_all_3d_percent`` and
+        ``all_3d_unread``, from every process's ``util`` instances."""
         on_adapter: dict[str, list] = {}
         for item in util or []:
             adapter = _GPU_ADAPTER.search(item[0])
@@ -1062,13 +1068,14 @@ class _GpuPdhCountersOnce(_PdhQueryOnce):
                 continue
             use = self._summed(own)
             if isinstance(use, CounterFailed):
-                return use, 0
+                return use, use, 0
             own_use[adapter] = use
         if not own_use or (len(own_use) > 1 and not any(own_use.values())):
-            return None, 0
-        items = on_adapter[max(own_use, key=own_use.get)]
+            return None, None, 0
+        busiest = max(own_use, key=own_use.get)
+        items = on_adapter[busiest]
         read = [item for item in items if item[1] in _PDH_VALID_STATUSES]
-        return self._summed(read), len(items) - len(read)
+        return self._summed(read), own_use[busiest], len(items) - len(read)
 
     @staticmethod
     def _summed(items, engine: str = '', unit: float = 1.0) -> float | CounterFailed | None:
@@ -1097,12 +1104,13 @@ class _GpuPdhCountersOnce(_PdhQueryOnce):
         self._collected()
         every_util = self._every_process('util')
         util = self._of_this_process(every_util)
-        all_3d_percent, all_3d_unread = self._all_3d(every_util)
+        all_3d_percent, own_of_all_3d_percent, all_3d_unread = self._all_3d(every_util)
         mib = 1024 * 1024
         return GpuReading(
             util_total_percent=self._summed(util),
             util_3d_percent=self._summed(util, engine=_ENGINE_3D),
             all_3d_percent=all_3d_percent,
+            own_of_all_3d_percent=own_of_all_3d_percent,
             all_3d_unread=all_3d_unread,
             shared_mem_mb=self._summed(
                 self._of_this_process(self._every_process('shared_mem')), unit=mib
