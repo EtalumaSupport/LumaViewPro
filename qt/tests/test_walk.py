@@ -11,14 +11,20 @@ import json
 import pytest
 
 from _lumascope.modules.lvp_lock import LvpLock
-from qt.testing import make_installation
+from qt.testing import drive_report, make_installation
 
 pytestmark = pytest.mark.slow
 
 _TIMEOUT_S = 90
 
 
-def _run(steps: list[dict], *, held: bool = False, env: dict | None = None):
+def _said(installation) -> list[str]:
+    """The walk's lines in the installation's log."""
+    log = (installation.log_dir / 'lumaviewpro.log').read_text()
+    return [line for line in log.splitlines() if '[WALK ' in line]
+
+
+def _run(steps: list[dict], *, held: bool = False):
     """The finished launch, the walk's lines in its log, and the stop's pictures."""
     installation = make_installation(prefix='lvp_qt_walk_launch_')
     first_copy = LvpLock(lock_port=installation.lock_port) if held else None
@@ -33,11 +39,8 @@ def _run(steps: list[dict], *, held: bool = False, env: dict | None = None):
             f'--walk={walk}',
             background=True,
             timeout_s=_TIMEOUT_S,
-            env=env,
         )
-        log = (installation.log_dir / 'lumaviewpro.log').read_text()
-        said = [line for line in log.splitlines() if '[WALK ' in line]
-        return done, said, [path.name for path in installation.log_dir.glob('*.png')]
+        return done, _said(installation), [path.name for path in installation.log_dir.glob('*.png')]
     finally:
         if first_copy is not None:
             first_copy.close()
@@ -69,13 +72,28 @@ def test_a_stop_ends_the_launch_with_a_typed_value_refused():
     assert pictures == ['stopped_at_step_3.png']
 
 
-def test_a_launch_that_cannot_start_ends_with_no_box_left_waiting():
-    """No OpenGL (the offscreen platform gives none) and a second copy: each is logged and exits 1."""
-    no_opengl, said, _pictures = _run([{'do': 'quit'}], env={'QT_QPA_PLATFORM': 'offscreen'})
-    assert no_opengl.returncode == 1, no_opengl.stderr[-3000:]
-    assert 'not started: OpenGL Not Available' in said[-1], said
-    second, said, _pictures = _run([{'do': 'quit'}], held=True)
-    assert second.returncode == 1, second.stderr[-3000:]
+def test_a_launch_with_no_opengl_ends_with_no_box_left_waiting():
+    installation = make_installation(prefix='lvp_qt_walk_no_opengl_')
+    try:
+        walk = installation.root / 'walk.json'
+        walk.write_text('[{"do": "quit"}]')
+        # The drive's context cannot be created: the offscreen platform alone has OpenGL on Linux.
+        done = installation.run_drive(
+            'no_opengl_drive',
+            f'--walk={walk}',
+            timeout_s=_TIMEOUT_S,
+            env={'QT_QPA_PLATFORM': 'offscreen'},
+        )
+        report = drive_report(done, 'NO_OPENGL_REPORT ')
+        assert (report['exit'], report['boxes']) == (1, [])
+        assert 'not started: OpenGL Not Available' in _said(installation)[-1]
+    finally:
+        installation.remove()
+
+
+def test_a_second_copy_ends_with_no_box_left_waiting():
+    done, said, _pictures = _run([{'do': 'quit'}], held=True)
+    assert done.returncode == 1, done.stderr[-3000:]
     assert 'not started: another copy is running' in said[-1], said
 
 

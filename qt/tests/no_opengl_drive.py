@@ -4,7 +4,7 @@
 Run from an installation's root (``qt.testing.make_installation``), with no
 PYTHONPATH and the offscreen platform:
 
-    python -m qt.tests.no_opengl_drive
+    python -m qt.tests.no_opengl_drive [the launch's further flags]
 
 A stand-in by design: the window's OpenGL context is one that cannot be
 created, as on a remote session or with no graphics driver, since the PC
@@ -97,7 +97,7 @@ if __name__ == '__main__':
         return lock
 
     lvp_lock.take_instance_lock = take_instance_lock
-    code = start_host_here(['--simulate', '--quit-after=0'], background=True)
+    code = start_host_here(['--simulate', '--quit-after=0', *sys.argv[1:]], background=True)
     report = {'exit': code, 'boxes': boxes, 'lock_released': released, 'order': order}
     print(REPORT_MARK + json.dumps(report))
     sys.exit(0)
