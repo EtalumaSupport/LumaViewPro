@@ -15421,7 +15421,7 @@ Called from any thread but the server's own.
 
 **Returns**
 
-True to the call that closed the session this way. False when this call closed nothing, and the host shuts its session down itself: the server is not serving (not started, its start failed, or it has stopped), it was still starting -- it is then told to stop, serves nothing, and is waited for -- or another close was running, which this call waited for.
+True to the call that closed the session this way. False when this call closed nothing, and the host shuts its session down itself: the server is not serving (not started -- its port is then let go, and its `run()` serves nothing -- its start failed, or it has stopped), it was still starting -- it is then told to stop, serves nothing, and is waited for -- or another close was running, which this call waited for.
 
 **Raises**
 

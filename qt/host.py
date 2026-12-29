@@ -58,7 +58,7 @@ from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.plugins import PluginsToLoad
 from _lumascope.modules.scope_session import ScopeSession
-from _lumascope.rest.served import ServedBeside
+from _lumascope.rest.served import START_REST_SERVER, ServedBeside
 from qt.live_view import GL_VERSION_NEEDED
 from qt.dispatch import LoopExceptionHandler, UiHoldWatch, advance_input, install_ui_dispatcher
 from qt.main_window import MainWindow
@@ -394,7 +394,7 @@ class QtHost:
         self.window.objective.start_asking(self._start_questions_settled)
         # A port already taken is reported, and the window runs on without a
         # server.
-        gui_request.run_unasked(lambda: self.rest.start(session), 'START_REST_SERVER')
+        gui_request.run_unasked(lambda: self.rest.start(session), START_REST_SERVER)
         # The last step: from here the loop's handler reports a raise and
         # the window stays up.
         self.loop_handler.started = True

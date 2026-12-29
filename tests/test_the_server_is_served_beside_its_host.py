@@ -7,10 +7,12 @@ switch is told rather than read as on or off. The port, the session's
 ``rest_api.port``, is bound on the host's thread, so a port already taken
 is one ``RestServerNotStartedError`` raised where the start is, kept for
 the window's line, and the host runs on without a server; otherwise the
-server serves the host's own session, on ``127.0.0.1``, on a thread of its
-own, and the session's close runs inside the server's. A server never
-started, off or refused ends the session through the host's shutdown
-directly, once.
+server is built and serves the host's own session, on ``127.0.0.1``, on a
+thread of its own, and the session's close runs inside the server's. A
+server never started, off or refused ends the session through the host's
+shutdown directly, once. A close waits for a build under way, so no open
+port outlives it; a build or a serve that fails is reported once and
+leaves nothing started.
 """
 
 from __future__ import annotations
@@ -21,9 +23,11 @@ import threading
 import httpx
 import pytest
 
+import _lumascope.rest.server
 from _lumascope.modules.exceptions import RestServerNotStartedError
 from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.live_work import SessionLifecycle
+from _lumascope.modules.notification_center import Severity, notifications
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.served import BesideState, ServedBeside
 from tests.settings_fixtures import complete_settings
@@ -198,3 +202,158 @@ def test_the_servers_own_lines_reach_the_log_at_their_own_level(session, monkeyp
         root.setLevel(level)
 
     assert ('uvicorn.error', 'INFO', 'Application startup complete.') in heard, heard
+
+
+class _Held:
+    """A call of the server's thread, held where it is made until released; then the real one runs."""
+
+    def __init__(self, monkeypatch, owner: object, name: str) -> None:
+        self.reached = threading.Event()
+        self.release = threading.Event()
+        real = getattr(owner, name)
+
+        def held(*args, **kwargs):
+            self.reached.set()
+            assert self.release.wait(10), f'{name} was never released'
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, held)
+
+
+@pytest.fixture
+def held_build(monkeypatch):
+    held = _Held(monkeypatch, _lumascope.rest.server, 'build_app')
+    yield held
+    held.release.set()
+
+
+def _port_is_free(port: int) -> bool:
+    try:
+        with socket.create_server((HOST, port)):
+            return True
+    except OSError:
+        return False
+
+
+class _HostsClose:
+    """The host's close: the session's shutdown, with whether the port was free at each."""
+
+    def __init__(self, port: int) -> None:
+        self._port = port
+        self.port_free: list[bool] = []
+
+    def __call__(self, session: ScopeSession) -> None:
+        self.port_free.append(_port_is_free(self._port))
+        session.shutdown()
+
+
+def test_the_start_returns_during_the_build_and_a_client_that_waited_is_answered(
+    session, port, held_build
+):
+    beside = ServedBeside(ScopeSession.shutdown)
+    beside.start(session)
+    try:
+        assert held_build.reached.wait(30)
+        assert beside.state is BesideState.SERVING
+        assert beside.line == f'Serving {HOST}:{port}, HTTP, this computer only'
+        with socket.create_connection((HOST, port), timeout=30) as client:
+            # Connected and asked while nothing serves yet.
+            client.sendall(f'GET /api/v1/status HTTP/1.1\r\nHost: {HOST}:{port}\r\n\r\n'.encode())
+            held_build.release.set()
+            answer = client.recv(64)
+    finally:
+        held_build.release.set()
+        beside.end_session(session)
+
+    assert answer.startswith(b'HTTP/1.1 200')
+
+
+def test_calls_refused_during_the_build_are_refused_from_the_first_client_on(
+    session, port, held_build
+):
+    beside = ServedBeside(ScopeSession.shutdown)
+    beside.start(session)
+    try:
+        assert held_build.reached.wait(30)
+        # Returns with the build still held: the window's thread never waits on it.
+        beside.refuse_calls()
+        held_build.release.set()
+        first = httpx.get(f'http://{HOST}:{port}/api/v1/status', timeout=30)
+    finally:
+        held_build.release.set()
+        beside.end_session(session)
+
+    assert (first.status_code, first.json()['reason']) == (503, 'session_closing')
+
+
+def test_a_close_during_the_build_waits_for_it_and_leaves_the_port_free(session, port, held_build):
+    close = _HostsClose(port)
+    beside = ServedBeside(close)
+    beside.start(session)
+    assert held_build.reached.wait(30)
+    closer = threading.Thread(target=beside.end_session, args=(session,))
+    closer.start()
+    closer.join(0.2)
+    waited = closer.is_alive() and close.port_free == []
+    held_build.release.set()
+    closer.join(30)
+
+    assert waited
+    assert not closer.is_alive()
+    assert close.port_free == [True]
+    assert session.live_work.lifecycle == SessionLifecycle.CLOSED
+
+
+def test_a_close_between_the_build_and_the_serving_leaves_the_port_free(session, port, monkeypatch):
+    held_run = _Held(monkeypatch, _lumascope.rest.server.Server, 'run')
+    close = _HostsClose(port)
+    beside = ServedBeside(close)
+    beside.start(session)
+    try:
+        assert held_run.reached.wait(30)
+        beside.end_session(session)
+    finally:
+        held_run.release.set()
+
+    assert close.port_free == [True]
+    assert session.live_work.lifecycle == SessionLifecycle.CLOSED
+
+
+@pytest.mark.parametrize('fails', ['the build', 'the serving'])
+def test_a_failure_past_the_start_is_reported_once_and_leaves_nothing_started(
+    session, port, monkeypatch, fails
+):
+    def broken(*args, **kwargs):
+        raise RuntimeError(f'{fails} failed')
+
+    async def broken_startup(*args, **kwargs):
+        broken()
+
+    # A stand-in by design: a fault of the server's own, which no simulated scope produces.
+    if fails == 'the build':
+        monkeypatch.setattr(_lumascope.rest.server, 'build_app', broken)
+    else:
+        monkeypatch.setattr(_lumascope.rest.server.Server, 'startup', broken_startup)
+    heard = []
+    told = threading.Event()
+
+    def listen(notification) -> None:
+        if notification.category == 'UI:START_REST_SERVER':
+            heard.append(notification)
+            told.set()
+
+    close = _HostsClose(port)
+    beside = ServedBeside(close)
+    notifications.add_listener(listen, min_severity=Severity.DEBUG)
+    try:
+        beside.start(session)
+        assert told.wait(30)
+        after = (beside.state, beside.reach, beside.line, _port_is_free(port))
+        beside.end_session(session)
+    finally:
+        notifications.remove_listener(listen)
+
+    assert after == (BesideState.NOT_STARTED, None, 'Not started', True)
+    assert len(heard) == 1
+    assert close.port_free == [True]
+    assert session.live_work.lifecycle == SessionLifecycle.CLOSED

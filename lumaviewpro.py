@@ -1155,9 +1155,11 @@ class LumaViewProApp(TooltipMixin, App):
             # Objective and LEDs are set by scope.initialize() during load_settings();
             # the shown channel's settings are applied by the Session's bring-up.
 
+            from _lumascope.rest.served import START_REST_SERVER
+
             # A port already taken is reported, and the window runs on
             # without a server.
-            run_unasked(lambda: self.rest.start(ctx.session), 'START_REST_SERVER')
+            run_unasked(lambda: self.rest.start(ctx.session), START_REST_SERVER)
 
             # The atexit emergency-shutdown hook is registered in Lumascope.__init__
             # so every Lumascope user gets the same safety net automatically.

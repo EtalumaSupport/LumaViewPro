@@ -9,8 +9,8 @@ here, so a host that builds the application itself gets the same reading.
 
 Importing this module imports no third-party package and not the server:
 a window imports ``ServedBeside`` at every launch, and the server (uvicorn,
-FastAPI and the API's class table) is imported by ``ServedBeside.start``
-only when it serves.
+FastAPI and the API's class table) is imported only when it serves, on the
+thread that serves it.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ import urllib.parse
 from collections.abc import Callable
 
 from _lumascope.lib.real_numbers import is_integer_number
+from _lumascope.modules import gui_request
 from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.exceptions import RestServerNotStartedError
 
@@ -34,6 +35,9 @@ if typing.TYPE_CHECKING:
     from _lumascope.rest.server import Server
 
 _log = logging.getLogger('LVP.rest')
+
+START_REST_SERVER: typing.Final = 'START_REST_SERVER'
+"""The label a start is reported under, by the window that asks for it and by the thread that builds and serves."""
 
 _PORT_RANGE = (1024, 65535)
 """The REST server's port, inclusive: above the ones the system reserves."""
@@ -90,6 +94,11 @@ class Served:
     def family(self) -> socket.AddressFamily:
         """The socket family the address is bound with."""
         return socket.AF_INET6 if self.address.version == 6 else socket.AF_INET
+
+    @property
+    def reach(self) -> Reach:
+        """How a client reaches a server on it."""
+        return Reach(str(self.address), self.port, 'http', len(self.allowed_clients))
 
     def admits(self, peer: str | None) -> bool:
         """Whether a client at *peer* is served: every client without an allowlist, else one in it.
@@ -257,6 +266,18 @@ def judged(section: object) -> Served:
     return Served(address, port, clients, frozenset(switched_on))
 
 
+def bound(served: Served) -> socket.socket:
+    """The listening socket *served* names, taken on the caller's thread; a client may connect from here on.
+
+    Raises:
+        RestServerNotStartedError: The address and port could not be taken.
+    """
+    try:
+        return socket.create_server((str(served.address), served.port), family=served.family)
+    except OSError as e:
+        raise RestServerNotStartedError(str(served.address), served.port, e) from e
+
+
 def _address(written: object) -> tuple[_Address | None, str | None]:
     """The address to serve on, or why *written* cannot be one."""
     try:
@@ -326,11 +347,11 @@ def _clients(written: list, address: _Address | None) -> tuple[tuple[_Network, .
 class BesideState(enum.Enum):
     """Where the server beside a window stands, from before its start to the close."""
 
-    # Its start has not run yet.
+    # Its start has not run yet, or the server failed after it.
     NOT_STARTED = 'not_started'
     # ``rest_api.enabled`` is false: nothing serves.
     OFF = 'off'
-    # Serving on its own thread.
+    # Its port is bound: serving on its own thread, or being built there.
     SERVING = 'serving'
     # Its start was refused (``RestServerNotStartedError``): nothing serves.
     REFUSED = 'refused'
@@ -357,8 +378,15 @@ class ServedBeside:
     def __init__(self, shut_down: Callable[[ScopeSession], None]) -> None:
         self._shut_down = shut_down
         self._state = BesideState.NOT_STARTED
-        self._server: Server | None = None
+        self._reach: Reach | None = None
         self._refusal: RestServerNotStartedError | None = None
+        # Holds the server's hand-over from its thread together with the
+        # refusal kept for it, so no refusal falls between the two.
+        self._lock = threading.Lock()
+        self._server: Server | None = None
+        self._refusing_calls = False
+        # Set once the build has ended, however it ended.
+        self._build_ended = threading.Event()
 
     @property
     def state(self) -> BesideState:
@@ -367,8 +395,8 @@ class ServedBeside:
 
     @property
     def reach(self) -> Reach | None:
-        """How a client reaches it while it serves; None otherwise."""
-        return None if self._server is None else self._server.reach
+        """How a client reaches it, from the moment its port is bound; None when nothing serves."""
+        return self._reach
 
     @property
     def refusal(self) -> RestServerNotStartedError | None:
@@ -378,8 +406,10 @@ class ServedBeside:
     @property
     def line(self) -> str:
         """What a window shows of it: where it serves and whom it admits, or that it does not serve."""
-        if self._state is BesideState.SERVING:
-            return f'Serving {self._server.reach}'
+        # Read once: the server's thread takes it away when the server fails.
+        reach = self._reach
+        if reach is not None:
+            return f'Serving {reach}'
         if self._state is BesideState.OFF:
             return 'Off'
         if self._state is BesideState.REFUSED:
@@ -389,47 +419,98 @@ class ServedBeside:
     def start(self, session: ScopeSession) -> None:
         """Serve *session*'s API when ``rest_api.enabled`` is true; false serves nothing.
 
-        Only true serves (``turned_on``). Built by ``build_server``, so a
-        failure is raised here, on the caller's thread, kept for ``line``,
-        and nothing serves. The server's module is imported here, when it
-        is first served, never by a launch that does not serve.
+        Only true serves (``turned_on``). The settings are judged and the
+        port bound here, on the caller's thread, so a refusal is raised
+        here, kept for ``line``, and nothing serves. The server is then
+        imported and built on the thread that serves it, since the caller's
+        is a window's, which the build would hold for seconds; a client that
+        connects meanwhile waits and is answered. A failure past the bind is
+        reported once, and nothing serves.
 
         Raises:
             RestServerNotStartedError: ``rest_api.enabled`` is neither true
-                nor false; or as ``build_server`` raises it.
+                nor false; a ``rest_api`` setting cannot be used; or the
+                address and port could not be taken.
         """
         try:
-            if not turned_on(session.setting('rest_api')):
+            section = session.setting('rest_api')
+            if not turned_on(section):
                 self._state = BesideState.OFF
                 return
-            from _lumascope.rest.server import build_server
-
-            server = build_server(session, shut_down=lambda: self._shut_down(session))
+            served = judged(section)
+            sock = bound(served)
         except RestServerNotStartedError as refused:
             self._refusal = refused
             self._state = BesideState.REFUSED
             raise
-        threading.Thread(target=server.run, name='rest-server', daemon=True).start()
-        self._server = server
+        self._reach = served.reach
         self._state = BesideState.SERVING
-        _log.info(f'[REST     ] Serving {server.reach} beside the window')
+        try:
+            threading.Thread(
+                target=lambda: gui_request.run_unasked(
+                    lambda: self._build_and_serve(sock, served, session), START_REST_SERVER
+                ),
+                name='rest-server',
+                daemon=True,
+            ).start()
+        except BaseException:
+            self._let_go(sock)
+            raise
+
+    def _build_and_serve(self, sock: socket.socket, served: Served, session: ScopeSession) -> None:
+        """Build the server on *sock* and serve until the close; the server's own thread.
+
+        Whatever it raises, the port is let go and nothing stands started
+        before the raise goes on to be reported.
+        """
+        try:
+            from _lumascope.rest.server import server_on
+
+            server = server_on(sock, served, session, shut_down=lambda: self._shut_down(session))
+            with self._lock:
+                if self._refusing_calls:
+                    server.refuse_calls()
+                self._server = server
+            self._build_ended.set()
+            _log.info(f'[REST     ] Serving {served.reach} beside the window')
+            server.run()
+        except BaseException:
+            self._let_go(sock)
+            raise
+        finally:
+            self._build_ended.set()
+
+    def _let_go(self, sock: socket.socket) -> None:
+        """Free the port and stand not started: what was to serve on it failed."""
+        sock.close()
+        self._reach = None
+        self._state = BesideState.NOT_STARTED
 
     def refuse_calls(self) -> None:
         """Refuse every member a client asks from now on, while it serves; nothing otherwise.
 
         A window that acts on the session before its close -- it takes back
         control -- calls this first, so no client's call lands in between.
+        It never waits: during the build it is kept, and the server refuses
+        from its first client on.
         """
-        if self._server is not None:
-            self._server.refuse_calls()
+        with self._lock:
+            self._refusing_calls = True
+            if self._server is not None:
+                self._server.refuse_calls()
 
     def end_session(self, session: ScopeSession) -> None:
         """Close *session*: inside the server's close while it serves, so its clients are answered, else directly.
+
+        A build under way is waited for, so the session is not closed under
+        it and no open port outlives the session.
 
         Raises:
             ScopeDisconnectFailedError: As ``Server.close`` raises it, when
                 the host's close is ``session.shutdown``; a host's own close
                 raises what it raises.
         """
+        if self._state is BesideState.SERVING:
+            self._build_ended.wait()
         if self._server is None or not self._server.close():
             self._shut_down(session)

@@ -39,11 +39,10 @@ import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from _lumascope.modules.api_surface import api, api_fields
-from _lumascope.modules.exceptions import RestServerNotStartedError
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import Closing, build_app
 from _lumascope.rest.jobs import on_a_thread_of_its_own
-from _lumascope.rest.served import Reach, judged
+from _lumascope.rest.served import Reach, Served, bound, judged
 
 _log = logging.getLogger('LVP.rest')
 
@@ -193,8 +192,7 @@ class Server(uvicorn.Server):
         Raises:
             Nothing.
         """
-        served = self.config.app.state.served
-        return Reach(str(served.address), self.config.port, 'http', len(served.allowed_clients))
+        return self.config.app.state.served.reach
 
     async def serve(self, sockets: list[socket.socket] | None = None) -> None:
         with self._lock:
@@ -242,7 +240,8 @@ class Server(uvicorn.Server):
         Returns:
             True to the call that closed the session this way. False when
             this call closed nothing, and the host shuts its session down
-            itself: the server is not serving (not started, its start
+            itself: the server is not serving (not started -- its port is
+            then let go, and its ``run()`` serves nothing -- its start
             failed, or it has stopped), it was still starting -- it is then
             told to stop, serves nothing, and is waited for -- or another
             close was running, which this call waited for.
@@ -262,6 +261,10 @@ class Server(uvicorn.Server):
                 self._state = _Serving.ENDED
             elif state is _Serving.NOT_STARTED:
                 self._state = _Serving.ENDED
+                # Bound since the builder: no serve will close them, and an
+                # open one takes a client's connection and never answers it.
+                for sock in self._sockets or ():
+                    sock.close()
         if state is _Serving.SERVING:
             self._ended.wait()
             if self.close_error is not None:
@@ -353,30 +356,39 @@ def build_server(session: ScopeSession, *, shut_down: Callable[[], None]) -> Ser
             cable not yet plugged in withdraws its address).
     """
     served = judged(session.setting('rest_api'))
+    sock = bound(served)
     try:
-        sock = socket.create_server((str(served.address), served.port), family=served.family)
-    except OSError as e:
-        raise RestServerNotStartedError(str(served.address), served.port, e) from e
-    try:
-        app = build_app(session, bound=True)
-        config = uvicorn.Config(
-            app,
-            host=str(served.address),
-            port=served.port,
-            # No logging configuration of uvicorn's own: its records reach the
-            # host's log at their own level. Its stderr handler would put them
-            # in a GUI's stderr capture, which records every line as a warning.
-            log_config=None,
-            # The peer is the client: no header names another.
-            proxy_headers=False,
-            # Each connection's headers arrive in time, or it is closed. Named,
-            # it is also the one HTTP implementation, whatever else is installed.
-            http=_HeadersInTime,
-            # No connection upgrades past that deadline's protocol.
-            ws='none',
-        )
-        config.load()
+        return server_on(sock, served, session, shut_down=shut_down)
     except BaseException:
         sock.close()
         raise
+
+
+def server_on(
+    sock: socket.socket, served: Served, session: ScopeSession, *, shut_down: Callable[[], None]
+) -> Server:
+    """The server for ``session``'s API on *sock*, which ``bound`` made for *served*.
+
+    The one place a server is configured: ``build_server`` calls it on its
+    caller's thread, the server beside a window on the thread that serves.
+    When it raises, *sock* is still its caller's to close.
+    """
+    app = build_app(session, bound=True)
+    config = uvicorn.Config(
+        app,
+        host=str(served.address),
+        port=served.port,
+        # No logging configuration of uvicorn's own: its records reach the
+        # host's log at their own level. Its stderr handler would put them
+        # in a GUI's stderr capture, which records every line as a warning.
+        log_config=None,
+        # The peer is the client: no header names another.
+        proxy_headers=False,
+        # Each connection's headers arrive in time, or it is closed. Named,
+        # it is also the one HTTP implementation, whatever else is installed.
+        http=_HeadersInTime,
+        # No connection upgrades past that deadline's protocol.
+        ws='none',
+    )
+    config.load()
     return Server(config, session, app.state.closing, shut_down=shut_down, sockets=[sock])
