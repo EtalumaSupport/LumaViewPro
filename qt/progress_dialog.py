@@ -180,7 +180,12 @@ class ProgressDialog(QDialog):
         # A popup the person cancelled may be deleted already, and a timer
         # cannot be given a deleted popup.
         if self._open:
-            QTimer.singleShot(round(seconds * 1000), self, self.dismiss)
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            # Qt's default timer may fire a twentieth of the time early.
+            timer.setTimerType(Qt.TimerType.PreciseTimer)
+            timer.timeout.connect(self.dismiss)
+            timer.start(round(seconds * 1000))
 
     def _pressed(self) -> None:
         if self._stop is None:
