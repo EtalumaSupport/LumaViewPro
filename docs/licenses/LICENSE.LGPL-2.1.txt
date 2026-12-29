@@ -9,6 +9,9 @@ under the GNU Lesser General Public License, version 2.1 or later:
     folder
   - python-libusb1 (https://github.com/vpelletier/python-libusb1) — a
     pure-Python binding to libusb-1.0, bundled as Python modules
+  - GNU libiconv (https://www.gnu.org/software/libiconv/) and LAME
+    (https://lame.sourceforge.io/, under version 2 or later) — bundled via
+    the PyAV wheel, unmodified by Etaluma, Inc.
 
 FFmpeg is dynamically linked from LumaViewPro's bundled copy of PyAV. The
 FFmpeg shared libraries (e.g. avcodec-*.dll, avformat-*.dll, avutil-*.dll,
