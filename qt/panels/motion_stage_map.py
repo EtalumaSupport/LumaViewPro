@@ -34,6 +34,7 @@ from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPainterPath, QPaintEve
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from _lumascope.modules.common_utils import DEFAULT_STAGE_TRAVEL_UM
+from _lumascope.modules.live_work import SessionLifecycle
 from _lumascope.modules.lumascope_api.runtime_state import PlateWell
 from _lumascope.modules.scope_parts import Board
 
@@ -95,7 +96,7 @@ class StageMap(QWidget):
         # The drawn plate (outline, reach, wells), redrawn only when what it
         # was drawn from changes: the key is every input it was drawn from.
         self._plate_key: tuple | None = None
-        self._plate_pixmap: QPixmap | None = None
+        self._plate_pixmap = QPixmap()
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.setMinimumHeight(160)
         self.setCursor(Qt.CursorShape.CrossCursor)
@@ -143,6 +144,10 @@ class StageMap(QWidget):
         )
 
     def _plate_picture(self, labware: Labware, fit: _Fit) -> QPixmap:
+        # A closing session refuses the reach before its boards read as
+        # disconnected, so the plate stays as last drawn.
+        if self._session.live_work.lifecycle != SessionLifecycle.OPEN:
+            return self._plate_pixmap
         reach = self._reach_mm(labware)
         key = (
             labware.id,
@@ -151,7 +156,7 @@ class StageMap(QWidget):
             self.devicePixelRatioF(),
             None if reach is None else reach.getCoords(),
         )
-        if key == self._plate_key and self._plate_pixmap is not None:
+        if key == self._plate_key:
             return self._plate_pixmap
         ratio = self.devicePixelRatioF()
         pixmap = QPixmap(int(self.width() * ratio), int(self.height() * ratio))
@@ -200,9 +205,15 @@ class StageMap(QWidget):
         return pixmap
 
     def paintEvent(self, event: QPaintEvent) -> None:
+        # Ended on every way out: a raise keeps this frame, and a painter left
+        # open in it is destroyed when Python collects the raise, on any
+        # thread, which ends the process.
+        with QPainter(self) as painter:
+            self._draw(painter)
+
+    def _draw(self, painter: QPainter) -> None:
         labware = self._labware()
         fit = self._fit(labware)
-        painter = QPainter(self)
         painter.drawPixmap(0, 0, self._plate_picture(labware, fit))
         self._draw_steps(painter, labware, fit)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
