@@ -187,13 +187,16 @@ def _series(scope, label, settings, gain_db, exposure_ms, light=None):
     camera.set_exposure_ms(exposure_ms)
     time.sleep(0.5)
     credits = []
-    armed = threading.Event()
+    armed_at_seq = None
     full = threading.Event()
     lock = threading.Lock()
 
     def on_frame(frame):
         with lock:
-            if not armed.is_set():
+            # As the capture's wait counts: a frame the driver had when the
+            # arm was recorded is not one of its frames, however late the
+            # host delivers it.
+            if armed_at_seq is None or frame.seq <= armed_at_seq:
                 return
             credits.append(Credit.of(frame, Counter.DELIVERY))
             if len(credits) >= frames_under_the_arm:
@@ -205,11 +208,10 @@ def _series(scope, label, settings, gain_db, exposure_ms, light=None):
         if light is not None:
             scope.illumination.led_on(*light)
         camera.set_auto_gain(CameraAutoMode.CONTINUOUS, settings)
-        # Counted from when the arm's write returns, as the capture's wait
-        # counts from the change the write records; a frame delivered from
-        # here may still have been exposed before the loop moved.
+        # A frame numbered from here may still have been exposed before the
+        # loop moved.
         with lock:
-            armed.set()
+            armed_at_seq = scope.imaging.recorded_changes()[FrameValiditySource.AUTO_GAIN].at_seq
         deadline = frames_under_the_arm * (settings.max_exposure_ms / 1000.0 + 0.2) + 10.0
         full.wait(deadline)
     finally:
