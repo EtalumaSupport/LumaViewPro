@@ -30,7 +30,8 @@ PySide6 hands it there and the event loop goes on. ``LoopExceptionHandler``
 is that hook, the Qt host's one handler for what no call caught, the policy
 the Kivy host's main-loop handler holds: before the start has finished a
 raise is a start that failed and ends the application through the crash
-hook; after it, LVP's own raise is reported unasked and the window stays up.
+hook, kept so the launch can tell the person why; after it, LVP's own raise
+is reported unasked and the window stays up.
 """
 
 from __future__ import annotations
@@ -69,14 +70,26 @@ class LoopExceptionHandler:
     step. Before it, and for anything not an ``Exception`` at any time, the
     crash hook records the raise and the application ends. After it, the
     raise is reported unasked under ``UI:UNCAUGHT`` and the loop goes on.
+
+    ``start_failure`` is the first ``Exception`` that ended the start, the
+    one the person is told; None while there is none.
     """
 
     def __init__(self) -> None:
         self.started = False
+        self.start_failure: Exception | None = None
         self._crash_hook = sys.excepthook
 
     def install(self) -> None:
         sys.excepthook = self
+
+    def uninstall(self) -> None:
+        """Give ``sys.excepthook`` back to the crash hook, once the loop has ended.
+
+        A box shown after the loop runs a loop of its own, which this
+        handler's exit would end before the box was read.
+        """
+        sys.excepthook = self._crash_hook
 
     def __call__(self, kind, value, traceback) -> None:
         if self.started and isinstance(value, Exception):
@@ -84,6 +97,8 @@ class LoopExceptionHandler:
 
             ScopeSession.report_uncaught(value)
             return
+        if self.start_failure is None and isinstance(value, Exception):
+            self.start_failure = value
         self._crash_hook(kind, value, traceback)
         app = QCoreApplication.instance()
         if app is not None:

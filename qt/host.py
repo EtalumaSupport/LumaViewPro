@@ -58,6 +58,7 @@ from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.plugins import PluginsToLoad
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.ui_queue import UiDispatcher
 from _lumascope.rest.served import START_REST_SERVER, ServedBeside
 from qt.live_view import GL_VERSION_NEEDED
 from qt.dispatch import LoopExceptionHandler, UiHoldWatch, advance_input, install_ui_dispatcher
@@ -356,9 +357,10 @@ class QtHost:
             if next(pieces, _NO_MORE) is _NO_MORE:
                 then()
                 return
-            QTimer.singleShot(0, turn)
+            QTimer.singleShot(0, self.window, turn)
 
-        QTimer.singleShot(0, turn)
+        # The window's own turns: one still waiting when the window is deleted never runs.
+        QTimer.singleShot(0, self.window, turn)
 
     def _window_built(self, session: ScopeSession) -> None:
         """Start the startup motion, then show the tools; on the UI thread, once the window is built."""
@@ -691,12 +693,8 @@ class QtHost:
         """
         bring_up = self.bring_up
         if not bring_up.done():
-            from _lumascope.modules.ui_queue import UiDispatcher
-
             self._prepare_the_close()
-            ScopeSession.set_ui_dispatcher(
-                UiDispatcher(schedule=lambda func, delay: None, thread=None)
-            )
+            self._end_deliveries()
             bring_up.stop()
         if bring_up.exception() is not None:
             # Reported by the factory, or stopped above: what it had made is
@@ -715,8 +713,17 @@ class QtHost:
             self._prepare_the_close()
         gui_request.run_unasked(lambda: self.rest.end_session(session), 'CLOSE')
 
+    @staticmethod
+    def _end_deliveries() -> None:
+        """Put the dispatcher's ended form in place: what is posted to the UI thread from here on runs nowhere."""
+        ScopeSession.set_ui_dispatcher(UiDispatcher(schedule=lambda func, delay: None, thread=None))
+
     def dispose(self) -> None:
         """Delete the window while the application still exists; after the event loop has returned.
+
+        Nothing of the host runs after it, so a box the launch shows next, in
+        a loop of its own, meets no delivery, tick or hold report meant for
+        the window, and a raise while it is up is recorded and leaves it up.
 
         The live view frees its GL resources first, while its context can
         still be made current; left to the interpreter's own teardown, the
@@ -727,6 +734,9 @@ class QtHost:
         if self.window.live_view is not None:
             self.window.live_view.release_gl()
         self.window.scheduler.shutdown()
+        self.hold_watch.stop()
+        self._end_deliveries()
+        self.loop_handler.uninstall()
         shiboken6.delete(self.window)
 
     def run_when_started(self, use: Callable[[ScopeSession], None]) -> None:

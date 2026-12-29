@@ -97,7 +97,7 @@ if __name__ == '__main__':
         return lock
 
     lvp_lock.take_instance_lock = take_instance_lock
-    code = start_host_here(['--simulate', '--quit-after=0', *sys.argv[1:]], background=True)
+    code = start_host_here(['--simulate', *sys.argv[1:]], background=True)
     report = {'exit': code, 'boxes': boxes, 'lock_released': released, 'order': order}
     print(REPORT_MARK + json.dumps(report))
     sys.exit(0)

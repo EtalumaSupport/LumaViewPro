@@ -19,6 +19,11 @@ macOS's background app, for a check with a person working at the Mac: the
 launch takes nobody's focus and the window stays behind theirs
 (``qt.background``). ``--walk=FILE`` performs the file's steps on the window
 once the start has finished (``qt.walk``).
+
+A start that fails is told in a box of its own once the scope is closed and
+the window gone, and LumaViewPro ends when the box is closed. With
+``--quit-after``, or a walk that ends the app itself, nobody is there to
+close a box, so none is shown and the log says why.
 """
 
 import os
@@ -190,15 +195,20 @@ def _finish_automatically(host, arguments: argparse.Namespace) -> None:
     host.run_when_started(when_started)
 
 
-def _tell_before_the_window(title: str, body: str) -> None:
-    """A critical box shown before the window exists, closed by the person's OK."""
+def _tell_with_no_window(title: str, body: str) -> None:
+    """A critical box shown while there is no window, before it exists or once it is gone; returns at the person's OK."""
     from PySide6.QtWidgets import QMessageBox
 
+    from _lumascope.modules import gui_logger
     from qt import questions
+    from qt.dialog_records import record_shown
 
     box = questions.headed(QMessageBox(), title, body)
     box.setIcon(QMessageBox.Icon.Critical)
+    # Recorded here: the application's record of dialogs goes with the window.
+    record_shown(title, body)
     box.exec()
+    gui_logger.popup_response(title, 'OK')
 
 
 def main(argv: list[str]) -> int:
@@ -238,9 +248,14 @@ def main(argv: list[str]) -> int:
     # Nobody is there to close a box that says why there is no window.
     from _lumascope.modules.walk_file import unattended
 
-    nobody_watches = walk is not None and unattended(walk[1])
-    if instance_lock is None and nobody_watches:
-        logger.warning(f'[WALK      ] {walk[0]}: not started: another copy is running')
+    # How the log names the launch nobody watches; empty when a person does.
+    unwatched = ''
+    if walk is not None and unattended(walk[1]):
+        unwatched = f'[WALK      ] {walk[0]}'
+    elif arguments.quit_after is not None:
+        unwatched = '[LVP Qt    ] --quit-after'
+    if instance_lock is None and unwatched:
+        logger.warning(f'{unwatched}: not started: another copy is running')
         return 1
     if instance_lock is None:
         # Kivy's refusal, in its window and words, so a second launch looks
@@ -295,7 +310,7 @@ def main(argv: list[str]) -> int:
     app.setFont(kivy_font(WINDOW_FONT_PX))
 
     from _lumascope.modules.caller import Caller, calling
-    from _lumascope.modules.notification_center import notifications
+    from _lumascope.modules.notification_center import notifications, outcome_of
     from qt.host import HostOptions, OpenGlNotAvailableError, QtHost
 
     try:
@@ -317,10 +332,10 @@ def main(argv: list[str]) -> int:
     except OpenGlNotAvailableError as no_opengl:
         # Before the window exists: logged once, then told in a box of its own.
         notifications.report_outcome(no_opengl, solicited=False, category='Host')
-        if nobody_watches:
-            logger.warning(f'[WALK      ] {walk[0]}: not started: {no_opengl.title}')
+        if unwatched:
+            logger.warning(f'{unwatched}: not started: {no_opengl.title}')
         else:
-            _tell_before_the_window(no_opengl.title, str(no_opengl))
+            _tell_with_no_window(no_opengl.title, str(no_opengl))
         instance_lock.close()
         return 1
     if arguments.quit_after is not None:
@@ -340,6 +355,16 @@ def main(argv: list[str]) -> int:
     finally:
         host.dispose()
         instance_lock.close()
+    failure = host.loop_handler.start_failure
+    if code and failure is not None:
+        # Last, with the scope closed and the lock released: the box waits
+        # for the person however long, and holds nothing meanwhile.
+        told = outcome_of(failure)
+        title = told.title or 'LumaViewPro Could Not Start'
+        if unwatched:
+            logger.warning(f'{unwatched}: the start failed: {title}')
+        else:
+            _tell_with_no_window(title, told.shown_words)
     logger.info('[LVP Qt    ] LumaViewPro exiting.', extra={'force_error': True})
     return code
 

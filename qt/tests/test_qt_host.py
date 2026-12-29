@@ -681,6 +681,61 @@ def test_a_shutdown_that_raises_at_a_failed_start_still_lets_go_of_the_window_an
     assert report['events'] == ['shutdown', 'disposed', 'lock released']
 
 
+def _run_failed_start_box_drive(installation, *flags: str) -> tuple[dict, list[str]]:
+    """The report of ``qt.tests.failed_start_box_drive`` run with ``flags``, and the log's crash records."""
+    done = installation.run_drive('failed_start_box_drive', *flags, timeout_s=120)
+    log = (installation.log_dir / 'lumaviewpro.log').read_text()
+    crashes = [line for line in log.splitlines() if 'CRASH - Uncaught Exception' in line]
+    return drive_report(done, 'FAILED_START_BOX_REPORT '), crashes
+
+
+def test_a_start_that_fails_in_bring_up_says_why_in_a_box_that_waits_for_the_person():
+    """A damaged data file: the failure's own title and words stay up until OK, the window and the lock already gone.
+
+    A raise while the box is up is recorded and leaves it up; the exit code
+    is the failed start's.
+    """
+    installation = make_installation(prefix='lvp_qt_failed_start_box_test_')
+    try:
+        (installation.root / 'data' / 'objectives.json').write_text('{')
+        report, crashes = _run_failed_start_box_drive(installation)
+        interactions = (installation.log_dir / 'gui_interactions.log').read_text().splitlines()
+    finally:
+        installation.remove()
+    (box,) = report['boxes']
+    assert box['heading'] == 'Installation File Unusable'
+    assert 'objectives.json' in box['body']
+    # The support record names the box as opened and as answered, last of all.
+    opened, answered = interactions[-2:]
+    assert 'Installation File Unusable' in opened and 'objectives.json' in opened
+    assert 'POPUP_RESPONSE OK | Installation File Unusable' in answered
+    assert report['still_up'] is True
+    assert report['order'] == ['disposed', 'lock released', 'box']
+    assert report['exit'] == 1
+    assert len(crashes) == 2, crashes
+
+
+def test_a_raise_while_the_window_is_built_is_told_once_the_scope_is_closed():
+    """A raise with no words for a person opens the box too, and nothing of the half-built window runs behind it.
+
+    The session is closed first. The two crash records are the failure and
+    the raise made with the box up: a piece of the window still to be built
+    would add its own as it met the deleted window.
+    """
+    installation = make_installation(prefix='lvp_qt_failed_build_box_test_')
+    try:
+        report, crashes = _run_failed_start_box_drive(installation, '--raise-while-building')
+    finally:
+        installation.remove()
+    (box,) = report['boxes']
+    assert box['heading'] == 'LumaViewPro Could Not Start'
+    assert box['body'] and 'the drive raised' not in box['body']
+    assert report['still_up'] is True
+    assert report['order'] == ['shutdown', 'disposed', 'lock released', 'box']
+    assert report['exit'] == 1
+    assert len(crashes) == 2, crashes
+
+
 def test_a_close_asked_during_bring_up_shows_bring_ups_step_in_the_closing_box():
     """A person closes while the scope comes up: the Closing box names what bring-up is doing, and follows it.
 
