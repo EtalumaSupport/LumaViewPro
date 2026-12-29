@@ -635,16 +635,24 @@ class ActivityClaim:
     def __init__(
         self,
         on_transition=None,
+        on_change: Callable[[], None] | None = None,
         on_control_ended: Callable[[ControlSession], None] | None = None,
     ) -> None:
         """Args:
         on_transition: Optional zero-argument callable invoked after
-            every successful claim or release, and on every
-            ``announce`` by the activity holding it. It fires on the
-            transitioning thread with no lock held, this claim's or the
-            caller's (``telling_after``), so it may call back into
-            whatever made the change. It re-reads state: two threads may
-            be told at once, and changes made in one hold are told once.
+            every successful claim or release, on every ``announce`` by
+            the activity holding it, and on every ``tell_work_ended``. It
+            fires on the transitioning thread with no lock held, this
+            claim's or the caller's (``telling_after``), so it may call
+            back into whatever made the change. It re-reads state: two
+            threads may be told at once, and changes made in one hold are
+            told once.
+        on_change: Optional zero-argument callable invoked by every
+            ``announce``, a claim's and a release's included, before the
+            listener is told, and never by ``tell_work_ended``: the scope
+            was taken, let go or changed by its holder. It runs at once on
+            the announcing thread, under whatever lock that thread holds,
+            so it only stores.
         on_control_ended: Optional callable given the control session
             ``end_control`` or ``end_live_control`` just ended, which stops
             the run or recording taken for it. It runs outside this claim's
@@ -658,10 +666,11 @@ class ActivityClaim:
         self._holder: ActivityHolder | None = None
         self._held: HeldClaim | None = None
         self._on_transition = on_transition
+        self._on_change = on_change
         self._on_control_ended = on_control_ended
         self._put_off = _TellsPutOff()
         # The tells being made now, and whether two have been made at once
-        # since one was last made alone (``announce``); under this lock.
+        # since one was last made alone (``_tell``); under this lock.
         self._telling = 0
         self._told_at_once = False
         # A run acting under a lent claim -- a run inside a diagnostic -- and
@@ -1218,6 +1227,24 @@ class ActivityClaim:
         releaser, it would skip what the releaser does next -- a run's return
         to IDLE, a recording's drained signal. So it is reported here, where
         it happened, and the transition completes.
+        """
+        if self._on_change is not None:
+            self._on_change()
+        self._tell()
+
+    def tell_work_ended(self) -> None:
+        """Tell the listener that work which did not hold the scope has ended; a raise stays here.
+
+        For the owner of work the session's status lists and no holder
+        shows -- a still, a post-processing task, a support report -- called
+        once that work is no longer listed, so the last status a listener
+        reads does not name it. Nothing took or changed the scope, so
+        ``on_change`` is not called.
+        """
+        self._tell()
+
+    def _tell(self) -> None:
+        """Tell the listener now, or once this thread's ``telling_after`` block ends.
 
         Two threads may tell at once, and the one that read the state first
         may store it last, which would leave a listener that keeps what it
@@ -1264,4 +1291,4 @@ class ActivityClaim:
         finally:
             self._put_off.in_block = False
             if self._put_off.owed:
-                self.announce()
+                self._tell()

@@ -618,12 +618,31 @@ class TestTheLedPreview:
 
         assert self._lit(session) == {'BF'}
 
+    def test_a_still_leaves_the_last_step_remembered(self, session, tmp_path):
+        """A still takes nothing from the scope: the step's LED, put out by hand, stays out."""
+        session.set_live_folder(str(tmp_path))
+        session.set_setting('protocol_led_on', True)
+        protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
+        session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
+        session.scope.illumination.leds_off()
+        told = threading.Event()
+        session.add_status_listener(told.set)
+        told.clear()
+        session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(
+            timeout=_MOVE_WAIT_S
+        )
+        assert told.wait(_MOVE_WAIT_S), "the still's end was never told"
+
+        session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
+
+        assert self._lit(session) == set()
+
     def test_a_run_transition_forgets_the_last_step(self, session):
         session.set_setting('protocol_led_on', True)
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
         session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
         session.scope.illumination.led_off('BF')
-        session.notify_run_state()
+        session._activity_claim.announce()
 
         session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
 

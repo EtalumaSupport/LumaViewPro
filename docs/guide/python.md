@@ -420,7 +420,7 @@ names each. A still (`manual_capture.start_save_still`) takes
 
 **Levels and edges.** `session.add_status_listener` is a level: its listener
 is called with no arguments once at registration, then at every run-state
-change, and reads `session.status`, so a display that registers late is not
+change and as each piece of work the status lists ends, and reads `session.status`, so a display that registers late is not
 wrong. An event told from a worker of its own is a level too, its first call
 made on that worker before any later change: `runtime_state.add_optics_listener`
 is told the optics now when it is added, and

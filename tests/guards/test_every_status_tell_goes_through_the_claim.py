@@ -2,7 +2,7 @@
 """The status listeners are told by the claim alone.
 
 Two threads can tell at once, and a listener that keeps the status it read
-may be left with the older one; ``ActivityClaim.announce`` counts its tells
+may be left with the older one; ``ActivityClaim`` counts its tells
 and makes one more when two have overlapped. A tell made straight through
 ``ScopeSession.notify_run_state`` is not counted, so nothing puts right what
 it leaves behind.

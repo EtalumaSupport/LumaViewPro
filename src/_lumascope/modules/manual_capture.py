@@ -131,6 +131,7 @@ class ManualCaptureController:
         file_lane: 'SequentialIOExecutor',
         files_still_writing: Callable[[str], 'FilesStillWriting | None'],
         on_saved: Callable[[pathlib.Path], None],
+        on_ended: Callable[[], None] | None = None,
     ):
         """The controller the session builds, over its scope and its reads.
 
@@ -155,8 +156,12 @@ class ManualCaptureController:
                 stalled writer's.
             on_saved: Told the folder of each still once its files are on disk,
                 on the file lane, before the caller is answered.
+            on_ended: Told each time ``in_flight`` goes back to False, on
+                the thread that ended the still, before the caller is
+                answered: its files written, or it failed or was refused.
         """
         self._on_saved = on_saved
+        self._on_ended = on_ended
         self._file_lane = file_lane
         self._files_still_writing = files_still_writing
         self._scope = scope
@@ -343,7 +348,7 @@ class ManualCaptureController:
             # bound may still be written.
             ended: concurrent.futures.Future = concurrent.futures.Future()
             ended.set_running_or_notify_cancel()
-            ended.add_done_callback(lambda _: self._in_flight.release())
+            ended.add_done_callback(lambda _: self._let_go())
             # The camera stage's own waiter. The camera lane never lets go of
             # a task it is running, so this settles only once the stage has
             # really ended, or when it never ran.
@@ -378,9 +383,15 @@ class ManualCaptureController:
             )
         except BaseException:
             self._stage = None
-            self._in_flight.release()
+            self._let_go()
             raise
         return Operation.following(told)
+
+    def _let_go(self) -> None:
+        """The still has ended: another may start, and ``on_ended`` is told."""
+        self._in_flight.release()
+        if self._on_ended is not None:
+            self._on_ended()
 
     @api(in_process=True, admitted_by=(Admission.LANE_SUBMIT,))
     def save_still(

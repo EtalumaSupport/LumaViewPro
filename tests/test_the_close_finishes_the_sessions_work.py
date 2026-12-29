@@ -365,6 +365,38 @@ def test_a_run_that_passed_its_checks_before_the_close_finished_is_refused_when_
     assert not runner.run_live
 
 
+def test_a_close_waits_for_a_composites_run_ended_handler(tmp_path):
+    """The merge has answered, and what its answer set off is still going:
+    the close returns once the handler has, not before."""
+    from _lumascope.modules.run_events import RunEvents
+
+    session = _session(tmp_path)
+    for channel in ('BF', 'Ex488'):
+        session.set_channel_settings(channel, acquire='image')
+    handling, release, closed = threading.Event(), threading.Event(), threading.Event()
+    closed_meanwhile = []
+
+    def handler(_ended):
+        handling.set()
+        release.wait(SETTLE_S)
+        # Long enough for a close that does not wait to return.
+        closed_meanwhile.append(closed.wait(0.5))
+
+    def close():
+        session.shutdown()
+        closed.set()
+
+    session.protocol_runner.start_composite(events=RunEvents(run_ended=handler))
+    assert handling.wait(SETTLE_S), 'the composite never ended'
+    closer = threading.Thread(target=close)
+    closer.start()
+    release.set()
+    closer.join(SETTLE_S)
+
+    assert not closer.is_alive(), 'the close never returned'
+    assert closed_meanwhile == [False]
+
+
 def test_a_close_from_run_ended_with_no_dispatcher_completes(tmp_path):
     """With no UI dispatcher, ``run_ended`` runs on the thread that sends it,
     which a script's or the REST server's handler may close the session

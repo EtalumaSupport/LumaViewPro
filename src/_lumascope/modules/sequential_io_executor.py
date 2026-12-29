@@ -737,6 +737,8 @@ class SequentialIOExecutor:
         # Run on the worker after each task it runs ends (after_each_task):
         # None, or the hook and the category its raise is reported under.
         self._after_each_task: tuple[Callable[[], None], str] | None = None
+        # The same, run once the lane has let the task go (after_letting_go).
+        self._after_letting_go: tuple[Callable[[], None], str] | None = None
         # The taking that put this lane in protocol mode. On a lane that asks
         # the claim, the protocol door admits only work under it: the run's
         # queue is the run's, and a lender whose borrowed run is live is not
@@ -859,6 +861,22 @@ class SequentialIOExecutor:
         if self._after_each_task is not None:
             raise RuntimeError(f'{self.executor_name}: already runs a hook after each task')
         self._after_each_task = (hook, category)
+
+    def after_letting_go(self, hook: Callable[[], None], *, category: str) -> None:
+        """Run ``hook`` on this lane's worker each time the lane has let go of a task it ran.
+
+        Run after the task's waiter is settled and its callback told, once
+        the lane no longer counts it as running: ``after_each_task`` runs
+        while the lane still does, so what reads the lane's work there reads
+        the task too. What ``hook`` raises is reported under ``category``
+        and the lane goes on.
+
+        Raises:
+            RuntimeError: this lane already runs a hook after letting go.
+        """
+        if self._after_letting_go is not None:
+            raise RuntimeError(f'{self.executor_name}: already runs a hook after letting go')
+        self._after_letting_go = (hook, category)
 
     def _claim_refusal(
         self, task: IOTask, *, door: bool = False
@@ -2055,6 +2073,10 @@ class SequentialIOExecutor:
 
         self.running_task = None
         self._running_task_started_monotonic = None
+        let_go = self._after_letting_go
+        if let_go is not None:
+            hook, category = let_go
+            notifications.reported(hook, category=category)
 
     def caller_futures_stats(self) -> tuple:
         """Return (allocs, pops, live_count) for the caller_futures dict.

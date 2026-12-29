@@ -280,6 +280,7 @@ if TYPE_CHECKING:
     from _lumascope.modules.run_outcome import RunOutcome
     from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
     from _lumascope.modules.plugins import PluginHealth
+    from _lumascope.modules.plugins.panel import PanelRunState
     from _lumascope.modules.post_processing_api import PostProcessingAPI
     from _lumascope.modules.settings_init import SettingValue
     from _lumascope.modules.tech_support_report import SupportReportSaved
@@ -1087,7 +1088,8 @@ class ScopeSession:
         )
         # Run-state listeners: zero-argument callables notified on every
         # run-state transition edge (claim grant/release, a run's return
-        # to IDLE after its cleanup, file-drain exit). They fire on the TRANSITIONING thread
+        # to IDLE after its cleanup, file-drain exit) and as work that holds
+        # no claim ends. They fire on the TRANSITIONING thread
         # with none of its locks held (``ActivityClaim.telling_after``), so a
         # listener may read the session or stop what it hears begin. It
         # re-reads the level-derivation properties below, and never trusts
@@ -1161,6 +1163,7 @@ class ScopeSession:
         # run or recording taken for that session, whoever ends it.
         self._activity_claim = ActivityClaim(
             on_transition=self.notify_run_state,
+            on_change=self._forget_the_last_step,
             on_control_ended=self._stop_the_work_taken_for,
         )
         # The device lanes ask the claim before running work, so while a run,
@@ -1172,6 +1175,11 @@ class ScopeSession:
         self._io_override_key = self.io_executor.ask_claim(self._activity_claim)
         self.motion_executor.ask_claim(self._activity_claim)
         self._camera_override_key = self.camera_executor.ask_claim(self._activity_claim)
+        # The post-processing lane tells for everything run on it: only once
+        # it lets a task go does live_work stop listing the build.
+        executor_bundle.post_processing_executor.after_letting_go(
+            self._activity_claim.tell_work_ended, category='Run State'
+        )
         # The scope reads the configuration it acts on -- labware, stage
         # offset, turret map, objective, scale bar -- from these settings,
         # their one store, so it holds no copy to keep in step; and the
@@ -1225,6 +1233,7 @@ class ScopeSession:
                 before
             ),
             on_saved=self._saved,
+            on_ended=self._activity_claim.tell_work_ended,
         )
 
         # The run engine and its autofocus pair are SESSION-composed:
@@ -2186,7 +2195,7 @@ class ScopeSession:
 
     @contextlib.contextmanager
     def _count_in_flight(self, kind: str):
-        """Count a support report, logs zip, plugin run or skipped startup motion from its entry to its exit."""
+        """Count a support report, logs zip, plugin run or skipped startup motion from its entry to its exit, then tell the status listeners."""
         with self._counted_lock:
             self._counted_work[kind] += 1
         try:
@@ -2194,6 +2203,7 @@ class ScopeSession:
         finally:
             with self._counted_lock:
                 self._counted_work[kind] -= 1
+            self._activity_claim.tell_work_ended()
 
     def _counted_work_now(self) -> dict[str, int]:
         """The counted work in flight, by kind, read at once."""
@@ -2352,6 +2362,10 @@ class ScopeSession:
     def add_status_listener(self, listener: Callable[[], None]) -> None:
         """Call ``listener()`` once now and again at each change of ``status``'s run state.
 
+        Work the status lists is told as it ends too -- a still, a
+        composite's merge, a support report, a plugin's run -- so once
+        nothing is under way, the last status read here lists no work.
+
         Over REST, the event stream sends the session's ``status`` at each
         change, in the order the changes happen: every field read at the
         edge but the camera's, which is asked just after; a field that
@@ -2453,6 +2467,15 @@ class ScopeSession:
             held.release()
         self._activity_claim.announce()
 
+    def _forget_the_last_step(self) -> None:
+        """The scope was taken, let go or changed by its holder: the next go-to-step is a first visit."""
+        self._last_step_gone_to = None
+
+    def _panel_run_changed(self, state: 'PanelRunState') -> None:
+        """Tell the status listeners once a panel has no run live: it ended, or its start was refused."""
+        if state.run_name is None:
+            self._activity_claim.tell_work_ended()
+
     def notify_run_state(self) -> None:
         """Notify every run-state listener (level semantics: listeners
         re-read the derivations; an extra notification is harmless).
@@ -2462,7 +2485,6 @@ class ScopeSession:
         """
         from _lumascope.modules.notification_center import notifications
 
-        self._last_step_gone_to = None
         notifications.tell_listeners(list(self._run_state_listeners), category='Run State')
         # A grant or release, of an activity or a control session, can
         # withhold the question or free it.
@@ -8310,6 +8332,7 @@ class ScopeSession:
         version, _build_timestamp = path_utils.read_version()
         if self._plugins is None:
             self._plugins = PluginRegistry(self.scope, run_starter=self._start_plugin_run)
+            self._plugins.panels.add_panel_state_listener(self._panel_run_changed)
         self._plugins.load(
             self, version, no_engineering=plugins == PluginsToLoad.ALL_BUT_ENGINEERING
         )

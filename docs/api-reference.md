@@ -738,6 +738,10 @@ Raises nothing.
 
 Call `listener()` once now and again at each change of `status`'s run state.
 
+Work the status lists is told as it ends too -- a still, a
+composite's merge, a support report, a plugin's run -- so once
+nothing is under way, the last status read here lists no work.
+
 Over REST, the event stream sends the session's `status` at each
 change, in the order the changes happen: every field read at the
 edge but the camera's, which is asked just after; a field that
