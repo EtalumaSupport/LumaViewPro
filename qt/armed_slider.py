@@ -172,12 +172,12 @@ class ArmedSlider(QSlider):
         groove = style.subControlRect(
             QStyle.ComplexControl.CC_Slider, option, QStyle.SubControl.SC_SliderGroove, self
         )
-        centred = point - (handle.center() - handle.topLeft())
+        centered = point - (handle.center() - handle.topLeft())
         if self.orientation() == Qt.Orientation.Horizontal:
-            position, start = centred.x(), groove.x()
+            position, start = centered.x(), groove.x()
             span = groove.right() - handle.width() + 1 - start
         else:
-            position, start = centred.y(), groove.y()
+            position, start = centered.y(), groove.y()
             span = groove.bottom() - handle.height() + 1 - start
         self.setValue(
             QStyle.sliderValueFromPosition(

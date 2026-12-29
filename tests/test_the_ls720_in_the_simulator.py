@@ -66,14 +66,14 @@ def test_a_home_leaves_x_and_y_at_their_index_and_z_at_its_position_after_home(h
     )
 
 
-# Where the bench LS720's board stood with A1 and H12 centred by eye
+# Where the bench LS720's board stood with A1 and H12 centered by eye
 # (2026-10-06, row 4a), in microsteps from its index: the API positions
 # then were distances from the index, 6400 microsteps per mm.
 BENCH_BOARD_USTEPS = {
     'A1': {'X': round(-9_760.0 * 6.4), 'Y': round(-69_203.6 * 6.4)},
     'H12': {'X': round(-108_860.0 * 6.4), 'Y': round(-6_380.0 * 6.4)},
 }
-# How closely a well was centred by eye on the bench: 0.3 mm.
+# How closely a well was centered by eye on the bench: 0.3 mm.
 BY_EYE_USTEPS = 0.3 * 6400
 
 
@@ -81,8 +81,8 @@ BY_EYE_USTEPS = 0.3 * 6400
 @pytest.mark.parametrize('well', ['A1', 'H12'])
 def test_a_move_to_a_well_drives_the_board_where_the_bench_found_it(homed, well):
     """The plate frame is the one every model shares; the LS720's index
-    positions register its board against it, so a move to a well's centre
-    drives the board's registers to where the bench centred that well, X
+    positions register its board against it, so a move to a well's center
+    drives the board's registers to where the bench centered that well, X
     from the column-12 end as on an LS850. Read at the board: a plate
     position round-trips through any frame."""
     homed.motion.move_to_well(well)

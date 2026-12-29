@@ -352,15 +352,15 @@ class TestProtocolVideoDropNotification:
     test_protocol_execution.py)."""
 
     @staticmethod
-    def _posted(centre_posts):
+    def _posted(center_posts):
         return {
-            level: [n for n in centre_posts if n.severity.name.lower() == level]
+            level: [n for n in center_posts if n.severity.name.lower() == level]
             for level in ('warning', 'error', 'critical')
         }
 
-    def test_no_drops_posts_nothing(self, tmp_path, monkeypatch, centre_posts, sim_scope):
+    def test_no_drops_posts_nothing(self, tmp_path, monkeypatch, center_posts, sim_scope):
         record_first_frame(sim_scope, tmp_path, monkeypatch)
-        fired = self._posted(centre_posts)
+        fired = self._posted(center_posts)
         assert fired['warning'] == [] and fired['error'] == [], 'a clean recording must not notify'
 
     def test_each_frame_carries_its_own_fact_and_channel(self, tmp_path, monkeypatch, sim_scope):

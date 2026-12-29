@@ -19,9 +19,9 @@ from _lumascope.drivers import fx2driver
 from _lumascope.drivers.fx2driver import FX2Camera
 from tests.camera_fakes import fx2_stream
 
-# DS: the active array is 2592 columns from column 16, so its centre is
+# DS: the active array is 2592 columns from column 16, so its center is
 # column 16 + 2592 / 2.
-ARRAY_CENTRE = 1312
+ARRAY_CENTER = 1312
 
 
 @pytest.fixture
@@ -40,7 +40,7 @@ def camera(sim):
     cam.disconnect()
 
 
-def test_every_window_starts_on_a_4n_column_and_is_centred(sim, camera):
+def test_every_window_starts_on_a_4n_column_and_is_centered(sim, camera):
     registers = sim.device.sensor.registers
     for w in range(100, 1901, 4):
         camera.set_frame_size(w, 100)
@@ -48,20 +48,20 @@ def test_every_window_starts_on_a_4n_column_and_is_centred(sim, camera):
         # RR R0x02: Column_Start is 4n with Mirror_Column clear.
         assert start % 4 == 0, (w, start)
         # DS Table 8: the sensor outputs W = Column_Size + 1 = w + 4 columns.
-        assert abs(start + (w + 4) / 2 - ARRAY_CENTRE) <= 2, (w, start)
+        assert abs(start + (w + 4) / 2 - ARRAY_CENTER) <= 2, (w, start)
 
 
 @pytest.mark.parametrize(
     'w, start',
     [
         (1900, 360),
-        # The centred start is 810, halfway between 808 and 812: the lower.
+        # The centered start is 810, halfway between 808 and 812: the lower.
         (1000, 808),
         (500, 1060),
         (100, 1260),
     ],
 )
-def test_the_column_start_is_the_nearest_4n_to_the_centre(sim, camera, w, start):
+def test_the_column_start_is_the_nearest_4n_to_the_center(sim, camera, w, start):
     camera.set_frame_size(w, w)
     assert sim.device.sensor.registers[fx2driver.REG_COL_START] == start
 
@@ -76,7 +76,7 @@ def test_every_window_writes_column_size_4n_minus_1(sim, camera):
 
 
 def _classic_row_start(h):
-    # LumaView Classic, AptinaMT9P031_Control3.cs SetWindowSize: the centred
+    # LumaView Classic, AptinaMT9P031_Control3.cs SetWindowSize: the centered
     # start of an h-row window on the 1944-row array from row 54, made even
     # by adding one.
     start = (1944 - h) // 2 + 54

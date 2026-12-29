@@ -357,7 +357,7 @@ def test_the_window_is_recorded_once_per_place_and_size_it_settles_at(record):
 
 
 def test_where_the_live_image_is_drawn_is_recorded_once_per_place_it_settles_at(record):
-    """An image off centre is read from the record: its zoom and its rectangle in the window."""
+    """An image off center is read from the record: its zoom and its rectangle in the window."""
     gui_logger.view(1.0, (502, 0, 1458, 1458))
     gui_logger.view(1.0, (502, 0, 1458, 1458))
     gui_logger.view(1.0, (686, 0, 1458, 1458))

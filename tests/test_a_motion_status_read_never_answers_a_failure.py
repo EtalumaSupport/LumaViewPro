@@ -134,7 +134,7 @@ def test_a_present_axis_answers_its_read(make_session):
 # --- The monitor -------------------------------------------------------------------
 
 
-def test_a_move_whose_arrival_is_never_read_ends_status_unread(make_session, centre_posts, caplog):
+def test_a_move_whose_arrival_is_never_read_ends_status_unread(make_session, center_posts, caplog):
     from _lumascope.modules.notification_center import Severity
 
     scope = make_session('LS850').scope
@@ -153,7 +153,7 @@ def test_a_move_whose_arrival_is_never_read_ends_status_unread(make_session, cen
     assert exc.value.title == 'Motor Position Unknown'
     assert 'did not report whether it arrived' in str(exc.value)
     assert motion._axis_state['Z'] == AxisState.UNKNOWN
-    errors = [n for n in centre_posts if n.severity == Severity.ERROR]
+    errors = [n for n in center_posts if n.severity == Severity.ERROR]
     assert [n.title for n in errors] == ['Motor Position Unknown']
     warned = [r for r in caplog.records if 'Z arrival read failed' in r.getMessage()]
     assert len(warned) == 1, [r.getMessage() for r in warned]

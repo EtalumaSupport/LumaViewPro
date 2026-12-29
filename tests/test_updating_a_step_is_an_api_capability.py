@@ -85,7 +85,7 @@ def _step(protocol):
 @pytest.mark.usefixtures('turret_in_a_known_slot')
 class TestTheApiRefuses:
     def test_an_unknown_axis_position_is_refused_and_the_step_is_unchanged(
-        self, scope, centre_posts
+        self, scope, center_posts
     ):
         # The defect: after a failed home the position read keeps answering
         # the last real position, and Update Step saved it.
@@ -94,7 +94,7 @@ class TestTheApiRefuses:
         clear_the_slot_in_the_light_path(scope)
         with scope.motion._axis_state_lock:
             scope.motion._axis_state['X'] = AxisState.UNKNOWN
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             _update(scope, protocol)
@@ -111,12 +111,12 @@ class TestTheApiRefuses:
         assert _step(protocol) == before
 
     def test_a_slot_with_no_objective_is_refused_and_the_step_is_unchanged(
-        self, scope, centre_posts
+        self, scope, center_posts
     ):
         protocol = _protocol_with_one_bf_step(scope)
         before = _step(protocol)
         clear_the_slot_in_the_light_path(scope)
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
 
         with pytest.raises(ObjectiveUnknownError) as excinfo:
             _update(scope, protocol)
@@ -206,7 +206,7 @@ class TestAScriptUpdatesAStepThroughTheSession:
 
         assert _step(protocol)['Label'] == 'mine'
 
-    def test_a_lost_position_is_refused_through_the_session(self, session, centre_posts):
+    def test_a_lost_position_is_refused_through_the_session(self, session, center_posts):
         # The GUI case: the scope was homed, then lost its reference. The
         # position read still answers the last real position.
         protocol = _session_protocol(session)
@@ -215,7 +215,7 @@ class TestAScriptUpdatesAStepThroughTheSession:
         with motion._axis_state_lock:
             for axis in ('X', 'Y', 'Z'):
                 motion._axis_state[axis] = AxisState.UNKNOWN
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             session.update_step(protocol, 0, channel='BF')

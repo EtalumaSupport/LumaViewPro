@@ -207,7 +207,7 @@ class TestSave:
         )
 
     def test_save_after_a_refused_startup_load_leaves_the_kept_file_alone(
-        self, ctx, centre_posts, tmp_path, monkeypatch
+        self, ctx, center_posts, tmp_path, monkeypatch
     ):
         """The startup load is refused and the path kept; the panel holds an empty protocol.
 
@@ -229,7 +229,7 @@ class TestSave:
             panel.load_persisted_protocol()
         finally:
             recording.release()
-        assert [n.reason for n in centre_posts] == ['scope_held']
+        assert [n.reason for n in center_posts] == ['scope_held']
         assert ctx.settings['protocol']['filepath'] == str(kept), 'precondition: the path kept'
         assert panel._protocol.num_steps == 0, 'precondition: the panel holds the empty protocol'
 
@@ -279,7 +279,7 @@ class TestTheClose:
         assert protocol.period_s == 180
         assert panel.unsaved_changes_text() == 'The new protocol has changes that are not saved.'
 
-    def test_a_refused_typed_period_stops_the_close(self, ctx, centre_posts, monkeypatch):
+    def test_a_refused_typed_period_stops_the_close(self, ctx, center_posts, monkeypatch):
 
         monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: 41)
         ctx.session.new_shown_protocol()
@@ -288,7 +288,7 @@ class TestTheClose:
         self._idle(panel)
 
         assert panel.commit_typed_edits() is False
-        assert len(centre_posts) == 1, 'the refusal is shown by its commit'
+        assert len(center_posts) == 1, 'the refusal is shown by its commit'
 
     def test_the_close_commits_then_asks_the_protocol(self):
         """``lumaviewpro.py`` is out of the suite's reach (it builds a Kivy tree at

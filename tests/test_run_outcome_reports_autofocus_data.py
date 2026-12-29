@@ -588,7 +588,7 @@ class TestTheOutcomeSaysWhetherAutofocusFoundFocus:
     ):
         from _lumascope.modules.exceptions import AutofocusOutOfTravelError
 
-        # The window is centred on where Z stands; a step a micrometre above
+        # The window is centered on where Z stands; a step a micrometre above
         # the bottom of travel reaches past it before anything moves.
         near_the_floor = _make_af_step_protocol()
         near_the_floor.modify_step_z_height(step_index=0, z=1.0)

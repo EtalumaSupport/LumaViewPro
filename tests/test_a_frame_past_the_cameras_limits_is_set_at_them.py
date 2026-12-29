@@ -47,8 +47,8 @@ def _camera_writes(monkeypatch, camera):
     return writes
 
 
-def _clamp_notices(centre_posts):
-    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
+def _clamp_notices(center_posts):
+    return [post.detail for post in center_posts if post.reason == ValueClampedNotice.reason]
 
 
 # A minimum above the camera's 4 px grid, as a Pylon camera declares: the
@@ -67,7 +67,7 @@ class TestTheFrameWriter:
         ids=['over the sensor width', 'over the sensor height', 'under the minimum height'],
     )
     def test_a_side_past_a_limit_is_set_at_it_saved_and_told(
-        self, session, monkeypatch, centre_posts, asked, held, clamped
+        self, session, monkeypatch, center_posts, asked, held, clamped
     ):
         camera = session.scope.camera
         set_camera_limits(monkeypatch, session.scope, min_frame=_MINIMUM)
@@ -80,13 +80,13 @@ class TestTheFrameWriter:
         frame = session.settings['frame']
         assert (frame['width'], frame['height']) == held
         assert (frame['native_width'], frame['native_height']) == held
-        assert _clamp_notices(centre_posts) == [
+        assert _clamp_notices(center_posts) == [
             str(ValueClampedNotice([('camera', *row) for row in clamped], stock_unit()))
         ]
 
     @pytest.mark.parametrize('width', [0, -2], ids=['zero', 'negative'])
     def test_a_side_with_no_size_is_refused_and_nothing_moves(
-        self, session, monkeypatch, centre_posts, width
+        self, session, monkeypatch, center_posts, width
     ):
         camera = session.scope.camera
         before = copy.deepcopy(session.settings['frame'])
@@ -100,14 +100,14 @@ class TestTheFrameWriter:
         assert writes == []
         assert session.settings['frame'] == before
         assert camera.frame_size.to_dict() == delivered_before
-        assert _clamp_notices(centre_posts) == []
+        assert _clamp_notices(center_posts) == []
 
-    def test_the_ceiling_follows_the_binning(self, session, centre_posts):
+    def test_the_ceiling_follows_the_binning(self, session, center_posts):
         session.scope.camera.set_binning(2)
         width = session.scope.capabilities.camera_limits.max_frame.width
         delivered = session.scope.camera.set_frame_size(width, 400)
         assert delivered == FrameSize(width // 2, 400)
-        assert _clamp_notices(centre_posts) == [
+        assert _clamp_notices(center_posts) == [
             str(
                 ValueClampedNotice(
                     [('camera', 'frame_width', float(width), width // 2)], stock_unit()
@@ -115,13 +115,13 @@ class TestTheFrameWriter:
             )
         ]
 
-    def test_an_in_range_size_is_delivered_exactly_and_told_nothing(self, session, centre_posts):
+    def test_an_in_range_size_is_delivered_exactly_and_told_nothing(self, session, center_posts):
         delivered = session.scope.camera.set_frame_size(1000, 802)
         assert delivered == session.scope.camera.frame_size
         assert delivered.to_dict() == {'width': 1000, 'height': 802}
-        assert _clamp_notices(centre_posts) == []
+        assert _clamp_notices(center_posts) == []
 
-    def test_an_unknown_maximum_leaves_the_ceiling_unheld(self, session, monkeypatch, centre_posts):
+    def test_an_unknown_maximum_leaves_the_ceiling_unheld(self, session, monkeypatch, center_posts):
         camera = session.scope.camera
         set_camera_limits(monkeypatch, session.scope, max_frame=None)
         writes = _camera_writes(monkeypatch, camera)
@@ -130,11 +130,11 @@ class TestTheFrameWriter:
 
         # What the camera itself makes of 5000 is the driver's answer.
         assert writes == [(5000, 800)]
-        assert _clamp_notices(centre_posts) == []
+        assert _clamp_notices(center_posts) == []
 
 
 @pytest.mark.slow
-def test_a_frame_under_the_hardware_window_minimum_is_set_as_asked(tmp_path, centre_posts):
+def test_a_frame_under_the_hardware_window_minimum_is_set_as_asked(tmp_path, center_posts):
     """The smallest frame published is the smallest delivered: the camera
     profile's alignment, since the camera acquires its smallest window and
     crops back. The Classic's sensor window is at least 100 x 100, and a
@@ -148,7 +148,7 @@ def test_a_frame_under_the_hardware_window_minimum_is_set_as_asked(tmp_path, cen
     try:
         assert s.scope.capabilities.camera_limits.min_frame == FrameSize(2, 2)
         assert s.scope.camera.set_frame_size(64, 64) == FrameSize(64, 64)
-        assert _clamp_notices(centre_posts) == []
+        assert _clamp_notices(center_posts) == []
     finally:
         s.shutdown()
 

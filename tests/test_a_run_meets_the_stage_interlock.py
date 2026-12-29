@@ -110,7 +110,7 @@ def test_a_run_on_an_unpowered_stage_is_refused_naming_its_power(tmp_path):
 
 class TestARunThatMeetsTheLidEndsAtOnce:
     def test_ends_failed_naming_the_lid_on_the_first_refusal_not_retried(
-        self, session, monkeypatch, tmp_path, centre_posts
+        self, session, monkeypatch, tmp_path, center_posts
     ):
         home_sim_scope(session.scope)
         board = session.scope._motion_driver
@@ -128,7 +128,7 @@ class TestARunThatMeetsTheLidEndsAtOnce:
 
         outcome = _run(session, tmp_path, scans=3)
 
-        shown = [(n.title, n.detail) for n in centre_posts if n.shown]
+        shown = [(n.title, n.detail) for n in center_posts if n.shown]
         assert (outcome.status, outcome.reason) == ('failed', 'interlock')
         assert outcome.title == 'Run Failed -- Stage Interlock'
         assert LID_WORDS in outcome.message

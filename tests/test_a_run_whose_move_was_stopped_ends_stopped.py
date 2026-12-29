@@ -50,7 +50,7 @@ def _from_a_client(fn):
 
 
 def test_a_clients_stop_of_its_own_move_that_cuts_the_runs_move_ends_the_run(
-    session, tmp_path, monkeypatch, centre_posts
+    session, tmp_path, monkeypatch, center_posts
 ):
     """A client's Z move still travels when a run takes the scope; the client
     stops it while the run's X is in flight, and the board-wide STOP cuts X.
@@ -81,10 +81,10 @@ def test_a_clients_stop_of_its_own_move_that_cuts_the_runs_move_ends_the_run(
     assert stopped.is_set()
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
     assert outcome.captures.captured == 0
-    assert len(_told_stopped(centre_posts)) == 1
+    assert len(_told_stopped(center_posts)) == 1
 
 
-def test_a_press_whose_tell_found_no_run_ends_the_run_its_stop_cut(session, tmp_path, centre_posts):
+def test_a_press_whose_tell_found_no_run_ends_the_run_its_stop_cut(session, tmp_path, center_posts):
     """A press tells its listeners before it sends the STOP; a run that starts
     in between is never told, and the STOP cuts its X. Before: ``completed``,
     2 captures."""
@@ -112,11 +112,11 @@ def test_a_press_whose_tell_found_no_run_ends_the_run_its_stop_cut(session, tmp_
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
     assert outcome.captures.captured == 0
-    assert len(_told_stopped(centre_posts)) == 1
+    assert len(_told_stopped(center_posts)) == 1
 
 
 def test_a_clients_stop_that_withholds_the_runs_moves_ends_the_run(
-    session, tmp_path, monkeypatch, centre_posts
+    session, tmp_path, monkeypatch, center_posts
 ):
     """A client stops its own move after a run was asked: the stop withholds
     every move asked before it, the run's included. Before: ``completed``
@@ -145,11 +145,11 @@ def test_a_clients_stop_that_withholds_the_runs_moves_ends_the_run(
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
     assert outcome.captures.captured == 0
-    assert len(_told_stopped(centre_posts)) == 1
+    assert len(_told_stopped(center_posts)) == 1
 
 
 def test_a_clients_stop_that_withholds_the_runs_turret_change_ends_the_run(
-    turret_session, tmp_path, centre_posts
+    turret_session, tmp_path, center_posts
 ):
     """The turret leg: the run's turret change, asked before a client's stop
     of its own turret move, is withheld and raises. Before: counted a
@@ -169,7 +169,7 @@ def test_a_clients_stop_that_withholds_the_runs_turret_change_ends_the_run(
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
     assert outcome.captures.captured == 0
-    assert len(_told_stopped(centre_posts)) == 1
+    assert len(_told_stopped(center_posts)) == 1
 
 
 @pytest.mark.slow
@@ -239,7 +239,7 @@ def _hold_the_sweeps_nth_z_start(session, monkeypatch, nth):
 
 @pytest.mark.slow
 def test_a_stop_that_cuts_the_autofocus_final_move_ends_the_run_and_is_told_once(
-    focusing_session, monkeypatch, centre_posts
+    focusing_session, monkeypatch, center_posts
 ):
     """The sweep's last move, to the focus it found, is cut by a press whose
     tell found no run. The run ends ``stage_stopped`` and tells it once, as
@@ -253,7 +253,7 @@ def test_a_stop_that_cuts_the_autofocus_final_move_ends_the_run_and_is_told_once
     assert (first.status, first.reason) == ('completed', 'completed')
     sweep_length = len(targets)
     monkeypatch.undo()
-    centre_posts.clear()
+    center_posts.clear()
 
     motion.move_z(5000.0)
     targets, armed = _hold_the_sweeps_nth_z_start(session, monkeypatch, nth=sweep_length)
@@ -282,4 +282,4 @@ def test_a_stop_that_cuts_the_autofocus_final_move_ends_the_run_and_is_told_once
 
     assert len(targets) == sweep_length
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
-    assert [(n.reason, n.title) for n in centre_posts if n.shown] == [('stage_stopped', 'Stopped')]
+    assert [(n.reason, n.title) for n in center_posts if n.shown] == [('stage_stopped', 'Stopped')]

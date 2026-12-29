@@ -41,7 +41,7 @@ import traceback
 
 import numpy as np
 
-from binning_light import CROP, LAYER, centre
+from binning_light import CROP, LAYER, center
 from camera_p28_binning_sums_or_averages import NOISE_STILLS, _averaged_2x2, _pixel_noise, _sim
 from harness import HARDWARE, check, figure, hardware_session, report
 from _lumascope.modules.exceptions import CameraSettingUnsupportedError
@@ -57,7 +57,7 @@ ROUNDING_VARIANCE = 1 / 12
 
 
 def _patches(scope, binning, illumination_ma=None):
-    """The centre patch of NOISE_STILLS stills, lit throughout when a current is given."""
+    """The center patch of NOISE_STILLS stills, lit throughout when a current is given."""
     patches = []
     try:
         if illumination_ma is not None:
@@ -66,7 +66,7 @@ def _patches(scope, binning, illumination_ma=None):
             still = scope.imaging.capture_still(
                 force_to_8bit=False, accept_dark=True, exposed_after_call=True
             )
-            patches.append(centre(still.image, CROP // binning).astype(np.float64))
+            patches.append(center(still.image, CROP // binning).astype(np.float64))
     finally:
         scope.illumination.leds_off()
     return patches
@@ -135,7 +135,7 @@ def _longest_lit_ms(scope, illumination_ma):
             )
         finally:
             scope.illumination.leds_off()
-        if float(centre(still.image, CROP).mean()) < 1500:
+        if float(center(still.image, CROP).mean()) < 1500:
             break
         exposure_ms /= 2
     figure('longest lit exposure, ms', exposure_ms)

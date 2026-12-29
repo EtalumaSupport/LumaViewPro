@@ -178,7 +178,7 @@ def _session_on(tmp_path, tier, **settings_over):
 
 class TestTheCleanupSendsNothingToAPartTheEndingNamesGone:
     # A z-stack: the run that returns the stage, to where the stack was
-    # centred, once it ends.
+    # centered, once it ends.
     def test_a_lost_motor_board_gets_no_return_move(self, tmp_path):
         with (
             _reports_of(RunCleanupFailedError) as cleanup_reported,

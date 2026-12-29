@@ -109,7 +109,7 @@ class TestALoadedLayerIsAppliedLikeAnyWrite:
         assert camera.get_held_channel() == 'BF'
 
     def test_a_layer_above_the_led_board_is_stored_at_its_maximum_and_told(
-        self, session, centre_posts
+        self, session, center_posts
     ):
         # The board does not drive past its maximum, so the layer's current is
         # set at it, as a value typed into the box is.
@@ -118,7 +118,7 @@ class TestALoadedLayerIsAppliedLikeAnyWrite:
         session.apply_channel_settings(_layers(BF=_row(illumination_ma=board_max + 1)))
 
         assert session.settings['BF']['illumination_ma'] == board_max
-        assert _clamp_notices(centre_posts) == [
+        assert _clamp_notices(center_posts) == [
             str(
                 ValueClampedNotice(
                     [('BF', 'illumination_ma', board_max + 1, float(board_max))], stock_unit()
@@ -166,7 +166,7 @@ class TestALoadedLayerIsAppliedLikeAnyWrite:
         assert session.settings[STIM_CHANNEL]['stim_enabled'] is False
 
 
-def test_a_step_above_the_led_board_is_stored_at_its_maximum_and_told(session, centre_posts):
+def test_a_step_above_the_led_board_is_stored_at_its_maximum_and_told(session, center_posts):
     # A step's visit writes its current into its channel through the one
     # channel write, which sets it at the board's maximum.
     board_max = session.scope.capabilities.max_led_ma
@@ -177,7 +177,7 @@ def test_a_step_above_the_led_board_is_stored_at_its_maximum_and_told(session, c
 
     assert session.settings['BF']['illumination_ma'] == board_max
     assert protocol.step_row(step_index=0)['Illumination'] == board_max + 1
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(
             ValueClampedNotice(
                 [('BF', 'illumination_ma', board_max + 1.0, float(board_max))], stock_unit()
@@ -186,8 +186,8 @@ def test_a_step_above_the_led_board_is_stored_at_its_maximum_and_told(session, c
     ]
 
 
-def _clamp_notices(centre_posts):
-    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
+def _clamp_notices(center_posts):
+    return [post.detail for post in center_posts if post.reason == ValueClampedNotice.reason]
 
 
 def test_set_all_bookmarks_refuses_a_z_outside_travel_and_stores_nothing(session):

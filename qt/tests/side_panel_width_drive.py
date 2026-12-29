@@ -17,7 +17,7 @@ every fold is open. On each page, and in the three dialogs the panels open,
 it reads every push button, text box and drop-down shown and records each
 that is not the width of what it holds (buttons stacked one under another
 are all the width of the widest), is a lone button out of its place
-(a dialog's Close at the right, any other at its row's centre), or is a
+(a dialog's Close at the right, any other at its row's center), or is a
 drop-down that cuts its longest choice (``_misfits``), and the room each push
 button is drawn with around its words. Then it closes. It prints, on one line
 after the mark, what it read.

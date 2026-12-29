@@ -82,11 +82,11 @@ def test_a_lost_axis_beside_a_homing_one_asks_for_a_home():
 # ---------------------------------------------------------------------------
 
 
-def _warnings(centre_posts):
-    return [(n.title, n.detail) for n in centre_posts if n.severity == Severity.WARNING]
+def _warnings(center_posts):
+    return [(n.title, n.detail) for n in center_posts if n.severity == Severity.WARNING]
 
 
-def test_a_gesture_is_refused_naming_every_unknown_axis(unhomed_scope, centre_posts):
+def test_a_gesture_is_refused_naming_every_unknown_axis(unhomed_scope, center_posts):
     """Raised naming every lost axis of the scope, the turret the gesture did
     not name included, and posting nothing: the gesture's boundary reports."""
     with pytest.raises(AxisStateUnknownError) as excinfo:
@@ -100,10 +100,10 @@ def test_a_gesture_is_refused_naming_every_unknown_axis(unhomed_scope, centre_po
         'Z': AxisState.UNKNOWN,
         'T': AxisState.UNKNOWN,
     }
-    assert _warnings(centre_posts) == []
+    assert _warnings(center_posts) == []
 
 
-def test_a_person_is_shown_the_refusal_once_in_words_they_act_on(unhomed_scope, centre_posts):
+def test_a_person_is_shown_the_refusal_once_in_words_they_act_on(unhomed_scope, center_posts):
     """Through the GUI's boundary, as a person's gesture meets it."""
     from _lumascope.modules.gui_request import run_reported
 
@@ -115,7 +115,7 @@ def test_a_person_is_shown_the_refusal_once_in_words_they_act_on(unhomed_scope, 
         'GO_TO_STEP',
     )
 
-    assert _warnings(centre_posts) == [
+    assert _warnings(center_posts) == [
         (
             'Scope Not Homed',
             'The X, Y, Z and T positions are unknown. Please home the scope, then go to the step.',
@@ -136,17 +136,17 @@ def test_an_axis_the_scope_does_not_have_is_not_asked_about(tmp_path):
     assert list(excinfo.value.axes_without_position) == ['X', 'Y', 'Z']
 
 
-def test_a_homed_scope_is_not_refused(unhomed_scope, centre_posts):
+def test_a_homed_scope_is_not_refused(unhomed_scope, center_posts):
     home_sim_scope(unhomed_scope)
 
     unhomed_scope.motion.refuse_unknown_positions(
         unhomed_scope.capabilities.axes, recording=True, then='save the bookmark'
     )
 
-    assert _warnings(centre_posts) == []
+    assert _warnings(center_posts) == []
 
 
-def test_a_homing_axis_may_be_moved_but_not_recorded(unhomed_scope, centre_posts):
+def test_a_homing_axis_may_be_moved_but_not_recorded(unhomed_scope, center_posts):
     """Its move queues behind the home and lands; its position is not yet one to save."""
     home_sim_scope(unhomed_scope)
     with unhomed_scope.motion._axis_state_lock:
@@ -159,7 +159,7 @@ def test_a_homing_axis_may_be_moved_but_not_recorded(unhomed_scope, centre_posts
     assert str(excinfo.value) == (
         'Z is still homing. Please wait for the home to finish, then save the focus.'
     )
-    assert _warnings(centre_posts) == []
+    assert _warnings(center_posts) == []
 
 
 # ---------------------------------------------------------------------------

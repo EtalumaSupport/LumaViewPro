@@ -51,7 +51,7 @@ _NOT_DETECTED = DriverFallback('not_detected', ('MotorBoard',))
     ],
 )
 def test_a_missing_motor_is_reported_once_and_never_homed(
-    monkeypatch, tmp_path, centre_posts, others, report
+    monkeypatch, tmp_path, center_posts, others, report
 ):
     session = _bring_up(monkeypatch, tmp_path, motor=_NOT_DETECTED, microscope='LS850T', **others)
     homed, turret = [], []
@@ -67,7 +67,7 @@ def test_a_missing_motor_is_reported_once_and_never_homed(
         # Read at the startup's end: the close then answers the session's own
         # background reads still queued (the camera adapter's, under load) as
         # not done, which is the close's outcome, not the missing motor's.
-        told = [(n.kind, n.title) for n in centre_posts]
+        told = [(n.kind, n.title) for n in center_posts]
     finally:
         session.shutdown()
         session.scope.disconnect()
@@ -76,7 +76,7 @@ def test_a_missing_motor_is_reported_once_and_never_homed(
     assert told == [report]
 
 
-def test_a_motor_that_came_up_is_homed(monkeypatch, tmp_path, centre_posts):
+def test_a_motor_that_came_up_is_homed(monkeypatch, tmp_path, center_posts):
     motor = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
     session = _bring_up(monkeypatch, tmp_path, motor=motor, microscope='LS850T')
     homed = []

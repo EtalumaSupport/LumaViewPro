@@ -78,7 +78,7 @@ def _inject_before_the_lanes_enter_run_mode(executor, monkeypatch):
     ids=['at_setup_run_dir', 'before_the_lanes_enter_run_mode'],
 )
 def test_a_stop_during_setup_ends_the_run_stopped_with_nothing_left_set_up(
-    executor, tmp_path, monkeypatch, centre_posts, inject, caplog
+    executor, tmp_path, monkeypatch, center_posts, inject, caplog
 ):
     loop_entries = []
     run_loop = executor._run_loop_executor.run_loop
@@ -110,7 +110,7 @@ def test_a_stop_during_setup_ends_the_run_stopped_with_nothing_left_set_up(
         if r.levelno == logging.ERROR
     ]
     assert errors == [], f'a Stop during setup logged an error: {errors}'
-    told = [n.title for n in centre_posts if n.title == 'Run Failed to Start']
+    told = [n.title for n in center_posts if n.title == 'Run Failed to Start']
     assert told == [], 'a person who pressed Stop was told the run failed to start'
 
 

@@ -62,9 +62,9 @@ def refuse_unless_frame_point(x_fraction: object, y_fraction: object) -> None:
 
 
 def _distance_to(extent: FieldOfView, x_fraction: float, y_fraction: float) -> StageDistance:
-    # From the frame's centre to the point: half the frame each way. Row 0 is
+    # From the frame's center to the point: half the frame each way. Row 0 is
     # the top of the picture and up the picture is stage +Y, so a point above
-    # the centre, a fraction under one half, is a positive distance.
+    # the center, a fraction under one half, is a positive distance.
     return StageDistance(
         dx_um=(x_fraction - 0.5) * extent.width_um,
         dy_um=(0.5 - y_fraction) * extent.height_um,

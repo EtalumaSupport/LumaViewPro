@@ -166,7 +166,7 @@ void main() {
         rgb = texel.rgb;
     }
     if (crosshair) {
-        // Kivy's crosshairs: a line through the centre each way, and four
+        // Kivy's crosshairs: a line through the center each way, and four
         // rings about it an eighth of the image's smaller side apart, in
         // image pixels, so they zoom with the image as Kivy's do.
         vec2 size = vec2(textureSize(image, 0));
@@ -1014,7 +1014,7 @@ class LiveView(QOpenGLWidget):
             self._zoom_about(at, notches > 0)
 
     def zoom_step(self, zoom_in: bool) -> None:
-        """One wheel notch of zoom, in or out, about the view's centre: the zoom keys'."""
+        """One wheel notch of zoom, in or out, about the view's center: the zoom keys'."""
         self._zoom_about(QPointF(0.0, 0.0), zoom_in)
 
     def _zoom_about(self, point: QPointF, zoom_in: bool) -> None:

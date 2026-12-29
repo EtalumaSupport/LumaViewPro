@@ -87,18 +87,18 @@ def _batch(
     return batch
 
 
-def _stalls(centre_posts):
-    return [n for n in centre_posts if n.reason == 'file_writer_stalled']
+def _stalls(center_posts):
+    return [n for n in center_posts if n.reason == 'file_writer_stalled']
 
 
 class TestTheStallIsReported:
-    def test_once_as_a_fault_carrying_its_remedy(self, session, centre_posts, scheduler):
+    def test_once_as_a_fault_carrying_its_remedy(self, session, center_posts, scheduler):
         _batch(session, stalled=True)
 
         scheduler.tick()
         scheduler.tick()
 
-        stalls = _stalls(centre_posts)
+        stalls = _stalls(center_posts)
         assert len(stalls) == 1, 'one stall is one report, not one per tick'
         stall = stalls[0]
         assert (stall.kind, stall.shown, stall.solicited) == (OutcomeKind.FAULT, True, False)
@@ -107,16 +107,16 @@ class TestTheStallIsReported:
         assert '3 unsaved image(s)' in stall.detail
         assert "writing 'B2_BF', 45 s in flight" in stall.detail
 
-    def test_a_different_stuck_write_is_a_new_stall(self, session, centre_posts, scheduler):
+    def test_a_different_stuck_write_is_a_new_stall(self, session, center_posts, scheduler):
         _batch(session, stalled=True)
         scheduler.tick()
 
         session.file_io_executor.running_task = object()
         scheduler.tick()
 
-        assert len(_stalls(centre_posts)) == 2
+        assert len(_stalls(center_posts)) == 2
 
-    def test_a_new_run_s_batch_starts_unreported(self, session, centre_posts, scheduler):
+    def test_a_new_run_s_batch_starts_unreported(self, session, center_posts, scheduler):
         _batch(session, stalled=True)
         scheduler.tick()
 
@@ -124,32 +124,32 @@ class TestTheStallIsReported:
         _batch(session, stalled=True, task=session.file_io_executor.running_task)
         scheduler.tick()
 
-        assert len(_stalls(centre_posts)) == 2
+        assert len(_stalls(center_posts)) == 2
 
 
 class TestNothingIsReported:
-    def test_while_the_writer_is_moving(self, session, centre_posts, scheduler):
+    def test_while_the_writer_is_moving(self, session, center_posts, scheduler):
         _batch(session, stalled=False)
         scheduler.tick()
-        assert _stalls(centre_posts) == []
+        assert _stalls(center_posts) == []
 
-    def test_while_the_run_is_live(self, session, centre_posts, scheduler):
+    def test_while_the_run_is_live(self, session, center_posts, scheduler):
         # A live run's own writes answer for a stuck writer; the drain has not begun.
         _batch(session, stalled=True, closed=False)
         scheduler.tick()
-        assert _stalls(centre_posts) == []
+        assert _stalls(center_posts) == []
 
-    def test_with_no_run_yet(self, session, centre_posts, scheduler):
+    def test_with_no_run_yet(self, session, center_posts, scheduler):
         scheduler.tick()
-        assert _stalls(centre_posts) == []
+        assert _stalls(center_posts) == []
 
 
 def test_the_refusal_and_the_report_offer_one_remedy_in_one_set_of_words(
-    session, centre_posts, scheduler, tmp_path
+    session, center_posts, scheduler, tmp_path
 ):
     _batch(session, stalled=True)
     scheduler.tick()
-    report = _stalls(centre_posts)[0]
+    report = _stalls(center_posts)[0]
 
     with pytest.raises(ProtocolRunRefusedError) as refused:
         session._sequenced_capture_runner.prepare(

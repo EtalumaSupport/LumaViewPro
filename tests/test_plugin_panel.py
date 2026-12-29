@@ -166,7 +166,7 @@ def test_a_registry_built_without_a_session_checks_panels_and_refuses_a_start():
 
 
 def test_a_value_its_control_cannot_take_is_refused_naming_its_box_and_the_run_is_never_called(
-    sim_session, centre_posts
+    sim_session, center_posts
 ):
     run = _Held()
     panels = _load(
@@ -205,7 +205,7 @@ def test_a_value_its_control_cannot_take_is_refused_naming_its_box_and_the_run_i
             and (raised.reason, raised.argument) == (reason, box)
         ):
             wrong.append((values, raised))
-        if not centre_posts.wait_for(lambda post, label=label: post.category == f'UI:{label}', 5):
+        if not center_posts.wait_for(lambda post, label=label: post.category == f'UI:{label}', 5):
             wrong.append((values, 'not reported under its label'))
     assert not wrong
     assert run.inputs == []
@@ -375,7 +375,7 @@ def test_a_start_for_an_unloaded_plugin_is_refused_and_leaves_nothing_live(sim_s
 
 
 def test_a_runs_lvp_outcome_is_reported_once_as_itself_under_the_requests_label(
-    sim_session, centre_posts
+    sim_session, center_posts
 ):
     refusal = ArgumentRefusedError('not_a_number', argument='Pair', value='x')
 
@@ -388,15 +388,15 @@ def test_a_runs_lvp_outcome_is_reported_once_as_itself_under_the_requests_label(
     run = request.result(timeout=_WAIT_S)
 
     assert run.exception(timeout=_WAIT_S) is refusal
-    assert centre_posts.wait_for(lambda post: post.category == 'UI:TYPED', 5)
-    assert [(p.reason, p.shown) for p in centre_posts if p.category == 'UI:TYPED'] == [
+    assert center_posts.wait_for(lambda post: post.category == 'UI:TYPED', 5)
+    assert [(p.reason, p.shown) for p in center_posts if p.category == 'UI:TYPED'] == [
         ('not_a_number', True)
     ]
     assert panels.panel_state('typed').last_end == PanelRunEnd.FAILED
 
 
 def test_an_untyped_raise_is_the_plugins_failure_reported_once_and_kept_under_panels(
-    sim_session, centre_posts
+    sim_session, center_posts
 ):
     def broken(inputs):
         raise KeyError('missing')
@@ -410,8 +410,8 @@ def test_an_untyped_raise_is_the_plugins_failure_reported_once_and_kept_under_pa
 
     assert isinstance(failed, PluginFailedError)
     assert (failed.plugin_name, failed.hook) == ('broken', 'panel_run')
-    assert centre_posts.wait_for(lambda post: post.category == 'UI:BROKEN', 5)
-    assert [p.title for p in centre_posts if '"broken"' in p.detail] == ['Plugin Error']
+    assert center_posts.wait_for(lambda post: post.category == 'UI:BROKEN', 5)
+    assert [p.title for p in center_posts if '"broken"' in p.detail] == ['Plugin Error']
     health = {ns.namespace: ns for ns in sim_session.plugins.health().namespaces}
     assert [(f.hook, f.exc_type) for f in health['panels'].runtime_failures] == [
         ('panel_run', 'KeyError')
@@ -446,7 +446,7 @@ class _ItsOwnStop(Quiet, BaseException):
 
 
 def test_a_run_ended_by_its_own_quiet_stop_after_stop_reads_stopped_and_shows_nothing(
-    sim_session, centre_posts
+    sim_session, center_posts
 ):
     def own_stop(inputs):
         raise _ItsOwnStop('stopped through its exit')
@@ -465,7 +465,7 @@ def test_a_run_ended_by_its_own_quiet_stop_after_stop_reads_stopped_and_shows_no
     assert panels.panel_state('quiet').last_end == PanelRunEnd.STOPPED
     assert stopped_line.wait(_WAIT_S), 'the stop was never logged'
     assert [r.levelno for r in stopped_line.records] == [logging.INFO]
-    assert [p for p in centre_posts if p.category == 'UI:QUIET'] == []
+    assert [p for p in center_posts if p.category == 'UI:QUIET'] == []
     # The callback thread still runs a later operation's callbacks.
     later = threading.Event()
     sim_session.start_request(lambda: None, label='LATER').add_done_callback(
@@ -659,7 +659,7 @@ def test_a_run_reads_stopping_from_its_stop_before_its_callbacks_run_to_its_end(
 
 
 def test_a_bad_progress_figure_is_dropped_told_once_and_never_ends_the_run(
-    sim_session, centre_posts
+    sim_session, center_posts
 ):
     seen = []
 
@@ -678,12 +678,12 @@ def test_a_bad_progress_figure_is_dropped_told_once_and_never_ends_the_run(
     assert seen == [(40, 'at 40'), (40, 'at nan'), (40, 'at 150'), (40, 'at -5')]
     health = {ns.namespace: ns for ns in sim_session.plugins.health().namespaces}
     assert [f.hook for f in health['panels'].runtime_failures] == ['progress']
-    (told,) = [p.detail for p in centre_posts if '"badfigure"' in p.detail]
+    (told,) = [p.detail for p in center_posts if '"badfigure"' in p.detail]
     assert 'the run went on' in told
     assert 'did not complete' not in told
 
 
-def test_a_raising_on_stop_is_told_as_a_stop_that_went_on(sim_session, centre_posts):
+def test_a_raising_on_stop_is_told_as_a_stop_that_went_on(sim_session, center_posts):
     def raises(closing):
         raise RuntimeError('stop broke')
 
@@ -700,13 +700,13 @@ def test_a_raising_on_stop_is_told_as_a_stop_that_went_on(sim_session, centre_po
     run.release.set()
 
     assert isinstance(started.exception(timeout=_WAIT_S), PanelRunStoppedError)
-    (told,) = [p.detail for p in centre_posts if '"stopwords"' in p.detail]
+    (told,) = [p.detail for p in center_posts if '"stopwords"' in p.detail]
     assert 'the stop went on' in told
     assert 'did not complete' not in told
 
 
 def test_a_raising_on_stop_is_the_plugins_failure_under_panels_and_the_stop_goes_on(
-    sim_session, centre_posts
+    sim_session, center_posts
 ):
     def raises(closing):
         raise RuntimeError('stop broke')
@@ -730,7 +730,7 @@ def test_a_raising_on_stop_is_the_plugins_failure_under_panels_and_the_stop_goes
     panels.remove_panel_state_listener(heard)
     health = {ns.namespace: ns for ns in sim_session.plugins.health().namespaces}
     assert [f.hook for f in health['panels'].runtime_failures] == ['on_stop']
-    assert [p.title for p in centre_posts if '"badstop"' in p.detail] == ['Plugin Error']
+    assert [p.title for p in center_posts if '"badstop"' in p.detail] == ['Plugin Error']
 
 
 def test_a_press_of_stop_stops_the_live_run_as_its_panels_stop_does(sim_session):
@@ -838,7 +838,7 @@ def test_unload_stops_a_live_run_for_the_close_for_a_plugin_with_no_unregister(s
 
 
 def test_a_run_that_fails_after_the_close_began_is_reported_and_shown_nothing(
-    sim_session, centre_posts
+    sim_session, center_posts
 ):
     def fails_at_the_close(inputs):
         told = threading.Event()
@@ -857,5 +857,5 @@ def test_a_run_that_fails_after_the_close_began_is_reported_and_shown_nothing(
     sim_session.shutdown()
 
     assert isinstance(started.exception(timeout=_WAIT_S), PluginFailedError)
-    assert centre_posts.wait_for(lambda post: post.category == 'UI:CLOSEFAIL', 5)
-    assert [p.shown for p in centre_posts if p.category == 'UI:CLOSEFAIL'] == [False]
+    assert center_posts.wait_for(lambda post: post.category == 'UI:CLOSEFAIL', 5)
+    assert [p.shown for p in center_posts if p.category == 'UI:CLOSEFAIL'] == [False]

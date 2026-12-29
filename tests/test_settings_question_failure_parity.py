@@ -365,7 +365,7 @@ class TestTheQuestionIsAskable:
         ]
         assert offenders == [], f'popup(s) opened before the root attaches: {offenders}'
 
-    def test_the_answer_path_survives_a_locked_file(self, monkeypatch, tmp_path, centre_posts):
+    def test_the_answer_path_survives_a_locked_file(self, monkeypatch, tmp_path, center_posts):
         """The retire is a file rename. Under a Windows AV/indexer lock
         it raises -- from a button callback, where an escape kills the
         process with no teardown. It must say so and re-present the
@@ -427,11 +427,11 @@ class TestTheQuestionIsAskable:
 
         assert stand.stopped == 0, 'a locked file is recoverable; it must not stop the app'
         assert not log.error.called, 'the handler logs nothing of its own beside the report'
-        assert [(n.title, n.severity) for n in centre_posts] == [
+        assert [(n.title, n.severity) for n in center_posts] == [
             ('Settings File Not Replaced', notification_center.Severity.ERROR)
         ]
-        assert 'The process cannot access the file' in centre_posts[0].detail
-        assert 'in use by another program' not in centre_posts[0].detail
+        assert 'The process cannot access the file' in center_posts[0].detail
+        assert 'in use by another program' not in center_posts[0].detail
         assert stand.re_asked == 1, 'the unresolved question must be put back to the user'
 
     @pytest.mark.slow

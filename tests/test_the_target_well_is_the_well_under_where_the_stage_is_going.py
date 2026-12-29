@@ -37,7 +37,7 @@ def homed_session(tmp_path):
 
 
 def _move_over(scope, labware_id, column, row):
-    """Send X and Y to the centre of ``labware_id``'s well at ``column``, ``row``."""
+    """Send X and Y to the center of ``labware_id``'s well at ``column``, ``row``."""
     x_mm, y_mm = scope.labware(labware_id).well_position(column, row)
     stage = scope.runtime_state.plate_to_stage(x_mm, y_mm, labware_id=labware_id)
     scope.motion.move_xy(x_um=stage.x_um)

@@ -63,8 +63,8 @@ def test_a_frame_that_is_not_8_bit_is_refused_not_scored():
         af.focus_function(native)
 
 
-def test_autofocus_judges_a_frame_by_its_centre_quarter():
-    # Detail outside the centre quarter changes nothing autofocus scores.
+def test_autofocus_judges_a_frame_by_its_center_quarter():
+    # Detail outside the center quarter changes nothing autofocus scores.
     rng = np.random.default_rng(5)
     textured = rng.integers(0, 200, size=(80, 120), dtype=np.uint8)
     framed = np.zeros_like(textured)
@@ -94,14 +94,14 @@ def test_a_frame_with_nothing_in_it_has_no_score():
 
 def test_the_masked_share_is_of_the_pixels_autofocus_scores():
     """``masked_fraction`` counts the pixels the score's mask zeroes (254
-    and 255) in the centre quarter it scores, and nothing outside it: a
+    and 255) in the center quarter it scores, and nothing outside it: a
     sweep's ``masked=`` is the share of what its score left out."""
     frame = np.full((80, 120), 100, dtype=np.uint8)
-    frame[:20] = 255  # above the centre quarter: not scored
-    centre = frame[20:60, 30:90]  # 40 x 60 = 2400 pixels
-    centre[0, :10] = 253  # under the mask's threshold
-    centre[1, :12] = 254
-    centre[2, :18] = 255
+    frame[:20] = 255  # above the center quarter: not scored
+    center = frame[20:60, 30:90]  # 40 x 60 = 2400 pixels
+    center[0, :10] = 253  # under the mask's threshold
+    center[1, :12] = 254
+    center[2, :18] = 255
 
     assert af.masked_fraction(frame) == pytest.approx(30 / 2400)
 

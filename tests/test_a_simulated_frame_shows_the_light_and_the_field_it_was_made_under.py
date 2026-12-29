@@ -114,7 +114,7 @@ def test_the_field_follows_the_stage():
 
     dy, dx = _shift_between(before, after, reach=24)
     # The field moves against the stage. The specimen's own drift puts it a
-    # pixel off centre in one of four directions (DRIFT_STEPS), so two frames
+    # pixel off center in one of four directions (DRIFT_STEPS), so two frames
     # differ by up to two pixels along an axis, whichever frames they are.
     assert abs(dy) <= 2 and -22 <= dx <= -18, (dy, dx)
 
@@ -281,14 +281,14 @@ def test_a_stage_move_shifts_the_image_by_the_distance_over_the_pixel_size_again
         down = _lit_frame(scope)
 
     # Up to two pixels either way is the drift: each frame stands a pixel
-    # off centre, and two frames can stand on opposite sides.
+    # off center, and two frames can stand on opposite sides.
     rows, cols = _image_shift(here, right)
     assert abs(rows) <= 2.5 and abs(cols + 600) <= 2.5, (rows, cols)
     rows, cols = _image_shift(here, down)
     assert abs(rows - 450) <= 2.5 and abs(cols) <= 2.5, (rows, cols)
 
 
-def _centre(frame: np.ndarray, size: int) -> np.ndarray:
+def _center(frame: np.ndarray, size: int) -> np.ndarray:
     h, w = frame.shape
     return frame[(h - size) // 2 : (h + size) // 2, (w - size) // 2 : (w + size) // 2]
 
@@ -301,10 +301,10 @@ def _likeness(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def _seen_at(frame: np.ndarray, um_per_px: float, at_um_per_px: float, size: int) -> np.ndarray:
-    """The centre of ``frame``, ``size`` pixels square at ``at_um_per_px``."""
+    """The center of ``frame``, ``size`` pixels square at ``at_um_per_px``."""
     zoom = um_per_px / at_um_per_px
     scaled = cv2.resize(frame, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_AREA)
-    return _centre(scaled, size)
+    return _center(scaled, size)
 
 
 def test_an_objective_change_rescales_the_image_by_the_ratio_of_the_pixel_sizes():
@@ -315,10 +315,10 @@ def test_an_objective_change_rescales_the_image_by_the_ratio_of_the_pixel_sizes(
         session.select_objective('10x Oly')
         close, close_scale = _lit_frame(scope), _pixel_size(scope)
 
-    # The 10x frame shrunk to the 4x scale is the 4x frame's centre.
+    # The 10x frame shrunk to the 4x scale is the 4x frame's center.
     size = 600
     shrunk = _seen_at(close, close_scale, wide_scale, size)
-    assert _likeness(shrunk, _centre(wide, size)) > 0.8
+    assert _likeness(shrunk, _center(wide, size)) > 0.8
 
 
 @pytest.mark.slow
@@ -369,7 +369,7 @@ def test_the_classic_and_the_ls850_image_one_sample():
 
     (ls850, ls850_scale), (ls720, ls720_scale) = frames['LS850'], frames['LS720']
     size = 600
-    assert _likeness(_seen_at(ls720, ls720_scale, ls850_scale, size), _centre(ls850, size)) > 0.8
+    assert _likeness(_seen_at(ls720, ls720_scale, ls850_scale, size), _center(ls850, size)) > 0.8
 
 
 def _shown(scope, layer: str, ma: float, exposure_ms: float, gain_db: float) -> np.ndarray:

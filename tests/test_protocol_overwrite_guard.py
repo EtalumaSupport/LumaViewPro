@@ -194,7 +194,7 @@ def _step_row(name, well, tile, z_slice, tile_group, x, y, z):
     return '\t'.join(cells) + '\n'
 
 
-def test_load_warns_on_duplicate_filename_keys_and_loads(tmp_path, centre_posts):
+def test_load_warns_on_duplicate_filename_keys_and_loads(tmp_path, center_posts):
     """Two rows whose captures render the same filename (the user-reported
     #636 case where the second image silently overwrote the first) load
     WITH one warning saying to rename them before a run. The load never
@@ -212,7 +212,7 @@ def test_load_warns_on_duplicate_filename_keys_and_loads(tmp_path, centre_posts)
         file_path=tsv,
     )
     assert proto.num_steps == 2, 'the colliding file must load so the steps can be renamed'
-    captured = [n.detail for n in centre_posts]
+    captured = [n.detail for n in center_posts]
     assert len(captured) == 1, captured
     assert 'rename them before running the protocol' in captured[0]
 
@@ -236,7 +236,7 @@ def test_load_accepts_same_name_in_different_tile_groups(tmp_path):
     assert proto.num_steps == 3
 
 
-def test_load_warns_on_cross_tgid_filename_collision(tmp_path, centre_posts):
+def test_load_warns_on_cross_tgid_filename_collision(tmp_path, center_posts):
     """The customer's #636 case: 4 rows render one capture filename
     across DIFFERENT Tile Group IDs. The hard check PASSES (TGID is part
     of its key, so all 4 tuples are unique). The softer check must
@@ -260,7 +260,7 @@ def test_load_warns_on_cross_tgid_filename_collision(tmp_path, centre_posts):
         'Cross-TGID duplicates must NOT be rejected (the legitimate tiled-'
         'acquisition pattern still loads).'
     )
-    captured_notifications = [(n.category, n.title, n.detail) for n in centre_posts]
+    captured_notifications = [(n.category, n.title, n.detail) for n in center_posts]
     assert len(captured_notifications) == 1, (
         f'Cross-TGID duplicate filenames must fire exactly one '
         f'notifications.warning at load time. Captured: {captured_notifications}'
@@ -272,7 +272,7 @@ def test_load_warns_on_cross_tgid_filename_collision(tmp_path, centre_posts):
     )
 
 
-def test_load_no_warning_when_no_collisions(tmp_path, centre_posts):
+def test_load_no_warning_when_no_collisions(tmp_path, center_posts):
     """Happy path: unique (Name, Well, Tile, Z-Slice) tuples produce
     no notification."""
 
@@ -285,8 +285,8 @@ def test_load_no_warning_when_no_collisions(tmp_path, centre_posts):
     protocol_from_file(
         file_path=tsv,
     )
-    assert centre_posts == [], (
-        f'No notification should fire for a well-formed protocol. Captured: {centre_posts}'
+    assert center_posts == [], (
+        f'No notification should fire for a well-formed protocol. Captured: {center_posts}'
     )
 
 

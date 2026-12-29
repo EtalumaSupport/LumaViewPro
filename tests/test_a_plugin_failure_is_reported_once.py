@@ -79,9 +79,9 @@ def _load(ctx, *eps):
         ctx.plugins.load(ctx, '4.0.0', no_engineering=False)
 
 
-def _assert_one_report(centre_posts, caplog, kind, plugin, *, cause=None):
-    assert [(n.severity, n.title) for n in centre_posts] == [(Severity.ERROR, kind.title)]
-    assert f'"{plugin}"' in centre_posts[0].detail, centre_posts[0].detail
+def _assert_one_report(center_posts, caplog, kind, plugin, *, cause=None):
+    assert [(n.severity, n.title) for n in center_posts] == [(Severity.ERROR, kind.title)]
+    assert f'"{plugin}"' in center_posts[0].detail, center_posts[0].detail
     faults = _faults(caplog)
     assert len(faults) == 1, [r.getMessage() for r in faults]
     reported = faults[0].exc_info[1]
@@ -100,7 +100,7 @@ def _assert_one_report(centre_posts, caplog, kind, plugin, *, cause=None):
 # ---------------------------------------------------------------------------
 
 
-def test_a_plugin_that_cannot_be_imported_is_reported(harness_ctx, centre_posts, outcome_records):
+def test_a_plugin_that_cannot_be_imported_is_reported(harness_ctx, center_posts, outcome_records):
     boom = ImportError('no module named numpy2')
     try:
         raise boom
@@ -109,7 +109,7 @@ def test_a_plugin_that_cannot_be_imported_is_reported(harness_ctx, centre_posts,
     _load(harness_ctx, _EntryPoint('broken_import', raises=boom))
 
     _assert_one_report(
-        centre_posts,
+        center_posts,
         outcome_records,
         PluginNotLoadedError,
         'broken_import',
@@ -118,29 +118,29 @@ def test_a_plugin_that_cannot_be_imported_is_reported(harness_ctx, centre_posts,
     assert 'broken_import' in [s.name for s in harness_ctx.plugins.not_loaded()]
 
 
-def test_a_package_that_is_not_a_plugin_is_reported(harness_ctx, centre_posts, outcome_records):
+def test_a_package_that_is_not_a_plugin_is_reported(harness_ctx, center_posts, outcome_records):
     _load(harness_ctx, _EntryPoint('not_a_plugin', _module('not_a_plugin', spec=False)))
 
-    _assert_one_report(centre_posts, outcome_records, PluginNotLoadedError, 'not_a_plugin')
-    assert 'PluginSpec' in centre_posts[0].detail
+    _assert_one_report(center_posts, outcome_records, PluginNotLoadedError, 'not_a_plugin')
+    assert 'PluginSpec' in center_posts[0].detail
 
 
-def test_a_plugin_for_another_version_is_reported(harness_ctx, centre_posts, outcome_records):
+def test_a_plugin_for_another_version_is_reported(harness_ctx, center_posts, outcome_records):
     mod = _module('too_new', requires='>=5.0.0', register=lambda ctx: None)
     _load(harness_ctx, _EntryPoint('too_new', mod))
 
-    _assert_one_report(centre_posts, outcome_records, PluginNotLoadedError, 'too_new')
-    assert '>=5.0.0' in centre_posts[0].detail and '4.0.0' in centre_posts[0].detail
+    _assert_one_report(center_posts, outcome_records, PluginNotLoadedError, 'too_new')
+    assert '>=5.0.0' in center_posts[0].detail and '4.0.0' in center_posts[0].detail
     assert 'too_new' in [s.name for s in harness_ctx.plugins.not_loaded()]
 
 
-def test_a_plugin_with_no_register_is_reported(harness_ctx, centre_posts, outcome_records):
+def test_a_plugin_with_no_register_is_reported(harness_ctx, center_posts, outcome_records):
     _load(harness_ctx, _EntryPoint('no_register', _module('no_register')))
 
-    _assert_one_report(centre_posts, outcome_records, PluginNotLoadedError, 'no_register')
+    _assert_one_report(center_posts, outcome_records, PluginNotLoadedError, 'no_register')
 
 
-def test_a_plugin_whose_register_raises_is_reported(harness_ctx, centre_posts, outcome_records):
+def test_a_plugin_whose_register_raises_is_reported(harness_ctx, center_posts, outcome_records):
     boom = RuntimeError('register exploded')
 
     def register(ctx):
@@ -149,27 +149,27 @@ def test_a_plugin_whose_register_raises_is_reported(harness_ctx, centre_posts, o
     _load(harness_ctx, _EntryPoint('bad_register', _module('bad_register', register=register)))
 
     _assert_one_report(
-        centre_posts,
+        center_posts,
         outcome_records,
         PluginNotLoadedError,
         'bad_register',
         cause=boom,
     )
-    assert 'register exploded' in centre_posts[0].detail
+    assert 'register exploded' in center_posts[0].detail
 
 
-def test_two_plugins_failing_together_are_one_notice_naming_both(harness_ctx, centre_posts):
+def test_two_plugins_failing_together_are_one_notice_naming_both(harness_ctx, center_posts):
     _load(
         harness_ctx,
         _EntryPoint('alpha', raises=ImportError('a')),
         _EntryPoint('beta', raises=ImportError('b')),
     )
 
-    assert [n.title for n in centre_posts] == ['Plugin Not Loaded']
-    assert '"alpha"' in centre_posts[0].detail and '"beta"' in centre_posts[0].detail
+    assert [n.title for n in center_posts] == ['Plugin Not Loaded']
+    assert '"alpha"' in center_posts[0].detail and '"beta"' in center_posts[0].detail
 
 
-def test_a_discovery_that_raises_still_reports_what_did_not_load(harness_ctx, centre_posts):
+def test_a_discovery_that_raises_still_reports_what_did_not_load(harness_ctx, center_posts):
     def _load_one_then_break(module, found_as, host, host_version):
         raise RuntimeError('discovery broke')
 
@@ -179,8 +179,8 @@ def test_a_discovery_that_raises_still_reports_what_did_not_load(harness_ctx, ce
     ):
         _load(harness_ctx, _EntryPoint('alpha', raises=ImportError('a')), _EntryPoint('beta'))
 
-    assert [n.title for n in centre_posts] == ['Plugin Not Loaded']
-    assert '"alpha"' in centre_posts[0].detail
+    assert [n.title for n in center_posts] == ['Plugin Not Loaded']
+    assert '"alpha"' in center_posts[0].detail
 
 
 # ---------------------------------------------------------------------------
@@ -204,13 +204,13 @@ def _raised(exc):
 
 
 @pytest.mark.parametrize('hook', ['ui_event', 'mount'])
-def test_a_ui_crash_or_a_failed_mount_is_reported(harness_ctx, centre_posts, outcome_records, hook):
+def test_a_ui_crash_or_a_failed_mount_is_reported(harness_ctx, center_posts, outcome_records, hook):
     _loaded_post_processor(harness_ctx, 'crashy', lambda *a: None)
     boom = _raised(ValueError('handler bug'))
 
     harness_ctx.plugins.record_runtime_error('crashy', hook, boom)
 
-    _assert_one_report(centre_posts, outcome_records, PluginFailedError, 'crashy', cause=boom)
+    _assert_one_report(center_posts, outcome_records, PluginFailedError, 'crashy', cause=boom)
     failures = harness_ctx.plugins.post_processing.health().runtime_failures
     assert [(f.plugin_name, f.hook, f.exc_type) for f in failures] == [
         ('crashy', hook, 'ValueError')
@@ -252,13 +252,13 @@ def test_a_plugin_in_two_namespaces_has_each_failure_recorded_in_the_namespace_i
     }
 
 
-def test_a_plugin_in_no_namespace_is_still_reported(harness_ctx, centre_posts, outcome_records):
+def test_a_plugin_in_no_namespace_is_still_reported(harness_ctx, center_posts, outcome_records):
     harness_ctx.plugins._track('homeless', _module('homeless'))
 
     harness_ctx.plugins.record_runtime_error('homeless', 'unregister', RuntimeError('no namespace'))
 
-    assert [n.title for n in centre_posts] == ['Plugin Error']
-    assert '"homeless"' in centre_posts[0].detail
+    assert [n.title for n in center_posts] == ['Plugin Error']
+    assert '"homeless"' in center_posts[0].detail
 
 
 def _run_complete(ctx, tmp_path):
@@ -266,7 +266,7 @@ def _run_complete(ctx, tmp_path):
 
 
 def test_a_post_run_processor_that_raises_is_reported(
-    harness_ctx, centre_posts, outcome_records, tmp_path
+    harness_ctx, center_posts, outcome_records, tmp_path
 ):
     boom = RuntimeError('processor bug')
 
@@ -276,23 +276,23 @@ def test_a_post_run_processor_that_raises_is_reported(
     _loaded_post_processor(harness_ctx, 'auto_bad', processor, auto_run_on_protocol_complete=True)
     _run_complete(harness_ctx, tmp_path)
 
-    _assert_one_report(centre_posts, outcome_records, PluginFailedError, 'auto_bad', cause=boom)
+    _assert_one_report(center_posts, outcome_records, PluginFailedError, 'auto_bad', cause=boom)
 
 
 def test_a_post_run_processor_returning_the_wrong_type_is_reported(
-    harness_ctx, centre_posts, outcome_records, tmp_path
+    harness_ctx, center_posts, outcome_records, tmp_path
 ):
     _loaded_post_processor(
         harness_ctx, 'auto_wrong', lambda *_: 'done', auto_run_on_protocol_complete=True
     )
     _run_complete(harness_ctx, tmp_path)
 
-    _assert_one_report(centre_posts, outcome_records, PluginFailedError, 'auto_wrong')
-    assert 'str' in centre_posts[0].detail
+    _assert_one_report(center_posts, outcome_records, PluginFailedError, 'auto_wrong')
+    assert 'str' in center_posts[0].detail
 
 
 def test_a_post_run_processor_reporting_failure_is_shown_in_its_words(
-    harness_ctx, centre_posts, outcome_records, tmp_path
+    harness_ctx, center_posts, outcome_records, tmp_path
 ):
     _loaded_post_processor(
         harness_ctx,
@@ -302,11 +302,11 @@ def test_a_post_run_processor_reporting_failure_is_shown_in_its_words(
     )
     _run_complete(harness_ctx, tmp_path)
 
-    _assert_one_report(centre_posts, outcome_records, PluginFailedError, 'auto_failed')
-    assert 'no tiles found in the run folder' in centre_posts[0].detail
+    _assert_one_report(center_posts, outcome_records, PluginFailedError, 'auto_failed')
+    assert 'no tiles found in the run folder' in center_posts[0].detail
 
 
-def test_a_post_run_processor_that_succeeds_is_not_reported(harness_ctx, centre_posts, tmp_path):
+def test_a_post_run_processor_that_succeeds_is_not_reported(harness_ctx, center_posts, tmp_path):
     _loaded_post_processor(
         harness_ctx,
         'auto_ok',
@@ -315,7 +315,7 @@ def test_a_post_run_processor_that_succeeds_is_not_reported(harness_ctx, centre_
     )
     _run_complete(harness_ctx, tmp_path)
 
-    assert centre_posts == []
+    assert center_posts == []
 
 
 # ---------------------------------------------------------------------------
@@ -357,7 +357,7 @@ def _crash_guard(session, *, started=False):
 
 
 def test_the_crash_guard_reports_a_plugin_crash_through_the_recorder(
-    harness_ctx, centre_posts, outcome_records, monkeypatch
+    harness_ctx, center_posts, outcome_records, monkeypatch
 ):
     _loaded_post_processor(harness_ctx, 'crashy', lambda *a: None)
     monkeypatch.setattr(harness_ctx.plugins, 'attribute_exception', lambda tb: 'crashy')
@@ -370,11 +370,11 @@ def test_the_crash_guard_reports_a_plugin_crash_through_the_recorder(
         answer = handle(crash)
 
     assert answer == _ExceptionManager.PASS
-    _assert_one_report(centre_posts, outcome_records, PluginFailedError, 'crashy', cause=caught)
+    _assert_one_report(center_posts, outcome_records, PluginFailedError, 'crashy', cause=caught)
 
 
 def test_once_started_the_crash_guard_reports_our_own_crash_and_the_app_goes_on(
-    harness_ctx, centre_posts, outcome_records, monkeypatch
+    harness_ctx, center_posts, outcome_records, monkeypatch
 ):
     """After the start, LVP's own raise that no call caught is reported once,
     unasked, its record carrying the traceback, and the loop goes on."""
@@ -388,7 +388,7 @@ def test_once_started_the_crash_guard_reports_our_own_crash_and_the_app_goes_on(
         answer = handle(crash)
 
     assert answer == _ExceptionManager.PASS
-    assert [n.category for n in centre_posts] == ['UI:UNCAUGHT']
+    assert [n.category for n in center_posts] == ['UI:UNCAUGHT']
     faults = _faults(outcome_records)
     assert len(faults) == 1, [r.getMessage() for r in faults]
     assert faults[0].exc_info[1] is caught
@@ -396,7 +396,7 @@ def test_once_started_the_crash_guard_reports_our_own_crash_and_the_app_goes_on(
 
 
 def test_before_the_start_finishes_our_own_crash_ends_the_app(
-    harness_ctx, centre_posts, monkeypatch
+    harness_ctx, center_posts, monkeypatch
 ):
     """A raise before the start has finished is a start that failed: the
     guard leaves it to end the app, through the crash hook, and reports nothing."""
@@ -409,10 +409,10 @@ def test_before_the_start_finishes_our_own_crash_ends_the_app(
         answer = handle(crash)
 
     assert answer == _ExceptionManager.RAISE
-    assert centre_posts == []
+    assert center_posts == []
 
 
-def test_an_exit_request_ends_the_app_even_once_started(harness_ctx, centre_posts, monkeypatch):
+def test_an_exit_request_ends_the_app_even_once_started(harness_ctx, center_posts, monkeypatch):
     monkeypatch.setattr(harness_ctx.plugins, 'attribute_exception', lambda tb: None)
     handle = _crash_guard(harness_ctx, started=True)
 
@@ -422,7 +422,7 @@ def test_an_exit_request_ends_the_app_even_once_started(harness_ctx, centre_post
         answer = handle(stop)
 
     assert answer == _ExceptionManager.RAISE
-    assert centre_posts == []
+    assert center_posts == []
 
 
 def test_a_failed_mount_goes_to_the_recorder():
@@ -451,7 +451,7 @@ def test_a_failed_mount_goes_to_the_recorder():
     assert calls == ['record_runtime_error'], calls
 
 
-def test_a_plugin_that_never_loaded_is_in_no_namespace(harness_ctx, centre_posts, outcome_records):
+def test_a_plugin_that_never_loaded_is_in_no_namespace(harness_ctx, center_posts, outcome_records):
     # A plugin is filed under a namespace by registering, which this one
     # never did: its record is the registry's own, not the ui namespace's.
     _load(harness_ctx, _EntryPoint('no_register', _module('no_register')))

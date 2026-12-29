@@ -2,7 +2,7 @@
 """An autofocus focuses where its final pass's own points put it.
 
 The contract (``AutofocusRunner.run``): the coarse passes only aim the next
-pass, each centred on the highest usable score so far; the focus is where
+pass, each centered on the highest usable score so far; the focus is where
 the final pass's floor-plus-Gaussian fit puts it, no coarse point in it. A
 sweep refuses only when it has no usable score (one finite and above zero)
 -- none at a pass's end so far, or none in its final pass -- and never for
@@ -86,13 +86,13 @@ _LS820_CURVE = {
     4033.0: 12484155.0,
     4069.0: 11917274.0,
 }
-_LS820_CENTRE_UM = 4000.0
+_LS820_CENTER_UM = 4000.0
 
 
 @pytest.mark.slow
 def test_a_peak_on_a_high_floor_is_focused_where_the_final_pass_puts_it(sim_scope, monkeypatch):
     runner = af_runner_on(sim_scope)
-    park_z(sim_scope, _LS820_CENTRE_UM)
+    park_z(sim_scope, _LS820_CENTER_UM)
     z, s = zip(*sorted(_LS820_CURVE.items()), strict=True)
     _score_by_z(sim_scope, monkeypatch, lambda at: float(np.interp(at, z, s)))
 
@@ -178,9 +178,9 @@ def test_nan_frames_around_a_mid_window_peak_neither_extend_the_pass_nor_move_th
 
 
 @pytest.mark.slow
-def test_the_next_window_centres_on_the_earliest_of_tied_highest_scores(sim_scope, monkeypatch):
+def test_the_next_window_centers_on_the_earliest_of_tied_highest_scores(sim_scope, monkeypatch):
     """The first pass's targets 2925, 2961, 2997, 3033, 3069 um: the second
-    and fourth score the same, the highest, and the second pass centres on
+    and fourth score the same, the highest, and the second pass centers on
     the earlier of them, its window 36 um either side."""
     runner = af_runner_on(sim_scope)
     first_pass = [1.0e5, 3.0e5, 2.0e5, 3.0e5, 1.0e5]
@@ -201,7 +201,7 @@ def test_the_next_window_centres_on_the_earliest_of_tied_highest_scores(sim_scop
 # --- A real sweep of a ruling in too little light ----------------------------
 
 # The simulated Ronchi under the 40x, in focus where Z is parked: the
-# window is centred on the focus, as V5's walk centred it (2026-11-11).
+# window is centered on the focus, as V5's walk centered it (2026-11-11).
 _RONCHI_OBJECTIVE = '40x w/collar'
 _RONCHI_FOCAL_Z_UM = 2950.0
 

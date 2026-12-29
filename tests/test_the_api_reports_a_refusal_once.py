@@ -29,29 +29,29 @@ def _report(error):
 
 
 def test_the_zstack_builders_refusal_is_shown_once_however_often_it_is_reported(
-    sim_scope, centre_posts
+    sim_scope, center_posts
 ):
     with pytest.raises(ProtocolRunRefusedError) as refusal:
         sim_scope.protocols.create_protocol(
             input_config=_standalone_config({'range_um': 0.0, 'step_size_um': 5.0})
         )
-    assert list(centre_posts) == [], 'the funnel raises; the boundary reports'
+    assert list(center_posts) == [], 'the funnel raises; the boundary reports'
     _report(refusal.value)
     _report(refusal.value)
 
-    assert [(n.title, n.severity) for n in centre_posts] == [
+    assert [(n.title, n.severity) for n in center_posts] == [
         ('Z-Stack Not Configured', Severity.WARNING)
     ]
 
 
-def test_the_motion_refusal_is_shown_once_however_often_it_is_reported(sim_scope, centre_posts):
+def test_the_motion_refusal_is_shown_once_however_often_it_is_reported(sim_scope, center_posts):
     with pytest.raises(AxisStateUnknownError) as refusal:
         sim_scope.motion.refuse_unknown_positions(('Z',), recording=True, then='save the focus')
-    assert list(centre_posts) == [], 'the funnel raises; the boundary reports'
+    assert list(center_posts) == [], 'the funnel raises; the boundary reports'
     _report(refusal.value)
     _report(refusal.value)
 
-    assert [(n.title, n.severity) for n in centre_posts] == [('Scope Not Homed', Severity.WARNING)]
+    assert [(n.title, n.severity) for n in center_posts] == [('Scope Not Homed', Severity.WARNING)]
 
 
 def test_the_sessions_listeners_hear_a_run_return_to_idle(tmp_path):

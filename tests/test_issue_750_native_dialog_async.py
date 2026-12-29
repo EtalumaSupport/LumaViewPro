@@ -288,13 +288,13 @@ def test_rejected_reclick_logs_context_and_elapsed(caplog):
     assert guard['active'] is False
 
 
-def test_a_reclick_on_a_stuck_dialog_is_told_as_a_typed_caution(centre_posts):
+def test_a_reclick_on_a_stuck_dialog_is_told_as_a_typed_caution(center_posts):
     runner, guard = _load_runner(thread_cls=_DeferredThread)
     _DeferredThread.pending.clear()
     runner(_Button('first'), lambda: '/p', lambda p: None, on_cancel=lambda: None)
     guard['since'] -= 120.0
     runner(_Button('second'), lambda: '/q', lambda p: None, on_cancel=lambda: None)
-    assert [(n.kind, n.reason, n.heading) for n in centre_posts] == [
+    assert [(n.kind, n.reason, n.heading) for n in center_posts] == [
         (
             OutcomeKind.NOTICE,
             'file_dialog_may_be_open',

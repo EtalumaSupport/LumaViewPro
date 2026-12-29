@@ -131,15 +131,15 @@ class TestTheRefusalReachesTheUser:
             input_config=_standalone_config({'range_um': 0.0, 'step_size_um': 5.0})
         )
 
-    def test_the_builder_raises_and_posts_nothing(self, sim_scope, centre_posts):
+    def test_the_builder_raises_and_posts_nothing(self, sim_scope, center_posts):
         with pytest.raises(ProtocolRunRefusedError) as refused:
             self._build(sim_scope)
 
         assert refused.value.reason == 'zstack_not_configured'
-        assert list(centre_posts) == []
+        assert list(center_posts) == []
 
     def test_a_press_is_told_once_even_with_a_run_in_flight(
-        self, sim_scope, centre_posts, unattended_run
+        self, sim_scope, center_posts, unattended_run
     ):
         """Solicited is the difference between told and silently dropped.
 
@@ -150,7 +150,7 @@ class TestTheRefusalReachesTheUser:
 
         run_reported(lambda: self._build(sim_scope), None, 'APPLY_ZSTACK')
 
-        posted = [n for n in centre_posts if n.severity == Severity.WARNING]
+        posted = [n for n in center_posts if n.severity == Severity.WARNING]
         assert [(n.reason, n.shown, n.solicited) for n in posted] == [
             ('zstack_not_configured', True, True)
         ], 'a refusal answers something the caller just asked for'

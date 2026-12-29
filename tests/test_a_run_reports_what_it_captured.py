@@ -334,7 +334,7 @@ class TestTheFileCountCountsImages:
         assert batch.not_written_reason == 'write_batch_disk_full'
         assert len(lost) == 1 and lost[0].reason == 'write_batch_disk_full', lost
 
-    def test_the_disk_floor_is_told_once(self, tmp_path, monkeypatch, centre_posts):
+    def test_the_disk_floor_is_told_once(self, tmp_path, monkeypatch, center_posts):
         # The floor's own popup says the run stopped to protect the data.
         # The image it refused and the record row never written are that
         # same cause, and showed as two more popups after it.
@@ -350,7 +350,7 @@ class TestTheFileCountCountsImages:
                 'check_disk_space_ok',
                 the_first_readings_find_room(2, lambda path, mb: (False, 1.0)),
             )
-            start = len(centre_posts)
+            start = len(center_posts)
             outcome = _run(
                 runner,
                 tmp_path / 'runs',
@@ -361,7 +361,7 @@ class TestTheFileCountCountsImages:
         assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical'), outcome
         assert files == ['incomplete'], files
         assert len(lost) == 1, 'the lost image is still reported, to the log'
-        shown = [n.title for n in centre_posts[start:] if n.shown]
+        shown = [n.title for n in center_posts[start:] if n.shown]
         assert shown == ['Disk Space Critical'], shown
 
     def test_a_video_whose_file_did_not_finish_is_not_written_and_a_build_says_why(self):
@@ -495,7 +495,7 @@ class TestALostDetailsFileIsToldAtTheRunsEnd:
 
     @pytest.mark.slow
     def test_an_unattended_run_tells_a_lost_details_file_at_its_end(
-        self, tmp_path, monkeypatch, centre_posts
+        self, tmp_path, monkeypatch, center_posts
     ):
         from tests.test_the_recording_engine_leaves_its_faults_to_its_caller import (
             _fail_manifest_writes,
@@ -503,30 +503,30 @@ class TestALostDetailsFileIsToldAtTheRunsEnd:
 
         _fail_manifest_writes(monkeypatch)
         with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
-            start = len(centre_posts)
+            start = len(center_posts)
             # A still after the video, so the step's own report is made while
             # the run is live, not after its end has lifted the mute.
             outcome = _run(
                 runner, tmp_path / 'runs', [_video('V1', 0), _step('C1', 1, x=30.0, gain=1.0)]
             )
         assert outcome.status == 'completed', outcome
-        told = _shown(centre_posts, start, DETAILS_NOT_SAVED)
+        told = _shown(center_posts, start, DETAILS_NOT_SAVED)
         assert len(told) == 1, told
         assert 'disk said no to the details file' in told[0], told
         assert 'V1' in told[0], told
 
     @pytest.mark.slow
-    def test_two_lost_details_files_are_one_report(self, tmp_path, monkeypatch, centre_posts):
+    def test_two_lost_details_files_are_one_report(self, tmp_path, monkeypatch, center_posts):
         from tests.test_the_recording_engine_leaves_its_faults_to_its_caller import (
             _fail_manifest_writes,
         )
 
         _fail_manifest_writes(monkeypatch)
         with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
-            start = len(centre_posts)
+            start = len(center_posts)
             outcome = _run(runner, tmp_path / 'runs', [_video('V1', 0), _video('V2', 1)])
         assert outcome.status == 'completed', outcome
-        told = _shown(centre_posts, start, DETAILS_NOT_SAVED)
+        told = _shown(center_posts, start, DETAILS_NOT_SAVED)
         assert len(told) == 1, told
         assert told[0].startswith('2 '), told
 
@@ -563,7 +563,7 @@ class TestALostRecordRowIsTold:
 
     @pytest.mark.slow
     def test_a_lost_record_row_is_told_beside_a_video_that_saved_nothing(
-        self, tmp_path, monkeypatch, centre_posts
+        self, tmp_path, monkeypatch, center_posts
     ):
         from _lumascope.modules.video_recording import VideoRecordingEngine
 
@@ -573,25 +573,25 @@ class TestALostRecordRowIsTold:
         monkeypatch.setattr(VideoRecordingEngine, 'result', _unfinished)
         _fail_the_record_row_of(monkeypatch, 'C1')
         with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
-            start = len(centre_posts)
+            start = len(center_posts)
             _run(runner, tmp_path / 'runs', [_video('V1', 0), _step('C1', 1, x=30.0, gain=1.0)])
-        told = _shown(centre_posts, start, RECORD_INCOMPLETE)
+        told = _shown(center_posts, start, RECORD_INCOMPLETE)
         assert len(told) == 1, told
         assert told[0].startswith('1 of 2 captures'), told
         assert 'the record could not be appended' in told[0], told
 
     def test_a_lost_record_row_is_told_beside_a_still_that_failed_to_save(
-        self, tmp_path, monkeypatch, centre_posts
+        self, tmp_path, monkeypatch, center_posts
     ):
         from tests.test_a_failed_save_is_counted_not_written import _fail_saves
 
         _fail_saves(monkeypatch, failing=lambda kwargs: 'C1' in str(kwargs.get('append')))
         _fail_the_record_row_of(monkeypatch, 'C2')
         with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
-            start = len(centre_posts)
+            start = len(center_posts)
             _run(runner, tmp_path / 'runs', _two_steps())
-        assert _shown(centre_posts, start, RunImagesNotSavedError.title), 'the lost image is told'
-        told = _shown(centre_posts, start, RECORD_INCOMPLETE)
+        assert _shown(center_posts, start, RunImagesNotSavedError.title), 'the lost image is told'
+        told = _shown(center_posts, start, RECORD_INCOMPLETE)
         assert len(told) == 1, told
         assert told[0].startswith('1 of 2 captures'), told
 

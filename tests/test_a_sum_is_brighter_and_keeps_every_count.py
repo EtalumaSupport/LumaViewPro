@@ -194,15 +194,15 @@ def test_a_sum_of_fewer_than_one_frame_is_refused(sim_camera):
     assert len(taken) == 4
 
 
-def _clamp_notices(centre_posts):
-    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
+def _clamp_notices(center_posts):
+    return [post.detail for post in center_posts if post.reason == ValueClampedNotice.reason]
 
 
 _SUM_HELD = str(ValueClampedNotice([('camera', 'frames_summed', 101.0, 100.0)], stock_unit()))
 
 
 @pytest.mark.slow
-def test_a_still_asked_for_more_than_100_frames_sums_100_and_is_told(sim_camera, centre_posts):
+def test_a_still_asked_for_more_than_100_frames_sums_100_and_is_told(sim_camera, center_posts):
     """A sum holds 1 to 100 frames, as a stored sum does; a caller's count
     above it is summed at 100, the record says so, and the still tells it once."""
     still = sim_camera('Mono8').imaging.capture_still(
@@ -210,23 +210,23 @@ def test_a_still_asked_for_more_than_100_frames_sums_100_and_is_told(sim_camera,
     )
     assert still.record.frames_summed == 100
     assert int(still.image.max()) == 100 * WHITE['Mono8']
-    assert _clamp_notices(centre_posts) == [_SUM_HELD]
+    assert _clamp_notices(center_posts) == [_SUM_HELD]
 
 
 @pytest.mark.slow
-def test_an_image_asked_for_more_than_100_frames_sums_100_and_is_told(sim_camera, centre_posts):
+def test_an_image_asked_for_more_than_100_frames_sums_100_and_is_told(sim_camera, center_posts):
     image = sim_camera('Mono8').imaging.capture_image(frames_summed=101, force_to_8bit=False)
     assert int(image.max()) == 100 * WHITE['Mono8']
-    assert _clamp_notices(centre_posts) == [_SUM_HELD]
+    assert _clamp_notices(center_posts) == [_SUM_HELD]
 
 
-def test_a_refused_capture_of_more_than_100_frames_tells_no_clamp(sim_camera, centre_posts):
+def test_a_refused_capture_of_more_than_100_frames_tells_no_clamp(sim_camera, center_posts):
     """The sum is held before the waits are judged, so a still refused by
     its wait was held and never taken: nothing says it was set at 100."""
     with pytest.raises(ArgumentRefusedError) as refused:
         sim_camera('Mono8').imaging.capture_still(frames_summed=101, timeout_s=-1.0)
     assert (refused.value.reason, refused.value.argument) == ('out_of_range', 'timeout_s')
-    assert _clamp_notices(centre_posts) == []
+    assert _clamp_notices(center_posts) == []
 
 
 def test_a_lane_still_of_more_than_100_frames_is_refused_by_its_range(sim_camera):

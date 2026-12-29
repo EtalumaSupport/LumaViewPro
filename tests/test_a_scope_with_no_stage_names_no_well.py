@@ -30,8 +30,8 @@ def _session(tmp_path, microscope):
     return _open_session(settings)
 
 
-def _warnings(centre_posts):
-    return [n.title for n in centre_posts if n.severity == Severity.WARNING]
+def _warnings(center_posts):
+    return [n.title for n in center_posts if n.severity == Severity.WARNING]
 
 
 def _description(path):
@@ -45,7 +45,7 @@ class TestAZOnlyScope:
             assert not session.scope.capabilities.has_xy_stage
             assert session.scope.runtime_state.target_well().well == NoWell(NoWellReason.NO_STAGE)
 
-    def test_a_still_is_saved_without_a_well_and_says_nothing(self, tmp_path, centre_posts):
+    def test_a_still_is_saved_without_a_well_and_says_nothing(self, tmp_path, center_posts):
         with _session(tmp_path, 'LS820') as session:
             (path,) = _files(session, bullseye=False, crosshairs=False)
 
@@ -53,11 +53,11 @@ class TestAZOnlyScope:
         # No well is stated, not an empty one: a stand-in label in a file
         # reads downstream as the instrument's own report.
         assert 'WellLabel' not in _description(path)['Plate']
-        assert _warnings(centre_posts) == []
+        assert _warnings(center_posts) == []
 
 
 class TestAnXYScope:
-    def test_a_homed_stage_names_its_well(self, tmp_path, centre_posts):
+    def test_a_homed_stage_names_its_well(self, tmp_path, center_posts):
         with _session(tmp_path, 'LS850') as session:
             assert session.scope.capabilities.has_xy_stage
             label = over_the_first_well(session)
@@ -65,4 +65,4 @@ class TestAnXYScope:
 
         assert path.name == f'live_{label}_BF_000001.tiff'
         assert _description(path)['Plate']['WellLabel'] == label
-        assert _warnings(centre_posts) == []
+        assert _warnings(center_posts) == []

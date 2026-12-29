@@ -15,8 +15,8 @@ MAX_EXPOSURE_MS = 200.0
 MAX_MA = 100.0
 
 
-def centre(image, side):
-    """The centre ``side`` x ``side`` pixels of an image, its color planes kept."""
+def center(image, side):
+    """The center ``side`` x ``side`` pixels of an image, its color planes kept."""
     a = np.asarray(image)
     h, w = a.shape[:2]
     top, left = (h - side) // 2, (w - side) // 2
@@ -35,9 +35,9 @@ def _still(scope, lit, illumination_ma):
 def signal_at(scope, binning, illumination_ma):
     """The patch's lit mean less its dark mean at the ``binning`` the camera holds."""
     side = CROP // binning
-    dark = centre(_still(scope, False, illumination_ma).image, side)
+    dark = center(_still(scope, False, illumination_ma).image, side)
     still = _still(scope, True, illumination_ma)
-    lit = centre(still.image, side)
+    lit = center(still.image, side)
     top = float(still.full_scale)
     return {
         'binning': binning,

@@ -2269,7 +2269,7 @@ class IDSCamera(NamedNodeCamera):
         # otherwise only inferred from the delivered size -- logging it makes
         # the real hardware floor observable in a bundle. The offsets' minimum
         # and increment are logged beside them: they decide whether every
-        # window the plan centres is centred, which nothing else records.
+        # window the plan centers is centered, which nothing else records.
         _cam_log.info(
             f'[CAM Class ] set_frame_size nodes '
             f'W[min={size_min[0]} inc={step[0]} max={self._sensor_max[0]}] '

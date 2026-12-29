@@ -58,7 +58,7 @@ def _hold_the_worker(session):
 
 
 def test_a_raising_request_is_reported_once_redrawn_once_and_settles_with_its_raise(
-    sim_session, centre_posts
+    sim_session, center_posts
 ):
     failure = RuntimeError('board gone')
 
@@ -71,7 +71,7 @@ def test_a_raising_request_is_reported_once_redrawn_once_and_settles_with_its_ra
 
     assert request.exception(timeout=_WAIT_S) is failure
     assert drawn.wait(_WAIT_S)
-    assert [(n.solicited, n.severity) for n in centre_posts if n.category == 'UI:MOVE_Z'] == [
+    assert [(n.solicited, n.severity) for n in center_posts if n.category == 'UI:MOVE_Z'] == [
         (True, Severity.ERROR)
     ]
     assert runs == [True]
@@ -164,7 +164,7 @@ def test_a_request_that_started_nothing_has_nothing_to_stop(sim_session):
 
 
 def test_a_held_stop_that_raises_is_reported_under_the_label_and_the_request_keeps_its_work(
-    sim_session, centre_posts
+    sim_session, center_posts
 ):
     """Sent as the call returns, its raise is the person's answer; the window still gets the run."""
     refused = RuntimeError('the stop was not taken')
@@ -183,7 +183,7 @@ def test_a_held_stop_that_raises_is_reported_under_the_label_and_the_request_kee
 
     assert request.result(timeout=_WAIT_S) is work
     assert len(stops) == 1
-    told = [n for n in centre_posts if n.category == 'UI:SCAN']
+    told = [n for n in center_posts if n.category == 'UI:SCAN']
     assert [(n.solicited, n.severity) for n in told] == [(True, Severity.ERROR)]
 
 
@@ -252,7 +252,7 @@ def _after_the_callbacks_handed_so_far():
     'sim_session', [{'microscope': 'LS850', 'objective_confirmed': None}], indirect=True
 )
 def test_a_still_its_operation_refuses_is_heard_once_under_the_requests_label(
-    sim_session, centre_posts
+    sim_session, center_posts
 ):
     """The still's refusal settles in its operation, after the request returned."""
     request = sim_session.start_request(
@@ -264,19 +264,19 @@ def test_a_still_its_operation_refuses_is_heard_once_under_the_requests_label(
     # The door reports the still from its done-callback, which can run after
     # this thread sees the refusal: wait for the report, then for every
     # callback handed with it.
-    assert centre_posts.wait_for(lambda n: n.category == 'UI:SAVE_STILL', _WAIT_S)
+    assert center_posts.wait_for(lambda n: n.category == 'UI:SAVE_STILL', _WAIT_S)
     _after_the_callbacks_handed_so_far()
 
     assert (type(refused), refused.reason) == (ObjectiveUnknownError, 'objective_not_confirmed')
     heard = [
-        (n.solicited, n.reason, n.shown) for n in centre_posts if n.category == 'UI:SAVE_STILL'
+        (n.solicited, n.reason, n.shown) for n in center_posts if n.category == 'UI:SAVE_STILL'
     ]
     assert heard == [(True, 'objective_not_confirmed', True)]
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize('sim_session', [{'microscope': 'LS720'}], indirect=True)
-def test_a_move_the_lid_stops_is_shown_once_under_the_requests_label(sim_session, centre_posts):
+def test_a_move_the_lid_stops_is_shown_once_under_the_requests_label(sim_session, center_posts):
     """The LS720's lid read on the move's arrival poll ends it; the window that asked is told."""
     scope = sim_session.scope
     scope.motion.home()
@@ -293,7 +293,7 @@ def test_a_move_the_lid_stops_is_shown_once_under_the_requests_label(sim_session
         return polled(axis)
 
     driver.target_status = lid_opens_at_the_first_poll
-    centre_posts.clear()
+    center_posts.clear()
 
     request = sim_session.start_request(
         lambda: scope.motion.start_move_xy(x_um=far), label='MOVE_X'
@@ -302,16 +302,16 @@ def test_a_move_the_lid_stops_is_shown_once_under_the_requests_label(sim_session
     stopped = move.exception(timeout=_WAIT_S)
     # Reported from the door's done-callback, which can run after this thread
     # sees the stop: wait for the report, then for every callback handed with it.
-    assert centre_posts.wait_for(lambda n: n.category == 'UI:MOVE_X', _WAIT_S)
+    assert center_posts.wait_for(lambda n: n.category == 'UI:MOVE_X', _WAIT_S)
     _after_the_callbacks_handed_so_far()
 
     assert (type(stopped), stopped.reason) == (MoveStoppedError, 'lid_open_mid_move')
-    shown = [(n.category, n.solicited, n.title) for n in centre_posts if n.shown]
+    shown = [(n.category, n.solicited, n.title) for n in center_posts if n.shown]
     assert shown == [('UI:MOVE_X', True, 'Lid Open')]
 
 
 def test_a_move_whose_fault_the_monitor_reported_is_shown_once(
-    sim_session, centre_posts, monkeypatch
+    sim_session, center_posts, monkeypatch
 ):
     """The door reports the same object the monitor did: one outcome, shown once.
 
@@ -327,7 +327,7 @@ def test_a_move_whose_fault_the_monitor_reported_is_shown_once(
         motion, '_read_target_status', lambda ax: False if ax == 'Z' else real_status(ax)
     )
     monkeypatch.setattr(motion, '_MOVE_STALL_WINDOW_S', 0.3)
-    centre_posts.clear()
+    center_posts.clear()
 
     request = sim_session.start_request(
         lambda: motion.start_move_z(motion.get_current_position('Z') + 100.0), label='MOVE_Z'
@@ -337,5 +337,5 @@ def test_a_move_whose_fault_the_monitor_reported_is_shown_once(
     _after_the_callbacks_handed_so_far()
 
     assert (type(fault), fault.reason) == (MoveFaultError, 'stalled')
-    shown = [n.category for n in centre_posts if n.reason == 'stalled' and n.shown]
+    shown = [n.category for n in center_posts if n.reason == 'stalled' and n.shown]
     assert shown == ['Motion'], 'shown once, as the monitor told it'

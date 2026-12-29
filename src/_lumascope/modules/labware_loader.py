@@ -20,7 +20,7 @@ if typing.TYPE_CHECKING:
 
 logger = logging.getLogger('LVP.modules.labware_loader')
 
-# The plate of a scope with no XY stage: one field, at the centre, with no
+# The plate of a scope with no XY stage: one field, at the center, with no
 # wells to move between.
 CENTER_PLATE = 'Center Plate'
 

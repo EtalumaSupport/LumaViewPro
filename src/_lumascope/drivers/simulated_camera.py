@@ -672,7 +672,7 @@ class SimulatedCamera(Camera):
         # stale entry is never served.
         self._specimen = the_slide(slide)
         # The steps the slide is cut at, a frame each: the drift's circle,
-        # or the centre alone for a still slide.
+        # or the center alone for a still slide.
         self._drift_steps = DRIFT_STEPS if drift else ((0, 0),)
         self._specimen_cut: dict[tuple[int, str | None], tuple] = {}
         self._drift_index = 0

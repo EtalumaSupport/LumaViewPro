@@ -40,7 +40,7 @@ def _stop_fails(scope, monkeypatch):
     return cause
 
 
-def test_a_failed_stop_raises_chained_and_moves_the_generation(scope, centre_posts, monkeypatch):
+def test_a_failed_stop_raises_chained_and_moves_the_generation(scope, center_posts, monkeypatch):
     cause = _stop_fails(scope, monkeypatch)
     generation = scope.motion._stop_generation
 
@@ -51,7 +51,7 @@ def test_a_failed_stop_raises_chained_and_moves_the_generation(scope, centre_pos
     assert raised.value.title == 'Motor Stop Failed'
     assert 'power-cycle the microscope' in str(raised.value)
     assert scope.motion._stop_generation == generation + 1
-    assert centre_posts == []
+    assert center_posts == []
 
 
 def test_a_defect_in_the_stop_leaves_as_itself_and_moves_the_generation(scope, monkeypatch):
@@ -71,7 +71,7 @@ def test_a_defect_in_the_stop_leaves_as_itself_and_moves_the_generation(scope, m
     )
 
 
-def test_disconnect_raises_a_failed_stop_after_finishing(scope, centre_posts, monkeypatch):
+def test_disconnect_raises_a_failed_stop_after_finishing(scope, center_posts, monkeypatch):
     _stop_fails(scope, monkeypatch)
 
     with pytest.raises(ScopeDisconnectFailedError) as excinfo:
@@ -81,7 +81,7 @@ def test_disconnect_raises_a_failed_stop_after_finishing(scope, centre_posts, mo
         (Board.MOTOR, DisconnectStep.MOTOR_STOP)
     ]
     assert isinstance(excinfo.value.__cause__, MotorStopFailedError)
-    assert centre_posts == [], 'disconnect shows nothing; its caller reports it'
+    assert center_posts == [], 'disconnect shows nothing; its caller reports it'
     assert scope.motor_connected is False
     assert all(
         scope.motion.get_axis_state(ax) == AxisState.UNKNOWN for ax in scope.motion._axis_state

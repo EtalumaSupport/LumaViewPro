@@ -1,6 +1,6 @@
-"""A test that leaves a listener on the notification centre fails, naming it.
+"""A test that leaves a listener on the notification center fails, naming it.
 
-The centre is one process-wide object, so a listener a test leaves behind
+The center is one process-wide object, so a listener a test leaves behind
 hears every later test's posts in its worker: a red in whatever test meets
 it, never in the one that left it. The conftest's check fails the test that
 left it, naming the listener, the test and the line that registered it.
@@ -59,6 +59,6 @@ def test_the_test_that_leaves_a_listener_fails_and_the_one_that_takes_it_off_pas
     out = run.stdout + run.stderr
     assert 'ERROR test_listeners.py::test_leaves_a_listener' in out, out
     assert 'PASSED test_listeners.py::test_takes_its_listener_off' in out, out
-    assert 'left 1 listener on the notification centre' in out, out
+    assert 'left 1 listener on the notification center' in out, out
     assert 'heard_by_a_test' in out, out
     assert 'test_listeners.py", line 7, in test_leaves_a_listener' in out, out

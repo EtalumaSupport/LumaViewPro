@@ -164,7 +164,7 @@ def test_a_fan_write_while_another_holds_the_scope_is_refused_and_the_fan_is_unc
 @pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_stored_choice_is_set_at_bring_up_and_one_for_a_fan_the_unit_lacks_is_cleared(
-    tmp_path, closing, centre_posts
+    tmp_path, closing, center_posts
 ):
     """A unit with the on/off fan alone, with ``off`` and a PWM percent
     stored: the off is set over the board's start and told once; the
@@ -179,7 +179,7 @@ def test_a_stored_choice_is_set_at_bring_up_and_one_for_a_fan_the_unit_lacks_is_
         sub for sub in session.bring_up_record.substitutions if sub.setting == 'motion.fan.pwm_pct'
     ]
     assert (cleared.saved, cleared.used, motion.pwm_fan_pct) == (30, None, None)
-    told = [post.reason for post in centre_posts]
+    told = [post.reason for post in center_posts]
     assert told.count(FanOffNotice.reason) == 1
     assert told.count(FanAbsentNotice.reason) == 1
 
@@ -214,7 +214,7 @@ def test_a_board_that_would_not_state_its_fans_is_up_and_refuses_every_fan_comma
 
 
 def test_a_board_whose_firmware_drives_no_fan_has_none_says_nothing_and_keeps_the_choices(
-    tmp_path, closing, centre_posts
+    tmp_path, closing, center_posts
 ):
     """The field firmware's board (the fast tier's simulated one) drives no
     fan: a person is told nothing of fans at bring-up, the stored choices are
@@ -233,7 +233,7 @@ def test_a_board_whose_firmware_drives_no_fan_has_none_says_nothing_and_keeps_th
 
     assert session.scope.capabilities.fans == ()
     assert (motion.on_off_fan, motion.pwm_fan_pct) == (FanSpeed.OFF, 30)
-    told = {post.reason for post in centre_posts}
+    told = {post.reason for post in center_posts}
     assert not told & {FanAbsentNotice.reason, FanOffNotice.reason}, told
     assert not [
         s for s in session.bring_up_record.substitutions if s.setting.startswith('motion.fan')
@@ -310,7 +310,7 @@ def test_a_fan_watch_hands_each_read_to_its_listener_until_it_is_stopped(tmp_pat
 @pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_fan_watch_whose_read_fails_reports_it_once_unasked_and_ends_with_it(
-    tmp_path, closing, centre_posts
+    tmp_path, closing, center_posts
 ):
     session = _session(tmp_path)
     closing(session)
@@ -326,7 +326,7 @@ def test_a_fan_watch_whose_read_fails_reports_it_once_unasked_and_ends_with_it(
     assert scheduler.callbacks == [], 'the watch is unscheduled'
     with pytest.raises(BoardPortFailedError):
         watch.result(timeout=0)
-    reported = [post for post in centre_posts if post.reason == 'board_port_failed']
+    reported = [post for post in center_posts if post.reason == 'board_port_failed']
     assert [(post.solicited, post.category) for post in reported] == [(False, 'Motion')]
 
 

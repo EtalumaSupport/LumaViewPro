@@ -75,7 +75,7 @@ def test_a_relative_move_of_absurd_distance_is_refused_the_same_way(motion):
 
 
 @pytest.mark.parametrize('bound', ['travel range', 'safety limit'])
-def test_both_safety_refusals_reach_the_user_in_their_own_words(bound, centre_posts):
+def test_both_safety_refusals_reach_the_user_in_their_own_words(bound, center_posts):
     """Driven through the real executor: a refusal raised in a background
     task is shown with its own message, whichever limit refused it."""
     from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
@@ -94,7 +94,7 @@ def test_both_safety_refusals_reach_the_user_in_their_own_words(bound, centre_po
     result, exception = task.run()
     executor._on_task_done(task, result, exception)
 
-    assert [n.detail for n in centre_posts] == [str(error)]
+    assert [n.detail for n in center_posts] == [str(error)]
 
 
 def test_distinct_failures_do_not_suppress_each_other():
@@ -104,19 +104,19 @@ def test_distinct_failures_do_not_suppress_each_other():
     """
     from _lumascope.modules.notification_center import NotificationCenter, Severity
 
-    centre = NotificationCenter(dedup_window_s=10.0)
+    center = NotificationCenter(dedup_window_s=10.0)
     seen = []
-    centre.add_listener(seen.append, min_severity=Severity.ERROR)
+    center.add_listener(seen.append, min_severity=Severity.ERROR)
 
-    centre.error('Task', '_move_absolute_impl failed', 'Y position ... travel range')
-    centre.error('Task', '_set_gain_db_impl failed', 'the camera refused the gain')
+    center.error('Task', '_move_absolute_impl failed', 'Y position ... travel range')
+    center.error('Task', '_set_gain_db_impl failed', 'the camera refused the gain')
 
     assert len(seen) == 2, (
         'two unrelated failures were collapsed into one; the second never reaches the user'
     )
 
 
-def test_each_failure_has_its_own_identity_and_none_of_it_is_a_symbol(centre_posts):
+def test_each_failure_has_its_own_identity_and_none_of_it_is_a_symbol(center_posts):
     """Each failure must carry its own dedup identity, and none of it may
     be a Python symbol.
 
@@ -152,7 +152,7 @@ def test_each_failure_has_its_own_identity_and_none_of_it_is_a_symbol(centre_pos
         executor._on_task_done(task, result, exception)
 
     # Two distinct actions reach the user; the repeat of the first dedups.
-    seen = [n for n in centre_posts if n.shown]
+    seen = [n for n in center_posts if n.shown]
     assert len(seen) == 2, (
         f'distinct failures must keep distinct dedup identities, and a repeat '
         f'of one must collapse: {[(n.category, n.title) for n in seen]}'

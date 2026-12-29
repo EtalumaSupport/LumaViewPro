@@ -2911,18 +2911,18 @@ _READOUT_WRITES = {
 
 def test_binning_by_the_factor_held_keeps_the_frame_where_it_is_on_the_sensor():
     """``set_binning`` keeps the framed region: by the factor the camera
-    already holds, the IDS body's centring offsets stay where the frame put
+    already holds, the IDS body's centering offsets stay where the frame put
     them (its binning write zeroes them, and a frame of an unchanged size is
-    not written again to re-centre it)."""
+    not written again to re-center it)."""
     camera, cam = _ids_scope()
     camera.set_frame_size(1900, 1900)
     nodes = cam.remote_nodemap.nodes
-    centred = (nodes['OffsetX'].value, nodes['OffsetY'].value)
+    centered = (nodes['OffsetX'].value, nodes['OffsetY'].value)
 
     camera.set_binning(1)
 
-    assert centred != (0, 0)
-    assert (nodes['OffsetX'].value, nodes['OffsetY'].value) == centred
+    assert centered != (0, 0)
+    assert (nodes['OffsetX'].value, nodes['OffsetY'].value) == centered
     assert (camera.frame_size.width, camera.frame_size.height) == (1900, 1900)
 
 

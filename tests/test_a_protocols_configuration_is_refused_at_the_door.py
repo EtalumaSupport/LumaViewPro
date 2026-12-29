@@ -125,17 +125,17 @@ def test_not_exactly_one_source_is_refused(session, sources):
     _refused(session, 'protocol_source_ambiguous', **sources)
 
 
-def test_steps_with_no_objective_are_refused_and_post_nothing(session, config, centre_posts):
+def test_steps_with_no_objective_are_refused_and_post_nothing(session, config, center_posts):
     config['objective_id'] = None
     with pytest.raises(ProtocolRunRefusedError) as refused:
         session.scope.protocols.create_protocol(input_config=config)
     assert refused.value.reason == 'objective_not_given'
     assert refused.value.cause == RefusalCause.REQUEST
-    assert list(centre_posts) == []
+    assert list(center_posts) == []
 
 
 def test_a_layer_with_no_focus_and_no_current_z_is_refused_and_posts_nothing(
-    session, config, centre_posts
+    session, config, center_posts
 ):
     config['channel_configs']['BF']['focus_z_um'] = None
     config['positions'] = [{'x': 10.0, 'y': 10.0, 'z': None, 'name': 'A1'}]
@@ -143,18 +143,18 @@ def test_a_layer_with_no_focus_and_no_current_z_is_refused_and_posts_nothing(
     with pytest.raises(ProtocolRunRefusedError) as refused:
         session.scope.protocols.create_protocol(input_config=config)
     assert refused.value.reason == 'focus_not_given'
-    assert list(centre_posts) == []
+    assert list(center_posts) == []
 
 
 @pytest.mark.parametrize('overlap', [-1.0, 51.0])
 def test_an_overlap_outside_0_to_50_is_refused_and_posts_nothing(
-    session, config, centre_posts, overlap
+    session, config, center_posts, overlap
 ):
     config['tiling_overlap_pct'] = overlap
     with pytest.raises(ProtocolRunRefusedError) as refused:
         session.scope.protocols.create_protocol(input_config=config)
     assert refused.value.reason == 'overlap_out_of_range'
-    assert list(centre_posts) == []
+    assert list(center_posts) == []
 
 
 def test_the_zstack_keys_are_not_read_when_not_stacking(session, config):

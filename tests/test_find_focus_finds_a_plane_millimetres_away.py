@@ -6,7 +6,7 @@ The contract (``ProtocolRunner.start_autofocus`` / ``run_autofocus``,
 autofocus half-range from the floor focus (``MotionAPI.floor_focus_z_um``)
 up to the objective's safe maximum Z (``MotionAPI.max_safe_z_um``), the
 safe maximum its last target, whatever Z the stage stands at; the usual
-autofocus passes follow, centred on its best, the first of them twice the
+autofocus passes follow, centered on its best, the first of them twice the
 half-range either side so a second surface the sweep merged with the first
 is searched too, each window cut at the floor and the ceiling. No move
 the sweep chooses goes above the safe maximum. A final pass scoring

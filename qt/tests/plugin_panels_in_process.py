@@ -317,7 +317,7 @@ def test_every_button_and_box_is_its_own_size_not_the_panels_width(drawn):
     sized += main.findChildren(QLineEdit)
     assert [w.width() for w in sized] == [w.sizeHint().width() for w in sized]
     assert all(w.width() < panel.width() // 2 for w in sized)
-    # Each button centred in its row.
+    # Each button centered in its row.
     for button in sized[:2]:
         middle = button.parentWidget().width() // 2
         assert abs(button.geometry().center().x() - middle) <= 2, button.text()

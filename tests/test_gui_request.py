@@ -52,30 +52,30 @@ def inputs():
     ScopeSession.set_ui_dispatcher(None)
 
 
-def _posts(centre_posts):
-    return [(n.category, n.solicited, n.severity) for n in centre_posts]
+def _posts(center_posts):
+    return [(n.category, n.solicited, n.severity) for n in center_posts]
 
 
-def test_an_inline_refusal_is_the_persons_answer_and_the_widget_is_redrawn(centre_posts):
+def test_an_inline_refusal_is_the_persons_answer_and_the_widget_is_redrawn(center_posts):
     redrawn = []
 
     gui_request.run_reported(_refuse, lambda: redrawn.append(True), 'SELECT')
 
-    assert _posts(centre_posts) == [('UI:SELECT', True, Severity.WARNING)]
+    assert _posts(center_posts) == [('UI:SELECT', True, Severity.WARNING)]
     assert redrawn == [True]
 
 
-def test_a_fault_on_a_lane_is_reported_inside_the_task_as_the_persons_answer(centre_posts, lane):
+def test_a_fault_on_a_lane_is_reported_inside_the_task_as_the_persons_answer(center_posts, lane):
     """Not the executor's own report (``Task:``, solicited only for a refusal)."""
     redrawn = threading.Event()
 
     gui_request.submit_reported(_fail, redrawn.set, 'MOVE_Z', lane=lane)
 
     assert redrawn.wait(_WAIT_S)
-    assert _posts(centre_posts) == [('UI:MOVE_Z', True, Severity.ERROR)]
+    assert _posts(center_posts) == [('UI:MOVE_Z', True, Severity.ERROR)]
 
 
-def test_a_lane_that_takes_no_work_runs_no_call_and_still_redraws(centre_posts, lane):
+def test_a_lane_that_takes_no_work_runs_no_call_and_still_redraws(center_posts, lane):
     lane.shutdown(wait=True)
     ran, redrawn = [], []
 
@@ -87,7 +87,7 @@ def test_a_lane_that_takes_no_work_runs_no_call_and_still_redraws(centre_posts, 
     assert redrawn == [True]
 
 
-def test_a_start_in_the_input_that_committed_a_refused_edit_starts_nothing(centre_posts, inputs):
+def test_a_start_in_the_input_that_committed_a_refused_edit_starts_nothing(center_posts, inputs):
     gui_request.run_reported(_refuse, None, 'STEP_X')
 
     assert gui_request.refused_in_this_input() is True
@@ -95,7 +95,7 @@ def test_a_start_in_the_input_that_committed_a_refused_edit_starts_nothing(centr
     assert gui_request.refused_in_this_input() is False
 
 
-def test_a_host_with_no_input_count_never_holds_a_start_back(centre_posts):
+def test_a_host_with_no_input_count_never_holds_a_start_back(center_posts):
     gui_request.run_reported(_refuse, None, 'STEP_X')
 
     assert gui_request.refused_in_this_input() is False

@@ -332,7 +332,7 @@ def test_a_binning_refused_after_one_axis_landed_leaves_the_grid_read_from_the_c
     cam = _ids_camera_with_aoi(fail_on=('BinningHorizontal',))
     cam._max_binning = 2
     cam.set_frame_size(1900, 1900)
-    assert cam.remote_nodemap.off_x > 0, 'precondition: a centred window'
+    assert cam.remote_nodemap.off_x > 0, 'precondition: a centered window'
 
     with pytest.raises(CameraWriteFailedError, match='BinningHorizontal'):
         cam.set_binning_size(2)

@@ -395,7 +395,7 @@ class ProtocolStepRunner:
             if p._aborted.is_set() or not p._scan_in_progress.is_set():
                 return None
 
-            # A group's sweep runs in its reference slice's light, centred on
+            # A group's sweep runs in its reference slice's light, centered on
             # its Z, the user's focus. The first slice fires it, and may be
             # another channel's: a group holds every channel at the position,
             # slice by slice, each slice's channels in the drawers' order.

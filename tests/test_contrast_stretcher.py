@@ -99,7 +99,7 @@ def _gain(frame: np.ndarray, shown: np.ndarray) -> float:
 
 class TestGainCap:
     """The stretch multiplies by at most x10; a capped window sits on the
-    frame's centre, held inside 0-255."""
+    frame's center, held inside 0-255."""
 
     def test_a_near_flat_frame_is_stretched_by_at_most_ten(self):
         # The field report's frame: BF 2 mA / 1 ms, pixels 58-67, stretched

@@ -93,8 +93,8 @@ def tsv(homed, tmp_path):
     return path
 
 
-def _titles(centre_posts):
-    return [n.title for n in centre_posts]
+def _titles(center_posts):
+    return [n.title for n in center_posts]
 
 
 class TestAddStep:
@@ -110,7 +110,7 @@ class TestAddStep:
         assert panel.moves == [1]
         homed.stage.set_protocol_steps.assert_called_once_with(protocol)
 
-    def test_a_refused_step_is_shown_once_and_not_navigated_to(self, ctx, centre_posts):
+    def test_a_refused_step_is_shown_once_and_not_navigated_to(self, ctx, center_posts):
         # Unhomed, the scope does not know where its axes stand, so the
         # Session refuses the step (position_unknown).
         protocol = ctx.session.shown_protocol
@@ -118,7 +118,7 @@ class TestAddStep:
 
         panel.insert_step(after_current_step=True)
 
-        assert _titles(centre_posts) == ['Scope Not Homed']
+        assert _titles(center_posts) == ['Scope Not Homed']
         assert protocol.num_steps == 0
         assert panel.moves == [], 'a refused step has nowhere to go'
         assert panel.curr_step == 0
@@ -126,7 +126,7 @@ class TestAddStep:
 
 
 class TestTheStepPointer:
-    def test_a_delete_after_the_protocol_was_replaced_deletes_no_step(self, homed, centre_posts):
+    def test_a_delete_after_the_protocol_was_replaced_deletes_no_step(self, homed, center_posts):
         # A Load or New replaces the Session's protocol before the panel
         # draws it; until then the pointer names a step of the protocol it
         # was set against, which is no longer shown, so it names no step.
@@ -140,7 +140,7 @@ class TestTheStepPointer:
         assert panel.curr_step == -1, 'the pointer names a step of a protocol not shown'
         panel.delete_step()
 
-        assert [n.reason for n in centre_posts] == ['no_such_step']
+        assert [n.reason for n in center_posts] == ['no_such_step']
         assert (first.num_steps, second.num_steps) == counts, 'a step was deleted unseen'
 
 
@@ -156,7 +156,7 @@ class TestModifyStep:
         assert row['channel'] == homed.session.shown_channel.channel
         assert 'my_step' in row['Name']
 
-    def test_a_refused_modify_is_shown_once(self, homed, centre_posts):
+    def test_a_refused_modify_is_shown_once(self, homed, center_posts):
         protocol = homed.session.new_shown_protocol()
         named = protocol.step_row(step_index=0)['Name']
         panel = _Panel()
@@ -166,7 +166,7 @@ class TestModifyStep:
 
         panel.modify_step()
 
-        assert _titles(centre_posts) == ['Under Remote Control']
+        assert _titles(center_posts) == ['Under Remote Control']
         assert protocol.step_row(step_index=0)['Name'] == named
         assert panel.redraws == 1
 
@@ -184,14 +184,14 @@ class TestNewProtocol:
         assert (panel.ids['protocol_filename'].text, panel.ids['capture_root'].text) == ('', '')
         assert panel.moves == [0]
 
-    def test_a_refused_build_is_shown_once_and_adopts_nothing(self, ctx, centre_posts, remembered):
+    def test_a_refused_build_is_shown_once_and_adopts_nothing(self, ctx, center_posts, remembered):
         # No layer acquires on the template, so the Session refuses the build.
         previous = ctx.session.shown_protocol
         panel = _Panel()
 
         panel.new_protocol()
 
-        assert len(centre_posts) == 1, _titles(centre_posts)
+        assert len(center_posts) == 1, _titles(center_posts)
         assert ctx.session.shown_protocol is previous
         assert ctx.settings['protocol']['filepath'] == remembered
 
@@ -218,7 +218,7 @@ class TestSave:
         assert own_popups == []
 
     def test_a_failed_save_is_shown_once_and_the_previous_name_stays(
-        self, ctx, centre_posts, own_popups, tmp_path, remembered
+        self, ctx, center_posts, own_popups, tmp_path, remembered
     ):
         panel = _Panel()
         locked = tmp_path / 'locked'
@@ -230,7 +230,7 @@ class TestSave:
             locked.chmod(0o700)
 
         assert own_popups == [], 'the outcome is shown by the one reporter'
-        assert _titles(centre_posts) == ['Protocol Not Saved']
+        assert _titles(center_posts) == ['Protocol Not Saved']
         assert ctx.settings['protocol']['filepath'] == remembered
         assert panel.ids['protocol_filename'].text == 'plate.tsv'
 
@@ -260,7 +260,7 @@ class TestLoad:
         assert panel.moves == []
 
     def test_a_plate_refused_under_a_recording_is_shown_once_and_adopts_nothing(
-        self, homed, centre_posts, own_popups, tsv
+        self, homed, center_posts, own_popups, tsv
     ):
         recording = homed.session._activity_claim.try_claim('recording')
         try:
@@ -269,9 +269,9 @@ class TestLoad:
             recording.release()
 
         assert own_popups == [], 'the outcome is shown by the one reporter'
-        assert [(n.title, n.reason) for n in centre_posts] == [('Microscope Busy', 'scope_held')]
+        assert [(n.title, n.reason) for n in center_posts] == [('Microscope Busy', 'scope_held')]
 
-    def test_a_file_that_cannot_be_read_says_so(self, homed, centre_posts, own_popups, tsv):
+    def test_a_file_that_cannot_be_read_says_so(self, homed, center_posts, own_popups, tsv):
         tsv.chmod(0o000)
         try:
             self._refused_load(homed, tsv)
@@ -279,12 +279,12 @@ class TestLoad:
             tsv.chmod(0o600)
 
         assert own_popups == [], 'the outcome is shown by the one reporter'
-        assert _titles(centre_posts) == ['Protocol Not Loaded'], (
+        assert _titles(center_posts) == ['Protocol Not Loaded'], (
             'an unreadable file was a silent no-op'
         )
 
     def test_a_file_that_is_not_a_protocol_is_shown_in_its_words(
-        self, ctx, centre_posts, own_popups, tmp_path
+        self, ctx, center_posts, own_popups, tmp_path
     ):
         path = tmp_path / 'not_a_protocol.tsv'
         path.write_text('LumaViewPro Protocol\n')
@@ -292,10 +292,10 @@ class TestLoad:
         self._refused_load(ctx, path)
 
         assert own_popups == [], 'the outcome is shown by the one reporter'
-        assert _titles(centre_posts) == ['Protocol Refused']
+        assert _titles(center_posts) == ['Protocol Refused']
 
     def test_a_failure_drawing_the_panel_is_reported_and_leaves_the_sessions_protocol(
-        self, homed, centre_posts, own_popups, tsv
+        self, homed, center_posts, own_popups, tsv
     ):
         """The file dialog's callback has no reporter of its own: a failure
         drawing the panel after the Session opened the file was raised out of
@@ -312,12 +312,12 @@ class TestLoad:
         assert panel._protocol is not previous
         assert panel._protocol.labware_id == '6 well microplate'
         assert homed.settings['protocol']['filepath'] == str(tsv), 'the Session remembered it'
-        [outcome] = centre_posts
+        [outcome] = center_posts
         assert (outcome.category, outcome.kind.value) == ('UI:LOAD_PROTOCOL', 'fault')
 
     @pytest.mark.parametrize('shown_plate', ['6 well microplate', '96 well microplate'])
     def test_an_adoption_draws_the_stage_and_its_spinner_write_is_not_a_pick(
-        self, homed, centre_posts, tsv, monkeypatch, caplog, shown_plate
+        self, homed, center_posts, tsv, monkeypatch, caplog, shown_plate
     ):
         """The stage redraws only on XY motion outside a run, so the adoption
         draws the new steps itself. The spinner showing the protocol's plate
@@ -348,7 +348,7 @@ class TestLoad:
 
 class TestTheStartupLoad:
     def test_a_refused_startup_load_is_shown_once_and_keeps_its_path(
-        self, homed, centre_posts, tsv, caplog, monkeypatch
+        self, homed, center_posts, tsv, caplog, monkeypatch
     ):
         """Nobody asked for the startup load, but its refusal is shown: the
         panel shows only the kept file's name, and this is where the person
@@ -361,7 +361,7 @@ class TestTheStartupLoad:
         recording = homed.session._activity_claim.try_claim('recording')
         monkeypatch.setattr(ps.ProtocolSettings, 'update_step_ui', lambda self: None)
         panel = _Panel()
-        centre_posts.clear()
+        center_posts.clear()
         caplog.clear()
         try:
             with caplog.at_level(logging.DEBUG):
@@ -369,7 +369,7 @@ class TestTheStartupLoad:
         finally:
             recording.release()
 
-        assert [(n.category, n.reason) for n in centre_posts] == [
+        assert [(n.category, n.reason) for n in center_posts] == [
             ('UI:LOAD_PROTOCOL', 'scope_held')
         ]
         assert len([r for r in caplog.records if r.levelno >= logging.WARNING]) == 1
@@ -397,7 +397,7 @@ class TestCaptureRoot:
             session.shutdown()
 
     def test_a_root_refused_under_another_clients_control_is_shown_once_and_the_field_keeps_the_protocols(
-        self, held, centre_posts
+        self, held, center_posts
     ):
         protocol = held.shown_protocol
         kept = protocol.file_name_prefix
@@ -406,6 +406,6 @@ class TestCaptureRoot:
 
         panel.update_capture_root('typed')
 
-        assert [n.title for n in centre_posts] == ['Under Remote Control']
+        assert [n.title for n in center_posts] == ['Under Remote Control']
         assert protocol.file_name_prefix == kept
         assert panel.ids['capture_root'].text == kept, 'the field shows the root the protocol kept'

@@ -2,7 +2,7 @@
 """A step with autofocus starts each interval from the focus it last found.
 
 A run takes one copy of the protocol and moves each step to the Z in that
-copy, where its sweep is centred. A z-stack group wrote its found focus into
+copy, where its sweep is centered. A z-stack group wrote its found focus into
 the copy every time; a plain step wrote it only in an Autofocus All Steps
 scan, so in an ordinary time-lapse every interval swept around the saved Z
 again and a sample that had moved was searched for where it used to be.

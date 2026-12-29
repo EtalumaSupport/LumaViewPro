@@ -5,7 +5,7 @@ The sibling of start_autofocus, on the same lane selector: one position,
 one layer, the stack's shape read from settings. It differs in the four
 things that make a stack a stack rather than a focus measurement -- it
 expands into slices, it saves them, it does not autofocus, and it puts
-the stage back where the stack was centred.
+the stage back where the stack was centered.
 
 These pin the SURFACE: what reaches the prepare boundary, and what the
 selector's config builds when the real protocol builder gets hold of it.
@@ -112,7 +112,7 @@ class TestTheRunIsAZStackOfItsOwn:
         assert _prepared(runner)['run_mode'].led_end_policy is LedEndPolicy.RETURN_TO_ORIGINAL
 
 
-class TestTheStageGoesBackWhereTheStackWasCentred:
+class TestTheStageGoesBackWhereTheStackWasCentered:
     def test_the_run_returns_to_the_starting_position(self):
         """A stack ends at whichever end of the range it finished on."""
         runner = _runner()
@@ -120,7 +120,7 @@ class TestTheStageGoesBackWhereTheStackWasCentred:
         assert _prepared(runner)['return_to_position'] == _POSITION
 
     def test_the_return_position_is_the_one_the_stack_was_built_around(self):
-        # Read once and used for both, so the stack cannot be centred on
+        # Read once and used for both, so the stack cannot be centered on
         # one position and returned to another.
         runner = _runner()
         runner.start_zstack(channel='BF')
@@ -131,7 +131,7 @@ class TestTheStageGoesBackWhereTheStackWasCentred:
 
 class TestTheStackIsNotFlattenedByAnAutofocus:
     def test_autofocus_is_off_for_the_step(self):
-        """Refocusing at each slice re-centres the range being swept."""
+        """Refocusing at each slice re-centers the range being swept."""
         runner = _runner()
         runner.start_zstack(channel='BF')
         assert _built_config(runner)['channel_configs']['BF']['autofocus'] is False

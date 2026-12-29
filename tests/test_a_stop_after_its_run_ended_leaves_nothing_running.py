@@ -20,7 +20,7 @@ from _lumascope.modules import gui_request
 
 
 @pytest.fixture
-def stop(monkeypatch, centre_posts):
+def stop(monkeypatch, center_posts):
     """Submit a Stop of *run* to a pool that runs it at once; return the redraws."""
     from _lumascope.modules.sequential_io_executor import ENQUEUED
 
@@ -40,7 +40,7 @@ def stop(monkeypatch, centre_posts):
         )
         return redraws
 
-    return SimpleNamespace(submit=_stop, posts=centre_posts)
+    return SimpleNamespace(submit=_stop, posts=center_posts)
 
 
 def test_a_stop_after_its_run_ended_shows_nothing_stops_nothing_and_redraws(stop):

@@ -18,7 +18,7 @@ def _faults(caplog):
     return [r for r in caplog.records if r.name == 'LVP.outcomes' and r.levelno == logging.ERROR]
 
 
-def test_an_uncaught_raise_is_logged_once_and_heard_once_unasked(centre_posts, caplog):
+def test_an_uncaught_raise_is_logged_once_and_heard_once_unasked(center_posts, caplog):
     caplog.set_level(logging.DEBUG)
     try:
         raise ValueError('a button handler bug')
@@ -28,7 +28,7 @@ def test_an_uncaught_raise_is_logged_once_and_heard_once_unasked(centre_posts, c
     ScopeSession.report_uncaught(crash)
     ScopeSession.report_uncaught(crash)
 
-    assert [(n.category, n.solicited, n.severity) for n in centre_posts] == [
+    assert [(n.category, n.solicited, n.severity) for n in center_posts] == [
         ('UI:UNCAUGHT', False, Severity.ERROR)
     ]
     faults = _faults(caplog)

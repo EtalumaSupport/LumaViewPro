@@ -71,7 +71,7 @@ def _unknown_objective(scope, sweep_kwargs):
 
 
 def _z_at_the_floor(scope, sweep_kwargs):
-    # The first window, centre +- AF_range, reaches below the floor.
+    # The first window, center +- AF_range, reaches below the floor.
     park_z(scope, scope.motion.axis_limits('Z').min_um)
 
 
@@ -212,7 +212,7 @@ class TestTheUnwindDoesOnlyWhatTheStateJustifies:
     parameters, so it is skipped for the first two and FIRES for the last.
     Firing is a real hardware write on a failure path: it is a no-op in
     VALUE -- the sweep's first move never ran, so the stage is still at the
-    scan centre -- and it is asserted here rather than discovered on a
+    scan center -- and it is asserted here rather than discovered on a
     bench.
     """
 
@@ -233,7 +233,7 @@ class TestTheUnwindDoesOnlyWhatTheStateJustifies:
             sweep(runner, scope, **sweep_kwargs)
 
         assert asked == [], (
-            f'a raise from the {label} happens before the scan centre is known, '
+            f'a raise from the {label} happens before the scan center is known, '
             'so the unwind has no position to restore to and must not move'
         )
 
@@ -247,7 +247,7 @@ class TestTheUnwindDoesOnlyWhatTheStateJustifies:
         )
 
         assert asked == [PARKED_Z_UM], (
-            'a raise from the camera snapshot unwinds with the scan centre known, so '
+            'a raise from the camera snapshot unwinds with the scan center known, so '
             'the restore issues exactly one move -- to where the stage already is'
         )
 

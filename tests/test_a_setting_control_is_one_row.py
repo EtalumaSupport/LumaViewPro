@@ -97,7 +97,7 @@ def session(tmp_path, monkeypatch):
     s.shutdown()
 
 
-def test_a_refused_toggle_is_told_and_shows_the_stored_value(session, centre_posts):
+def test_a_refused_toggle_is_told_and_shows_the_stored_value(session, center_posts):
     """Each toggle a held control session refuses is reported, and shows what is stored.
 
     The preferences pass a held session (``PREFERENCES``), so they have no
@@ -121,7 +121,7 @@ def test_a_refused_toggle_is_told_and_shows_the_stored_value(session, centre_pos
 
     assert session.stored == []
     assert {row.widget: panel.ids[row.widget].state for row in refusable} == before
-    assert len(centre_posts) == len(refusable), [p.title for p in centre_posts]
+    assert len(center_posts) == len(refusable), [p.title for p in center_posts]
 
 
 def test_the_table_imports_no_kivy():

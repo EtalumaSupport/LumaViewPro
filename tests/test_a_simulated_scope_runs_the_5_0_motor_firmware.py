@@ -142,7 +142,7 @@ def test_a_unit_config_no_unit_file_can_be_made_from_is_refused(tmp_path):
 @pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_unit_file_the_board_cannot_use_is_told_once_with_the_boards_words(
-    tmp_path, monkeypatch, centre_posts
+    tmp_path, monkeypatch, center_posts
 ):
     """The scope comes up with no axis: the motor part is up, its reason the
     unit file, told once though the fans are refused for the same file, and
@@ -165,7 +165,7 @@ def test_a_unit_file_the_board_cannot_use_is_told_once_with_the_boards_words(
         with pytest.raises(HardwareCommandRefusedError) as refused:
             session.scope.motion.home()
         assert refused.value.reason == 'axis_absent'
-        told = [p for p in centre_posts if p.category == 'Motion']
+        told = [p for p in center_posts if p.category == 'Motion']
         assert [p.reason for p in told] == ['unit_file_unusable']
         assert 'motorconfig2.json does not parse' in told[0].detail
     finally:

@@ -96,7 +96,7 @@ class TestRunnerHyperstackTrigger:
         assert asked == [(True, tmp_path, '8bit', release_colors())]
 
     def test_a_held_batch_builds_nothing_and_reports_the_timeout(
-        self, tmp_path, monkeypatch, centre_posts, post_processing
+        self, tmp_path, monkeypatch, center_posts, post_processing
     ):
         # The stacks are read back off the run's images: a build that
         # started before the run's last write landed would silently miss
@@ -117,7 +117,7 @@ class TestRunnerHyperstackTrigger:
 
         loaded.assert_not_called()
         # The announcement is reported too; what went wrong is the rest.
-        (failure,) = [n for n in centre_posts if n.kind is not OutcomeKind.NOTICE]
+        (failure,) = [n for n in center_posts if n.kind is not OutcomeKind.NOTICE]
         assert (failure.kind, failure.reason) == (OutcomeKind.FAULT, 'write_batch_timeout')
         assert failure.operation_key == 'post-processing:Hyperstack'
 

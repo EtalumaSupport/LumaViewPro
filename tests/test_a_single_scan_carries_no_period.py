@@ -75,30 +75,30 @@ def _periods_seen(tmp_path, start_name, duration):
     return [(*scan, end) for scan, end in zip(seen, ended, strict=True)]
 
 
-def _single_scans_told(centre_posts):
+def _single_scans_told(center_posts):
     """The single-scan notices a person was shown, by their words."""
-    return [post.detail for post in centre_posts if post.title == 'Single Scan' and post.shown]
+    return [post.detail for post in center_posts if post.title == 'Single Scan' and post.shown]
 
 
-def test_a_single_scan_carries_no_period(tmp_path, centre_posts):
+def test_a_single_scan_carries_no_period(tmp_path, center_posts):
     # The protocol's own schedule is three scans a second apart.
     assert _periods_seen(tmp_path, 'start_single_scan', _PERIOD * 3) == [(None, None, None)]
-    assert _single_scans_told(centre_posts) == []
+    assert _single_scans_told(center_posts) == []
 
 
-def test_a_protocol_of_one_scan_carries_no_period_and_is_told_why(tmp_path, centre_posts):
+def test_a_protocol_of_one_scan_carries_no_period_and_is_told_why(tmp_path, center_posts):
     # Longer than one period, shorter than two: the first scan's period
     # elapses within the duration, the second's would not.
     duration = _PERIOD * 1.5
     assert _periods_seen(tmp_path, 'start_protocol', duration) == [(None, None, None)]
-    assert _single_scans_told(centre_posts) == [
+    assert _single_scans_told(center_posts) == [
         'This run performs a single scan because the duration (0:00:01.500000) '
         'is shorter than two capture periods (0:00:01 each).'
     ]
 
 
 def test_a_protocol_of_one_scan_refused_at_its_start_is_not_told_it_scans_once(
-    tmp_path, monkeypatch, centre_posts
+    tmp_path, monkeypatch, center_posts
 ):
     # The disk gate is the start's last, after the scan count is known.
     with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
@@ -108,10 +108,10 @@ def test_a_protocol_of_one_scan_refused_at_its_start_is_not_told_it_scans_once(
                 protocol=_protocol(_PERIOD * 1.5), parent_dir=str(tmp_path / 'runs')
             )
     assert refusal.value.reason == 'disk_space_insufficient'
-    assert [post.title for post in centre_posts if post.title == 'Single Scan'] == []
+    assert [post.title for post in center_posts if post.title == 'Single Scan'] == []
 
 
 @pytest.mark.slow
-def test_a_protocol_of_two_scans_carries_its_period(tmp_path, centre_posts):
+def test_a_protocol_of_two_scans_carries_its_period(tmp_path, center_posts):
     assert _periods_seen(tmp_path, 'start_protocol', _PERIOD * 2) == [(1.0, 1.0, 1.0)] * 2
-    assert _single_scans_told(centre_posts) == []
+    assert _single_scans_told(center_posts) == []

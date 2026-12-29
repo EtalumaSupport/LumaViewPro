@@ -149,7 +149,7 @@ class TestLumascopeHome:
         scope.motion.home()
         assert ran == ['Z', 'T', 'ALL']
 
-    def test_home_on_z_only_board_marks_z_idle(self, centre_posts):
+    def test_home_on_z_only_board_marks_z_idle(self, center_posts):
         """LS820 (Z-only): the API trusts a driver home that returns and
         marks the present axes IDLE."""
         scope = build_scope(simulate=True)
@@ -172,7 +172,7 @@ class TestLumascopeHome:
             'Lumascope.motion.home() must call motion.home() so firmware can '
             'home the axes the board has (#618 follow-up)'
         )
-        errors = [n for n in centre_posts if n.severity in (Severity.ERROR, Severity.CRITICAL)]
+        errors = [n for n in center_posts if n.severity in (Severity.ERROR, Severity.CRITICAL)]
         assert errors == [], (
             f'home() on Z-only board whose driver home returned must not notify: {errors}'
         )

@@ -70,7 +70,7 @@ class TestTheLaneIsHeld:
 
     @pytest.mark.slow
     def test_a_drain_behind_the_hold_is_reported_as_a_stalled_writer(
-        self, tmp_path, monkeypatch, centre_posts
+        self, tmp_path, monkeypatch, center_posts
     ):
         # The real threshold is 30 s; the judgement is the same at any threshold.
         monkeypatch.setattr(runner_module, 'WRITE_STALL_FATAL_S', 0.3)
@@ -88,9 +88,9 @@ class TestTheLaneIsHeld:
             session._sequenced_capture_runner._write_batch = batch
 
             assert _wait_for(
-                lambda: any(n.reason == 'file_writer_stalled' for n in centre_posts), 5.0
+                lambda: any(n.reason == 'file_writer_stalled' for n in center_posts), 5.0
             ), 'the stall behind the held lane was not reported'
-            stall = next(n for n in centre_posts if n.reason == 'file_writer_stalled')
+            stall = next(n for n in center_posts if n.reason == 'file_writer_stalled')
             # The stuck task is named by what it writes and for how long; its
             # function's name is the code's, for the log alone.
             assert 'has stopped writing its files (a write, ' in stall.detail

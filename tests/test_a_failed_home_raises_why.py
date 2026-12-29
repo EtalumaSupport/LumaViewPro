@@ -38,11 +38,11 @@ DONE_LINE = {'ALL': 'home DONE', 'Z': 'Z home DONE', 'T': 'T home DONE'}
 
 
 @pytest.fixture
-def scope(centre_posts):
+def scope(center_posts):
     scope = build_scope(simulate=True)
     bind_settings_like_a_session(scope)
     scope.motion.home('ALL')
-    scope.posts = centre_posts
+    scope.posts = center_posts
     return scope
 
 

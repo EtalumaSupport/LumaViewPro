@@ -242,7 +242,7 @@ class TestTheDiagnosticEndsOnlyWhenItsRunDoes:
         assert session._activity_claim.owner is None, 'the claim was left with nobody to release it'
 
     def test_a_block_that_raised_keeps_its_own_exception_and_the_kept_claim_is_told_once(
-        self, monkeypatch, centre_posts
+        self, monkeypatch, center_posts
     ):
         """A raise at the block's end would replace the block's own exception,
         the one its caller is owed: in exactly the case the wait is for, a
@@ -257,7 +257,7 @@ class TestTheDiagnosticEndsOnlyWhenItsRunDoes:
         with pytest.raises(ValueError, match='the sweep failed'), session.diagnostic_claim():
             raise ValueError('the sweep failed')
 
-        told = [n for n in centre_posts if n.reason == 'claim_still_lent']
+        told = [n for n in center_posts if n.reason == 'claim_still_lent']
         assert [n.title for n in told] == [ClaimStillLentError.title]
         assert session._activity_claim.owner == 'diagnostic'
         _end_the_run(runner, monkeypatch)

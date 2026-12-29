@@ -34,8 +34,8 @@ def _camera_state(cam):
     }
 
 
-def _clamps(centre_posts):
-    return [post for post in centre_posts if post.reason == ValueClampedNotice.reason]
+def _clamps(center_posts):
+    return [post for post in center_posts if post.reason == ValueClampedNotice.reason]
 
 
 # Each snapshot also carries a binning the camera does not hold, so a refusal
@@ -50,7 +50,7 @@ _REFUSED = [
 ]
 
 
-def test_a_value_its_setter_refuses_is_refused_before_anything_is_written(sim_camera, centre_posts):
+def test_a_value_its_setter_refuses_is_refused_before_anything_is_written(sim_camera, center_posts):
     camera, cam = sim_camera
     before = _camera_state(cam)
     other_binning = 2 if before['binning'] != 2 else 1
@@ -72,17 +72,17 @@ def test_a_value_its_setter_refuses_is_refused_before_anything_is_written(sim_ca
             )
 
     assert wrong == []
-    assert _clamps(centre_posts) == []
+    assert _clamps(center_posts) == []
 
 
-def test_a_gain_past_the_range_is_restored_at_its_end_and_told_unasked(sim_camera, centre_posts):
+def test_a_gain_past_the_range_is_restored_at_its_end_and_told_unasked(sim_camera, center_posts):
     camera, cam = sim_camera
     maximum = camera.setting_limits.max_gain_db
 
     camera.restore_camera_state({'tag': 'test', 'gain_db': maximum + 500.0})
 
     assert cam.get_gain() == pytest.approx(maximum)
-    clamps = _clamps(centre_posts)
+    clamps = _clamps(center_posts)
     assert [post.detail for post in clamps] == [
         str(ValueClampedNotice([('camera', 'gain_db', maximum + 500.0, maximum)], stock_unit()))
     ]
@@ -90,7 +90,7 @@ def test_a_gain_past_the_range_is_restored_at_its_end_and_told_unasked(sim_camer
 
 
 def test_a_frame_past_the_range_is_restored_at_its_end_and_told_unasked(
-    sim_scope, sim_camera, centre_posts
+    sim_scope, sim_camera, center_posts
 ):
     camera, cam = sim_camera
     maximum = sim_scope.capabilities.camera_limits.max_frame
@@ -100,7 +100,7 @@ def test_a_frame_past_the_range_is_restored_at_its_end_and_told_unasked(
 
     held = {'width': maximum.width // factor, 'height': maximum.height // factor}
     assert dict(cam.get_frame_size()) == held
-    clamps = _clamps(centre_posts)
+    clamps = _clamps(center_posts)
     assert [post.detail for post in clamps] == [
         str(
             ValueClampedNotice(
@@ -115,11 +115,11 @@ def test_a_frame_past_the_range_is_restored_at_its_end_and_told_unasked(
     assert [post.solicited for post in clamps] == [False]
 
 
-def test_a_black_level_past_the_range_is_told_unasked(sim_camera, centre_posts):
+def test_a_black_level_past_the_range_is_told_unasked(sim_camera, center_posts):
     camera = sim_camera[0]
 
     camera.restore_camera_state({'tag': 'test', 'black_level': 1e9})
 
-    clamps = _clamps(centre_posts)
+    clamps = _clamps(center_posts)
     assert len(clamps) == 1 and 'black level' in clamps[0].detail
     assert [post.solicited for post in clamps] == [False]

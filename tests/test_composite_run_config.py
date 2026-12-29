@@ -102,11 +102,11 @@ def _assemble(settings):
     )
 
 
-def _warnings_and_errors(centre_posts):
-    """The warnings and errors the centre has posted."""
+def _warnings_and_errors(center_posts):
+    """The warnings and errors the center has posted."""
     from _lumascope.modules.notification_center import Severity
 
-    return [n for n in centre_posts if n.severity in (Severity.ERROR, Severity.WARNING)]
+    return [n for n in center_posts if n.severity in (Severity.ERROR, Severity.WARNING)]
 
 
 # ---------------------------------------------------------------------------
@@ -231,11 +231,11 @@ class TestTwoChannelFloor:
         ids=['none', 'one_transmitted', 'one_fluorescence'],
     )
     def test_fewer_than_two_channels_is_assembled_without_refusing(
-        self, acquiring, expected, centre_posts
+        self, acquiring, expected, center_posts
     ):
         config = _assemble(_settings(acquiring=acquiring))
         assert len(config['channel_configs']) == expected
-        assert _warnings_and_errors(centre_posts) == [], 'assembly refuses nothing and tells no one'
+        assert _warnings_and_errors(center_posts) == [], 'assembly refuses nothing and tells no one'
 
     def test_two_channels_is_enough(self):
         config = _assemble(_settings(acquiring=('BF', LED0)))

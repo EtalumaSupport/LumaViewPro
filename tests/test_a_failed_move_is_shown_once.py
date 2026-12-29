@@ -44,8 +44,8 @@ def session(tmp_path):
         s.scope.disconnect()
 
 
-def _shown(centre_posts):
-    return [n for n in centre_posts if n.shown]
+def _shown(center_posts):
+    return [n for n in center_posts if n.shown]
 
 
 def _z_target(motion):
@@ -89,7 +89,7 @@ _DRIVER_MOVES = {
 # parametrize-justified: each kind patches a different driver call and counts its own popup
 @pytest.mark.parametrize('kind', list(_DRIVER_MOVES))
 def test_a_driver_failure_is_one_popup_chained_to_the_drivers_error(
-    session, centre_posts, monkeypatch, kind
+    session, center_posts, monkeypatch, kind
 ):
     motion = session.scope.motion
     cause = BoardNoReplyError('no response from motor board')
@@ -104,13 +104,13 @@ def test_a_driver_failure_is_one_popup_chained_to_the_drivers_error(
 
     assert raised.reason == 'driver_failed'
     assert raised.__cause__ is cause
-    assert [(n.severity, n.title) for n in _shown(centre_posts)] == [
+    assert [(n.severity, n.title) for n in _shown(center_posts)] == [
         (Severity.ERROR, 'Motor Command Failed')
     ]
     assert motion.get_axis_state('Z') == AxisState.UNKNOWN
 
 
-def test_a_stall_during_a_waited_move_is_one_popup_the_monitors(session, centre_posts, monkeypatch):
+def test_a_stall_during_a_waited_move_is_one_popup_the_monitors(session, center_posts, monkeypatch):
     motion = session.scope.motion
     _z_never_arrives(motion, monkeypatch)
     _monitor_gives_up_first(motion, monkeypatch)
@@ -118,12 +118,12 @@ def test_a_stall_during_a_waited_move_is_one_popup_the_monitors(session, centre_
     raised = _the_caller_reports(lambda: motion.move_z(_z_target(motion)))
 
     assert raised.reason == 'stalled'
-    assert [n.title for n in _shown(centre_posts)] == ['Motor Axis Stalled']
-    assert _shown(centre_posts)[0].detail == str(raised)
+    assert [n.title for n in _shown(center_posts)] == ['Motor Axis Stalled']
+    assert _shown(center_posts)[0].detail == str(raised)
 
 
 def test_a_second_stall_inside_the_dedup_window_is_still_shown_once(
-    session, centre_posts, monkeypatch
+    session, center_posts, monkeypatch
 ):
     motion = session.scope.motion
     _z_never_arrives(motion, monkeypatch)
@@ -134,11 +134,11 @@ def test_a_second_stall_inside_the_dedup_window_is_still_shown_once(
     second = _the_caller_reports(lambda: motion.move_z(_z_target(motion)))
 
     assert second.reason == 'stalled'
-    assert [n.title for n in _shown(centre_posts)] == ['Motor Axis Stalled', 'Motor Axis Stalled']
+    assert [n.title for n in _shown(center_posts)] == ['Motor Axis Stalled', 'Motor Axis Stalled']
 
 
 def test_a_board_lost_during_a_waited_move_is_one_popup_the_monitors(
-    session, centre_posts, monkeypatch
+    session, center_posts, monkeypatch
 ):
     motion = session.scope.motion
     driver = motion._driver
@@ -153,10 +153,10 @@ def test_a_board_lost_during_a_waited_move_is_one_popup_the_monitors(
     raised = _the_caller_reports(lambda: motion.move_z(_z_target(motion)))
 
     assert raised.reason == 'board_lost'
-    assert [n.title for n in _shown(centre_posts)] == ['Motor Board Disconnected']
+    assert [n.title for n in _shown(center_posts)] == ['Motor Board Disconnected']
 
 
-def test_a_stalled_jog_nobody_waits_on_is_shown_by_the_monitor(session, centre_posts, monkeypatch):
+def test_a_stalled_jog_nobody_waits_on_is_shown_by_the_monitor(session, center_posts, monkeypatch):
     motion = session.scope.motion
     _z_never_arrives(motion, monkeypatch)
     monkeypatch.setattr(motion, '_MOVE_STALL_WINDOW_S', MONITOR_GIVES_UP_S)
@@ -169,10 +169,10 @@ def test_a_stalled_jog_nobody_waits_on_is_shown_by_the_monitor(session, centre_p
 
     assert raised.value.reason == 'stalled'
     assert motion.get_axis_state('Z') == AxisState.UNKNOWN
-    assert [n.title for n in _shown(centre_posts)] == ['Motor Axis Stalled']
+    assert [n.title for n in _shown(center_posts)] == ['Motor Axis Stalled']
 
 
-def test_a_later_wait_does_not_raise_an_earlier_stall(session, centre_posts, monkeypatch):
+def test_a_later_wait_does_not_raise_an_earlier_stall(session, center_posts, monkeypatch):
     motion = session.scope.motion
     _z_never_arrives(motion, monkeypatch)
     _monitor_gives_up_first(motion, monkeypatch)

@@ -73,9 +73,9 @@ def turret_in_a_known_slot(scope):
 
 @pytest.mark.usefixtures('turret_in_a_known_slot')
 class TestTheApiRefuses:
-    def test_no_acquiring_layer_is_refused_and_adds_nothing(self, scope, centre_posts):
+    def test_no_acquiring_layer_is_refused_and_adds_nothing(self, scope, center_posts):
         protocol = _empty_protocol_for_add()
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             _add(scope, protocol, _layer_configs(), before_step_index=0)
@@ -84,13 +84,13 @@ class TestTheApiRefuses:
         assert list(captured) == []
         assert protocol.num_steps == 0
 
-    def test_a_slot_with_no_objective_is_refused_and_adds_nothing(self, scope, centre_posts):
+    def test_a_slot_with_no_objective_is_refused_and_adds_nothing(self, scope, center_posts):
         # A step records the objective it was taken with; a slot that holds
         # none has nothing true to record. The class and reason every other
         # member that needs the objective refuses it with.
         protocol = _empty_protocol_for_add()
         clear_the_slot_in_the_light_path(scope)
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
 
         with pytest.raises(ObjectiveUnknownError) as excinfo:
             _add(scope, protocol, _layer_configs(BF='image'), before_step_index=0)
@@ -99,7 +99,7 @@ class TestTheApiRefuses:
         assert list(captured) == []
         assert protocol.num_steps == 0
 
-    def test_an_unknown_axis_position_is_refused_before_anything_else(self, scope, centre_posts):
+    def test_an_unknown_axis_position_is_refused_before_anything_else(self, scope, center_posts):
         # An axis that lost its reference keeps answering the last number it
         # reported, so the position handed in looks real and is not. Asked
         # ahead of the objective, whose advice is wrong when the slot itself
@@ -109,7 +109,7 @@ class TestTheApiRefuses:
         with scope.motion._axis_state_lock:
             scope.motion._axis_state['Y'] = AxisState.UNKNOWN
             scope.motion._axis_state['Z'] = AxisState.HOMING
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             _add(scope, protocol, _layer_configs(BF='image'), before_step_index=0)
@@ -267,10 +267,10 @@ class TestAScriptAddsAStepThroughTheSession:
         assert not wrong, '\n'.join(wrong)
         assert protocol.num_steps == 0
 
-    def test_the_session_forwards_the_refusal(self, session, centre_posts):
+    def test_the_session_forwards_the_refusal(self, session, center_posts):
         _only_acquiring(session)
         protocol = session.create_empty_protocol()
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             session.add_step(protocol, before_step_index=0)

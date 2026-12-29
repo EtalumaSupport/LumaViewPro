@@ -47,11 +47,11 @@ def _steps(*xs):
     ]
 
 
-def _told_stopped(centre_posts):
-    return [n for n in centre_posts if n.shown and (n.category, n.title) == ('Protocol', 'Stopped')]
+def _told_stopped(center_posts):
+    return [n for n in center_posts if n.shown and (n.category, n.title) == ('Protocol', 'Stopped')]
 
 
-def test_stop_pressed_mid_move_ends_the_run_and_tells_it_once(session, tmp_path, centre_posts):
+def test_stop_pressed_mid_move_ends_the_run_and_tells_it_once(session, tmp_path, center_posts):
     held = session.scope.simulation.start_hold_axis('X')
     run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0)), parent_dir=str(tmp_path)
@@ -63,11 +63,11 @@ def test_stop_pressed_mid_move_ends_the_run_and_tells_it_once(session, tmp_path,
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
     assert outcome.captures.captured == 0
-    assert len(_told_stopped(centre_posts)) == 1
+    assert len(_told_stopped(center_posts)) == 1
 
 
 def test_stop_pressed_with_nothing_moving_ends_the_run_before_its_next_step(
-    session, tmp_path, centre_posts
+    session, tmp_path, center_posts
 ):
     """A STOP pressed as the first step's frame lands, with no axis moving.
 
@@ -92,10 +92,10 @@ def test_stop_pressed_with_nothing_moving_ends_the_run_before_its_next_step(
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
     assert outcome.message == 'The run was stopped.'
     assert outcome.captures.captured == 1
-    assert len(_told_stopped(centre_posts)) == 1
+    assert len(_told_stopped(center_posts)) == 1
 
 
-def test_stop_pressed_between_scans_ends_the_protocol(session, tmp_path, centre_posts):
+def test_stop_pressed_between_scans_ends_the_protocol(session, tmp_path, center_posts):
     """A protocol waiting for its next scan, nothing moving, is a live run too."""
     first_scan_ended = threading.Event()
     protocol = _build_real_protocol(_steps(60.0))
@@ -114,7 +114,7 @@ def test_stop_pressed_between_scans_ends_the_protocol(session, tmp_path, centre_
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
     assert outcome.captures.captured == 1
-    assert len(_told_stopped(centre_posts)) == 1
+    assert len(_told_stopped(center_posts)) == 1
 
 
 @pytest.fixture
@@ -166,7 +166,7 @@ def _every_minute_for_three(protocol):
 
 
 def test_stop_pressed_during_a_steps_turret_change_ends_the_run_with_z_parked(
-    turret_session, tmp_path, centre_posts
+    turret_session, tmp_path, center_posts
 ):
     """The turret leg: Z parked, T turning. The change ends with Z left parked
     and the step's X and Y never driven."""
@@ -185,14 +185,14 @@ def test_stop_pressed_during_a_steps_turret_change_ends_the_run_with_z_parked(
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
     assert outcome.captures.captured == 0
-    assert len(_told_stopped(centre_posts)) == 1
+    assert len(_told_stopped(center_posts)) == 1
     assert position(axis='Z') == 0.0, 'Z was driven back up after the STOP'
     assert (position(axis='X'), position(axis='Y')) == before_xy, 'the step was driven to'
     assert session.scope.motion.turret_status.slot is None
 
 
 def test_stop_pressed_during_grease_redistribution_ends_the_protocol(
-    session, tmp_path, centre_posts, monkeypatch
+    session, tmp_path, center_posts, monkeypatch
 ):
     """The grease routine drives Z to 0 and back after every hundredth
     autofocus, between scans; a STOP during it leaves Z where it stopped."""
@@ -219,13 +219,13 @@ def test_stop_pressed_during_grease_redistribution_ends_the_protocol(
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
     assert outcome.captures.captured == 1
-    assert len(_told_stopped(centre_posts)) == 1
+    assert len(_told_stopped(center_posts)) == 1
     z = session.scope.motion.get_current_position(axis='Z')
     assert 0.0 < z < grease.at_frames[0], f'Z was driven on after the STOP: {z}'
 
 
 def test_stop_pressed_during_the_return_between_scans_ends_the_protocol(
-    session, tmp_path, centre_posts
+    session, tmp_path, center_posts
 ):
     """Between scans the stage returns to the first step; a STOP during
     that return leaves X where it stopped."""
@@ -243,7 +243,7 @@ def test_stop_pressed_during_the_return_between_scans_ends_the_protocol(
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
     assert outcome.captures.captured == 2
-    assert len(_told_stopped(centre_posts)) == 1
+    assert len(_told_stopped(center_posts)) == 1
     first, last = back.at_frames
     x = session.scope.motion.get_current_position(axis='X')
     assert min(first, last) < x < max(first, last), f'X was driven on after the STOP: {x}'
@@ -314,7 +314,7 @@ def start_an_autofocus_held_mid_sweep(session):
     return run
 
 
-def test_stop_pressed_during_an_autofocus_run_ends_it_and_tells_it_once(session, centre_posts):
+def test_stop_pressed_during_an_autofocus_run_ends_it_and_tells_it_once(session, center_posts):
     """A standalone autofocus is a run: a STOP while it sweeps ends it.
     Before, it went on and ended 'completed'. Where the sweep leaves Z is
     the sweep's own (``test_a_stopped_autofocus_leaves_z.py``)."""
@@ -324,4 +324,4 @@ def test_stop_pressed_during_an_autofocus_run_ends_it_and_tells_it_once(session,
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
-    assert len(_told_stopped(centre_posts)) == 1
+    assert len(_told_stopped(center_posts)) == 1

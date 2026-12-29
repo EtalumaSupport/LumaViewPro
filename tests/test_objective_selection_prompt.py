@@ -200,7 +200,7 @@ class TestTheContinuationFollowsTheQuestion:
         assert len(h.popups) == 1
 
     def test_a_continuation_that_raises_with_no_question_owed_runs_once(
-        self, monkeypatch, centre_posts
+        self, monkeypatch, center_posts
     ):
         """The box's boundary would run the continuation again if the
         continuation's own raise reached it; it must not, and the raise must
@@ -215,7 +215,7 @@ class TestTheContinuationFollowsTheQuestion:
 
         h.tell(None, on_settled=_continuation)
         assert runs == [1]
-        assert len(centre_posts) == 1
+        assert len(center_posts) == 1
 
 
 class TestTheAnswerReachesTheSession:
@@ -254,7 +254,7 @@ class TestTheAnswerReachesTheSession:
         assert session.confirmed == [('20x Oly', None)]
         assert h.stand.shown == 1
 
-    def test_a_raise_inside_the_answer_is_one_notification(self, monkeypatch, centre_posts):
+    def test_a_raise_inside_the_answer_is_one_notification(self, monkeypatch, center_posts):
         from _lumascope.modules.exceptions import CatalogNameRefusedError
         from _lumascope.modules.notification_center import Severity
 
@@ -266,7 +266,7 @@ class TestTheAnswerReachesTheSession:
         h = _Harness(monkeypatch, session)
         h.tell(self._question())
         h.answer('x')
-        assert [(n.severity, n.detail) for n in centre_posts] == [(Severity.WARNING, str(refused))]
+        assert [(n.severity, n.detail) for n in center_posts] == [(Severity.WARNING, str(refused))]
         assert h.error_popups == []
 
 
@@ -287,7 +287,7 @@ class TestResetLeavesTheSlotCleared:
         assert h.stand.shown == 1
 
     def test_a_refused_reset_is_shown_and_the_display_still_follows(
-        self, monkeypatch, centre_posts
+        self, monkeypatch, center_posts
     ):
         from _lumascope.modules.exceptions import ObjectiveUnknownError
 
@@ -299,8 +299,8 @@ class TestResetLeavesTheSlotCleared:
         session.clear_current_turret_objective = _refuse
         h = _Harness(monkeypatch, session)
         h.stand.reset_turret_objective()
-        assert [n.title for n in centre_posts] == ['Objective Unknown']
-        assert 'home the scope' in centre_posts[0].detail
+        assert [n.title for n in center_posts] == ['Objective Unknown']
+        assert 'home the scope' in center_posts[0].detail
         assert h.error_popups == []
         assert h.stand.shown == 1
 
@@ -340,7 +340,7 @@ class TestAnUnknownSlotAsksNothingYet:
     is never stamped as a guessed scale."""
 
     def test_nothing_is_put_up_and_the_capture_is_refused_slot_unknown(
-        self, monkeypatch, tmp_path, centre_posts
+        self, monkeypatch, tmp_path, center_posts
     ):
         from _lumascope.modules.exceptions import ObjectiveUnknownError
         from _lumascope.modules.scope_session import ScopeSession
@@ -364,7 +364,7 @@ class TestAnUnknownSlotAsksNothingYet:
             drain_objective_question(session)
 
             assert h.popups == [] and h.error_popups == []
-            assert centre_posts == []
+            assert center_posts == []
 
             with pytest.raises(ObjectiveUnknownError) as excinfo:
                 session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(

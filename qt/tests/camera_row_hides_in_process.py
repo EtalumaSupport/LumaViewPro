@@ -104,7 +104,7 @@ def _row_hidden(panel) -> bool:
 
 
 def _at(window, widget) -> QPoint:
-    """``widget``'s centre in the window's own coordinates, where the platform's mouse lands."""
+    """``widget``'s center in the window's own coordinates, where the platform's mouse lands."""
     return widget.mapTo(window, widget.rect().center())
 
 

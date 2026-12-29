@@ -107,7 +107,7 @@ def test_the_error_is_not_biased_downward(board):
         ]
         mean_error = sum(signed) / len(signed)
         assert abs(mean_error) < um_per_ustep / 10, (
-            f'{axis}: mean conversion error {mean_error} um is biased, not centred'
+            f'{axis}: mean conversion error {mean_error} um is biased, not centered'
         )
 
 

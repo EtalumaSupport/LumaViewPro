@@ -201,11 +201,11 @@ class TestTheDisplayIsTheApisAnswer:
 
 
 class TestAFailedMoveShowsNoSlot:
-    def test_a_refused_move_leaves_no_button_down(self, stand, session, monkeypatch, centre_posts):
+    def test_a_refused_move_leaves_no_button_down(self, stand, session, monkeypatch, center_posts):
         # Never homed: the API refuses the move, and the boundary shows the
         # refusal. The display must not show the slot that was asked for.
         stand.turret_select(3)
-        assert [n.title for n in centre_posts] == ['Scope Not Homed']
+        assert [n.title for n in center_posts] == ['Scope Not Homed']
         assert _down(stand) == []
 
 

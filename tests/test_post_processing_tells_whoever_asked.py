@@ -108,7 +108,7 @@ def _ok(**metadata):
 
 
 def test_a_build_where_some_groups_failed_raises_with_what_it_made(
-    tmp_path, monkeypatch, centre_posts
+    tmp_path, monkeypatch, center_posts
 ):
     processor = _Processor(
         [_ok(), PostProcResult.failed('bad tile'), PostProcResult.failed('bad plane')]
@@ -124,7 +124,7 @@ def test_a_build_where_some_groups_failed_raises_with_what_it_made(
     assert [cause for _, cause in fault.errors] == ['bad tile', 'bad plane']
     assert '2 of 3 hyperstack group(s) failed: bad tile (' in str(fault)
     assert 'log' not in str(fault)
-    assert centre_posts == []
+    assert center_posts == []
 
 
 def test_groups_lost_to_one_cause_say_it_once_with_their_count(tmp_path, monkeypatch):
@@ -153,7 +153,7 @@ def test_a_build_where_every_group_failed_names_every_error(tmp_path, monkeypatc
     assert 'Nothing was saved.' in str(fault)
 
 
-def test_a_video_short_of_frames_raises_with_the_video(tmp_path, monkeypatch, centre_posts):
+def test_a_video_short_of_frames_raises_with_the_video(tmp_path, monkeypatch, center_posts):
     unreadable = 'it will not decode as an image'
     dropped = tuple((f'frame{n}.tiff', unreadable) for n in range(3))
     processor = _Processor([_ok(dropped_frames=dropped), _ok()], post_function=PostFunction.VIDEO)
@@ -166,18 +166,18 @@ def test_a_video_short_of_frames_raises_with_the_video(tmp_path, monkeypatch, ce
     assert '3 frame(s) could not be added' in str(fault)
     # One cause, said once, with how many frames it cost.
     assert f'{unreadable} (3: frame0.tiff, frame1.tiff, frame2.tiff)' in str(fault)
-    assert centre_posts == []
+    assert center_posts == []
 
 
-def test_a_complete_build_returns_and_posts_nothing(tmp_path, monkeypatch, centre_posts):
+def test_a_complete_build_returns_and_posts_nothing(tmp_path, monkeypatch, center_posts):
     result = _drive(_Processor([_ok(), _ok()]), tmp_path, monkeypatch)
 
     assert result['status'] is True
     assert len(result['artifact_paths']) == 2
-    assert centre_posts == []
+    assert center_posts == []
 
 
-def test_a_folder_with_no_images_is_refused(tmp_path, monkeypatch, centre_posts):
+def test_a_folder_with_no_images_is_refused(tmp_path, monkeypatch, center_posts):
     helper = {
         'status': True,
         'images_df': _images_df(0),
@@ -191,7 +191,7 @@ def test_a_folder_with_no_images_is_refused(tmp_path, monkeypatch, centre_posts)
 
     assert raised.value.reason == 'no_images'
     assert raised.value.title == 'No Images Found'
-    assert centre_posts == []
+    assert center_posts == []
 
 
 def test_the_helpers_own_sentence_reaches_the_refusal(tmp_path, monkeypatch):
@@ -258,7 +258,7 @@ def _hyperstack_build(monkeypatch, tmp_path, answer):
 
 
 def test_the_post_run_build_announces_then_answers_under_one_key(
-    tmp_path, monkeypatch, centre_posts
+    tmp_path, monkeypatch, center_posts
 ):
     answer = {
         'status': True,
@@ -277,11 +277,11 @@ def test_the_post_run_build_announces_then_answers_under_one_key(
     ]
     assert {kw['operation_key'] for _, _, kw in notices} == {'post-processing:Hyperstack'}
     assert reports == []
-    assert centre_posts == []
+    assert center_posts == []
 
 
 def test_the_post_run_builds_failure_replaces_its_announcement_in_its_own_words(
-    tmp_path, monkeypatch, centre_posts
+    tmp_path, monkeypatch, center_posts
 ):
     fault = HyperstackNotBuiltError(
         'Plane 3 of well A1 could not be read.', 'unreadable_input_frame'
@@ -290,7 +290,7 @@ def test_the_post_run_builds_failure_replaces_its_announcement_in_its_own_words(
     notices, reports = _hyperstack_build(monkeypatch, tmp_path, fault)
 
     assert [(m, t) for m, t, _ in notices] == [('notice', 'Saving Hyperstacks')]
-    assert centre_posts == []
+    assert center_posts == []
     ((reported, kw),) = reports
     assert reported is fault
     assert kw['solicited'] is False

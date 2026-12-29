@@ -195,14 +195,14 @@ class TestARefusalIsNotRecordedAsTruth:
             'settles by frame count, never on a target no frame may carry'
         )
 
-    def test_the_api_shows_nothing_itself(self, pylon_camera, centre_posts):
+    def test_the_api_shows_nothing_itself(self, pylon_camera, center_posts):
         camera, cam = pylon_camera
         cam.active.Gain.SetValue.side_effect = genicam.OutOfRangeException('out of range')
 
         with pytest.raises(CameraSettingFailedError) as excinfo:
             camera.set_gain_db(30.0)
 
-        assert not [n for n in centre_posts if n.severity == Severity.ERROR], (
+        assert not [n for n in center_posts if n.severity == Severity.ERROR], (
             'the refusal is shown by its reporter, not by the API'
         )
         assert excinfo.value.title, 'and it carries the words the reporter shows'

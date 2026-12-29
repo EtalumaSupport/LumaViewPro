@@ -273,7 +273,7 @@ def _dispatcher_reports(posts):
 
 
 def test_a_post_the_dispatcher_cannot_take_is_reported_once_and_waits_for_the_next(
-    held, centre_posts
+    held, center_posts
 ):
     # The posting thread is a lane or the camera thread, which asked for
     # nothing: the raise is reported, never raised into it, and the queue
@@ -287,7 +287,7 @@ def test_a_post_the_dispatcher_cannot_take_is_reported_once_and_waits_for_the_ne
     schedule_ui(lambda dt: ran.append('last'))
 
     assert cannot.asks == 1
-    assert _dispatcher_reports(centre_posts) == [f'UI:DISPATCHER:{threading.current_thread().name}']
+    assert _dispatcher_reports(center_posts) == [f'UI:DISPATCHER:{threading.current_thread().name}']
     assert ui_backlog() == 3
     held.install()
     held.run()
@@ -295,7 +295,7 @@ def test_a_post_the_dispatcher_cannot_take_is_reported_once_and_waits_for_the_ne
 
 
 def test_a_drain_whose_next_ask_fails_passes_on_its_entrys_raise_and_loses_nothing(
-    held, centre_posts
+    held, center_posts
 ):
     # The schedule's raise at the drain's end replaced the raise of the
     # entry that failed, so the toolkit's handler was told the wrong fault.
@@ -314,14 +314,14 @@ def test_a_drain_whose_next_ask_fails_passes_on_its_entrys_raise_and_loses_nothi
     schedule_ui(lambda dt: ran.append('posted after'))
 
     assert cannot.asks == 2
-    assert len(_dispatcher_reports(centre_posts)) == 1
+    assert len(_dispatcher_reports(center_posts)) == 1
     held.install()
     held.run()
     assert ran == ['behind', 'posted after']
 
 
 def test_a_swap_the_new_dispatcher_cannot_take_raises_to_its_caller_and_the_next_delivers(
-    held, centre_posts
+    held, center_posts
 ):
     # The swap's caller asked for the hand-over and waits on its answer, so
     # the raise is its, not a report; this pins today's behaviour, which the
@@ -332,7 +332,7 @@ def test_a_swap_the_new_dispatcher_cannot_take_raises_to_its_caller_and_the_next
     with pytest.raises(RuntimeError, match='main loop'):
         _CannotDeliver().install()
 
-    assert _dispatcher_reports(centre_posts) == []
+    assert _dispatcher_reports(center_posts) == []
     assert ui_backlog() == 2
     held.install()
     held.run()

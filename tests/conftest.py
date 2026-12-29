@@ -542,12 +542,12 @@ def _gen2_section() -> str:
     )
 
 
-# Who registered each listener on the notification centre: the test running
+# Who registered each listener on the notification center: the test running
 # then, the thread and the call. A failed test's report lists every listener
 # registered when it failed, and those it registered and took off, so a
 # listener a test never asked for -- one left by an earlier test, or one
 # something the test started registered -- is named by who put it there.
-# The centre's own methods run unchanged; this only watches them.
+# The center's own methods run unchanged; this only watches them.
 LISTENERS_SECTION = 'notification listeners'
 
 
@@ -595,8 +595,8 @@ def _watch_listener_registrations() -> None:
 
     @functools.wraps(add)
     def watched_add(callback, min_severity=Severity.WARNING):
-        # Kept: what is on the centre, and what this test took off; a
-        # listener the centre no longer holds has nothing left to explain.
+        # Kept: what is on the center, and what this test took off; a
+        # listener the center no longer holds has nothing left to explain.
         now = os.environ.get('PYTEST_CURRENT_TEST')
         _listener_records[:] = [
             r
@@ -624,9 +624,9 @@ _watch_listener_registrations()
 
 @pytest.fixture(autouse=True)
 def _a_test_leaves_no_listener(request):
-    """A test that leaves a listener on the notification centre fails, naming it.
+    """A test that leaves a listener on the notification center fails, naming it.
 
-    The centre is one process-wide object: a listener left behind hears every
+    The center is one process-wide object: a listener left behind hears every
     later test's posts in the worker, and the red lands in whichever test
     meets it. Autouse at function scope, so it is set up after every
     wider-scoped fixture and torn down after the test's own: what it compares
@@ -651,7 +651,7 @@ def _a_test_leaves_no_listener(request):
         )
         pytest.fail(
             f'{request.node.nodeid} left {len(left)} listener'
-            f'{"" if len(left) == 1 else "s"} on the notification centre; '
+            f'{"" if len(left) == 1 else "s"} on the notification center; '
             f'remove each one it registers:\n{named}',
             pytrace=False,
         )
@@ -660,7 +660,7 @@ def _a_test_leaves_no_listener(request):
 def _listeners_section(nodeid: str) -> str:
     from _lumascope.modules.notification_center import notifications
 
-    on_the_centre = []
+    on_the_center = []
     for severity, callback in list(notifications._listeners):
         record = next(
             (
@@ -670,7 +670,7 @@ def _listeners_section(nodeid: str) -> str:
             ),
             None,
         )
-        on_the_centre.append(
+        on_the_center.append(
             record.describe()
             if record is not None
             else f'{getattr(callback, "__qualname__", repr(callback))}, at {severity.name}: no record'
@@ -680,7 +680,7 @@ def _listeners_section(nodeid: str) -> str:
         for r in _listener_records
         if r.removed_in is not None and r.removed_in.startswith(f'{nodeid} ')
     ]
-    parts = [f'on the centre when the test failed: {len(on_the_centre)}', *on_the_centre]
+    parts = [f'on the center when the test failed: {len(on_the_center)}', *on_the_center]
     if taken_off:
         parts += [f'registered and taken off during the test: {len(taken_off)}', *taken_off]
     return '\n'.join(parts)
@@ -793,9 +793,9 @@ def _head_commit(root: Path) -> str:
 
 @pytest.fixture(autouse=True)
 def _fresh_notification_dedup():
-    """Each test starts with the notification centre's show-once memory empty.
+    """Each test starts with the notification center's show-once memory empty.
 
-    The centre is one process-wide object, and it drops a repeat of the same
+    The center is one process-wide object, and it drops a repeat of the same
     (category, title) inside its dedup window. Two tests that each end in the
     same notice then pass alone and fail together: the second test's listener
     sees nothing because the first test's notice is still remembered. A module
@@ -821,8 +821,8 @@ def _environment_not_yet_logged():
     yield
 
 
-class CentrePosts(list):
-    """The notifications the centre posted during one test, in order.
+class CenterPosts(list):
+    """The notifications the center posted during one test, in order.
 
     ``threads[i]`` names the thread that posted ``self[i]``, so a post that
     arrives from a worker after the test's own events can be told apart.
@@ -855,20 +855,20 @@ class CentrePosts(list):
 
 
 @pytest.fixture
-def centre_posts():
-    """Every post the notification centre makes during the test, as a client sees it.
+def center_posts():
+    """Every post the notification center makes during the test, as a client sees it.
 
     A listener on the real singleton at DEBUG, the way the GUI's popup bridge
     and REST's outcome subscription observe it, so a post is seen whichever
-    internal path made it and whichever module bound the centre at import. A
+    internal path made it and whichever module bound the center at import. A
     test that replaced a posting method instead watched one door; when the
     reporter posted through another, a "nothing posted" assertion passed with
     nothing watching. The listener only appends: an assertion raised inside a
-    listener is swallowed by the centre's listener guard.
+    listener is swallowed by the center's listener guard.
     """
     from _lumascope.modules.notification_center import Severity, notifications
 
-    posts = CentrePosts()
+    posts = CenterPosts()
     notifications.add_listener(posts.heard, min_severity=Severity.DEBUG)
     yield posts
     notifications.remove_listener(posts.heard)
@@ -899,7 +899,7 @@ def a_host_in_this_process(monkeypatch):
 
 @pytest.fixture
 def unattended_run():
-    """The real centre judges the test's posts as an unattended run's, closed at teardown."""
+    """The real center judges the test's posts as an unattended run's, closed at teardown."""
     from _lumascope.modules.notification_center import notifications
 
     notifications.open_run_scope(attended=False)
@@ -1185,9 +1185,9 @@ def _every_session_is_shut_down_by_its_test():
 
 @pytest.fixture(autouse=True)
 def _no_test_leaves_the_popups_muted():
-    """A test that ends with the notification centre judging posts for a run fails.
+    """A test that ends with the notification center judging posts for a run fails.
 
-    Starting a run opens the centre's process-wide run scope and only that
+    Starting a run opens the center's process-wide run scope and only that
     run's cleanup closes it. A test that leaves a run live leaves it open,
     and every later test on the worker finds its notices muted or counted
     as already shown -- a failure far from its cause. It is reported here,
@@ -1197,7 +1197,7 @@ def _no_test_leaves_the_popups_muted():
     center = sys.modules.get('_lumascope.modules.notification_center')
     if center is not None and center.notifications._run_scope is not None:
         center.notifications.close_run_scope()
-        pytest.fail('the test left a run live: the notification centre still judges posts as its')
+        pytest.fail('the test left a run live: the notification center still judges posts as its')
 
 
 @pytest.fixture

@@ -55,8 +55,8 @@ def session(tmp_path):
         s.scope.disconnect()
 
 
-def _faults(centre_posts):
-    return [(n.title, n.detail) for n in centre_posts if n.severity == Severity.ERROR]
+def _faults(center_posts):
+    return [(n.title, n.detail) for n in center_posts if n.severity == Severity.ERROR]
 
 
 def _ended(operation, timeout_s=_GIVE_UP_WAIT_S):
@@ -80,7 +80,7 @@ def _stop_count(motion):
 
 
 @pytest.mark.slow
-def test_a_held_axis_is_given_up_stalled_and_halted(session, centre_posts):
+def test_a_held_axis_is_given_up_stalled_and_halted(session, center_posts):
     motion = session.scope.motion
     halts = _stop_count(motion)
     held = session.scope.simulation.start_hold_axis('X')
@@ -93,12 +93,12 @@ def test_a_held_axis_is_given_up_stalled_and_halted(session, centre_posts):
     assert motion._MOVE_STALL_WINDOW_S - 0.1 <= given_up_after <= motion._MOVE_STALL_WINDOW_S + 1.0
     assert len(halts) == 1, 'the stall is halted once'
     assert motion.get_axis_state('X') == AxisState.UNKNOWN
-    faults = _faults(centre_posts)
+    faults = _faults(center_posts)
     assert len(faults) == 1 and faults[0][0] == 'Motor Axis Stalled', faults
 
 
 @pytest.mark.slow
-def test_a_move_that_keeps_moving_is_never_given_up(session, monkeypatch, centre_posts):
+def test_a_move_that_keeps_moving_is_never_given_up(session, monkeypatch, center_posts):
     """A full-travel Z move takes seconds, and a turret change holds its slot
     number for most of its turn: neither is a stall, at a window far shorter
     than either."""
@@ -111,10 +111,10 @@ def test_a_move_that_keeps_moving_is_never_given_up(session, monkeypatch, centre
     motion.move_turret(2)
 
     assert motion.turret_status.slot == 2
-    assert _faults(centre_posts) == []
+    assert _faults(center_posts) == []
 
 
-def test_an_arriving_move_is_never_given_up(session, monkeypatch, centre_posts):
+def test_an_arriving_move_is_never_given_up(session, monkeypatch, center_posts):
     """Arrival wins over the stall clock, at its most aggressive."""
     motion = session.scope.motion
     monkeypatch.setattr(motion, '_MOVE_STALL_WINDOW_S', 0.001)
@@ -122,11 +122,11 @@ def test_an_arriving_move_is_never_given_up(session, monkeypatch, centre_posts):
 
     assert _ended(motion.start_move_z(1000.0)) == 'arrived'
     assert motion.get_axis_state('Z') == AxisState.IDLE
-    assert _faults(centre_posts) == []
+    assert _faults(center_posts) == []
 
 
 @pytest.mark.slow
-def test_an_axis_unread_from_its_first_poll_is_given_up_unread(session, centre_posts):
+def test_an_axis_unread_from_its_first_poll_is_given_up_unread(session, center_posts):
     """The window starts when the move is armed, not at the first good read."""
     motion = session.scope.motion
     operation = motion.start_move_xy(x_um=60000.0)
@@ -142,7 +142,7 @@ def test_an_axis_unread_from_its_first_poll_is_given_up_unread(session, centre_p
 
 
 @pytest.mark.slow
-def test_a_turret_home_whose_z_park_stalls_ends_in_the_parks_fault(session, centre_posts):
+def test_a_turret_home_whose_z_park_stalls_ends_in_the_parks_fault(session, center_posts):
     """The park's stall is the park's own outcome, not the turret's home: the
     home ends in the move's fault, and a turret it never drove keeps its state
     and slot. The stall's halt is not a person's Stop, and the monitor goes on
@@ -170,7 +170,7 @@ def test_a_turret_home_whose_z_park_stalls_ends_in_the_parks_fault(session, cent
 # Its two reads, the arrival and the position, give one answer to a defect.
 @pytest.mark.parametrize('read', ['target_status', 'current_pos_steps'])
 def test_a_monitor_that_ends_gives_every_moving_axis_up_and_refuses_later_drives(
-    session, centre_posts, read
+    session, center_posts, read
 ):
     motion = session.scope.motion
     driver = motion._driver

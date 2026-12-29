@@ -54,14 +54,14 @@ def blank(sim_scope):
 
 
 class TestNoUsableScoreReportsFailure:
-    def test_it_raises_and_is_reported_once(self, blank, centre_posts):
+    def test_it_raises_and_is_reported_once(self, blank, center_posts):
         """The failure is raised, told once as 'Autofocus Failed' in the
         no-usable-score words, and no focus is stored."""
         runner, scope = blank
 
         _sweep_blank(runner, scope)
 
-        errors = [(n.title, n.detail) for n in centre_posts if n.severity is Severity.ERROR]
+        errors = [(n.title, n.detail) for n in center_posts if n.severity is Severity.ERROR]
         assert errors == [('Autofocus Failed', str(AutofocusFailedError('no_focus_scores')))], (
             f'a sweep with no usable score must be told once, as itself; got {errors}'
         )
@@ -96,18 +96,18 @@ class TestNoUsableScoreReportsFailure:
         )
         assert settled_z(scope) == pytest.approx(PARKED_Z_UM, abs=0.01)
 
-    def test_a_sweep_centred_away_from_the_stage_returns_it_where_it_stood(
+    def test_a_sweep_centered_away_from_the_stage_returns_it_where_it_stood(
         self, blank, monkeypatch
     ):
-        """A z-stack's sweep starts at its first slice, centred on its reference
-        slice; a failure puts the stage back at the slice, not at the centre."""
+        """A z-stack's sweep starts at its first slice, centered on its reference
+        slice; a failure puts the stage back at the slice, not at the center."""
         runner, scope = blank
         asked = z_asked(scope, monkeypatch)
 
         _sweep_blank(runner, scope, center_um=PARKED_Z_UM + 100.0)
 
         assert asked[-1] == PARKED_Z_UM, (
-            f'a failed sweep centred at {PARKED_Z_UM + 100.0} must restore the Z '
+            f'a failed sweep centered at {PARKED_Z_UM + 100.0} must restore the Z '
             f'it found, {PARKED_Z_UM}; got {asked[-1]} (all: {asked})'
         )
 

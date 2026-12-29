@@ -70,7 +70,7 @@ GESTURES = {
 
 
 @pytest.fixture
-def unknown(gui_ctx, monkeypatch, centre_posts):
+def unknown(gui_ctx, monkeypatch, center_posts):
     """An unhomed simulated session, whose axes do not know their positions,
     and what the person is shown."""
     # The protocol panel, holding a protocol with no step selected.
@@ -81,7 +81,7 @@ def unknown(gui_ctx, monkeypatch, centre_posts):
     gui_ctx.stage = MagicMock()
     for module in (motion_settings, vertical_control, channel_control):
         monkeypatch.setattr(module.gui_logger, 'button', lambda *a, **kw: None)
-    return SimpleNamespace(session=gui_ctx.session, posts=centre_posts)
+    return SimpleNamespace(session=gui_ctx.session, posts=center_posts)
 
 
 # parametrize-justified: each gesture builds its own GUI fixture and counts its own popups

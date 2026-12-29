@@ -42,8 +42,8 @@ from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
 
 
-def _errors_posted(centre_posts):
-    return [(n.category, n.title, n.message) for n in centre_posts if n.severity == Severity.ERROR]
+def _errors_posted(center_posts):
+    return [(n.category, n.title, n.message) for n in center_posts if n.severity == Severity.ERROR]
 
 
 def _wait_until(predicate, timeout=3.0, interval=0.02):
@@ -118,14 +118,14 @@ def _home_and_fail(scope):
 
 @pytest.mark.slow
 @pytest.mark.firmware_tier
-def test_failed_home_marks_every_axis_unknown(scope, centre_posts):
+def test_failed_home_marks_every_axis_unknown(scope, center_posts):
     _home_and_fail(scope)
     for axis in scope.capabilities.axes:
         assert scope.motion._axis_state[axis] == AxisState.UNKNOWN, (
             f'{axis} must be UNKNOWN after a failed home'
         )
     assert scope.motion.axes_without_position.keys() - {'T'}
-    errors = _errors_posted(centre_posts)
+    errors = _errors_posted(center_posts)
     assert errors == [], f'the home raises and posts nothing; its caller reports it, got {errors}'
 
 
@@ -421,7 +421,7 @@ def test_driver_move_raises_when_target_write_is_unanswered(scope):
 
 @pytest.mark.slow
 @pytest.mark.firmware_tier
-def test_api_marks_axis_unknown_when_the_driver_move_raises(scope, centre_posts):
+def test_api_marks_axis_unknown_when_the_driver_move_raises(scope, center_posts):
     """The API half: on a driver raise the axis must land in UNKNOWN.
 
     The move paths re-raise with only a log line today, so the axis keeps
@@ -449,13 +449,13 @@ def test_api_marks_axis_unknown_when_the_driver_move_raises(scope, centre_posts)
     # its caller shows, naming the lost board; the move itself posts nothing.
     assert failed.value.reason == 'board_lost'
     assert isinstance(failed.value.__cause__, HardwareError)
-    assert _errors_posted(centre_posts) == []
+    assert _errors_posted(center_posts) == []
 
 
 @pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_defect_in_the_drive_leaves_as_itself_with_the_axis_unknown(
-    scope, monkeypatch, centre_posts
+    scope, monkeypatch, center_posts
 ):
     scope.motion._home_impl()
 
@@ -472,7 +472,7 @@ def test_a_defect_in_the_drive_leaves_as_itself_with_the_axis_unknown(
         )
 
     assert scope.motion.get_axis_state('Z') == AxisState.UNKNOWN
-    assert _errors_posted(centre_posts) == []
+    assert _errors_posted(center_posts) == []
 
 
 @pytest.mark.slow

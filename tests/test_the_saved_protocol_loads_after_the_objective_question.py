@@ -211,7 +211,7 @@ class TestAnEmptyPathIsNoSavedProtocol:
 
 class TestARefusedStartupLoadIsShown:
     def test_the_person_is_told_why_the_saved_protocol_did_not_load(
-        self, monkeypatch, centre_posts
+        self, monkeypatch, center_posts
     ):
         """Nobody pressed anything, but the panel shows only the kept file's
         name over an empty protocol: the reporter's post is the one place
@@ -251,7 +251,7 @@ class TestARefusedStartupLoadIsShown:
 
         ProtocolSettings.load_persisted_protocol(stand)
 
-        assert [(n.title, n.shown) for n in centre_posts] == [('Objective Not Mounted', True)]
+        assert [(n.title, n.shown) for n in center_posts] == [('Objective Not Mounted', True)]
         assert stand.ids['protocol_filename'].text == 'plate.tsv'
 
 

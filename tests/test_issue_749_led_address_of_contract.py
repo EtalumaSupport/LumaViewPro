@@ -112,7 +112,7 @@ class TestTaskFailureNotificationWording:
     where the failure happened, which the title carries.
     """
 
-    def _fire(self, centre_posts, *, protocol: bool):
+    def _fire(self, center_posts, *, protocol: bool):
         from _lumascope.modules.notification_center import Severity
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
         from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor
@@ -131,20 +131,20 @@ class TestTaskFailureNotificationWording:
             queue.put(task)
             queue.get_nowait()
             executor._on_task_done(task, None, RuntimeError('boom'))
-            calls = [(n.title, n.detail) for n in centre_posts if n.severity == Severity.ERROR]
+            calls = [(n.title, n.detail) for n in center_posts if n.severity == Severity.ERROR]
             assert len(calls) == 1
             return calls[0]
         finally:
             executor.shutdown(wait=False)
 
-    def test_live_task_does_not_blame_a_protocol(self, centre_posts):
-        title, body = self._fire(centre_posts, protocol=False)
+    def test_live_task_does_not_blame_a_protocol(self, center_posts):
+        title, body = self._fire(center_posts, protocol=False)
         seen = f'{title} {body}'.lower()
         assert 'protocol' not in seen, f'a manual live action blamed a protocol: {seen!r}'
         assert 'sample_operation' not in seen, f'the user was shown a Python symbol: {seen!r}'
 
-    def test_protocol_task_says_where_it_happened(self, centre_posts):
-        title, body = self._fire(centre_posts, protocol=True)
+    def test_protocol_task_says_where_it_happened(self, center_posts):
+        title, body = self._fire(center_posts, protocol=True)
         seen = f'{title} {body}'.lower()
         assert 'protocol' in seen, f'a protocol-queue failure must say so: {seen!r}'
         assert 'skipped' not in seen, (

@@ -375,7 +375,7 @@ def test_update_with_a_blank_name_field_keeps_the_label(env):
 
 
 def test_an_edit_that_leaves_a_step_invalid_gets_no_popup_from_the_panel(
-    env, monkeypatch, centre_posts
+    env, monkeypatch, center_posts
 ):
     """The API notices an invalid step; the panel composes nothing of its own."""
     import ui.notification_popup as popup
@@ -395,7 +395,7 @@ def test_an_edit_that_leaves_a_step_invalid_gets_no_popup_from_the_panel(
 
     panel.insert_step_ex(after_current_step=True)
 
-    assert [n.category for n in centre_posts] == ['Protocol'], 'the API noticed no invalid step'
+    assert [n.category for n in center_posts] == ['Protocol'], 'the API noticed no invalid step'
     assert composed == []
 
 

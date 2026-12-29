@@ -7,7 +7,7 @@ with its file written, never an internal error that ends the run and hides
 which test failed. A bench host can run a copy of the tree with no git
 installed; a red there is the same ordinary failure, its file saying the
 commit was unread. A red's file names every listener on the notification
-centre when it failed and who registered it, so a listener a test never
+center when it failed and who registered it, so a listener a test never
 asked for is traced to the test, thread and call that left it there.
 """
 

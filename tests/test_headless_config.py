@@ -153,13 +153,13 @@ class TestGetSelectedLabware:
         # The message lists what the user can pick instead.
         assert '96 well microplate' in str(refused.value)
 
-    def test_an_unknown_plate_posts_nothing(self, centre_posts):
+    def test_an_unknown_plate_posts_nothing(self, center_posts):
         # The raise is the report: the caller that waits on it shows it, once.
         with pytest.raises(ConfigError):
             get_selected_labware_from_settings(
                 {'protocol': {'labware': 'nonexistent'}}, _wellplate_loader()
             )
-        assert [n for n in centre_posts if n.severity == Severity.WARNING] == []
+        assert [n for n in center_posts if n.severity == Severity.WARNING] == []
 
     def test_an_empty_name_is_refused_not_defaulted(self):
         with pytest.raises(CatalogNameRefusedError, match=r"labware catalog.*'' is not one"):

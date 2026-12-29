@@ -19,7 +19,7 @@ What it offers, each a request to the API and nothing decided here:
 - Fit: the whole frame in the live view.
 - The zoom keys, the common viewer's: Ctrl+0 (Cmd on macOS) is Fit, Ctrl+1
   is 1:1, Ctrl+= (or Ctrl++) and Ctrl+- zoom in and out about the view's
-  centre by one wheel notch (``LiveView.zoom_step``).
+  center by one wheel notch (``LiveView.zoom_step``).
 - STOP: ``stop_motion``, lit while the session says a press has something
   to stop, shown on a scope with a motorised axis: with the row, and on its
   own while lit, when the rest of the row hides.
@@ -109,11 +109,11 @@ _STOP_WORDS_GREY = QColor.fromRgbF(1.0, 1.0, 1.0, 0.3)
 def _octagon(bounds: QRectF) -> QPolygonF:
     # Kivy's 8-segment ellipse from 22.5 degrees: the vertices on the
     # ellipse inside ``bounds``, so a flat side is up.
-    centre = bounds.center()
+    center = bounds.center()
     rx, ry = bounds.width() / 2, bounds.height() / 2
     return QPolygonF(
         [
-            QPointF(centre.x() + rx * math.sin(angle), centre.y() - ry * math.cos(angle))
+            QPointF(center.x() + rx * math.sin(angle), center.y() - ry * math.cos(angle))
             for angle in (math.radians(22.5 + 45 * k) for k in range(8))
         ]
     )

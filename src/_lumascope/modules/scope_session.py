@@ -1143,7 +1143,7 @@ class ScopeSession:
         # In memory only. Written by the one channel write under settings_lock.
         self._auto_gain_locks: dict[str, AutoGainLock] = {}
         # Outcome listeners this session registered on the notification
-        # centre, so its shutdown takes back exactly what it gave.
+        # center, so its shutdown takes back exactly what it gave.
         self._outcome_listeners: list = []
         # What each board's install at this process's start ended in, taken
         # by the create that returns this session; none for a board no

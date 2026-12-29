@@ -300,16 +300,16 @@ def test_a_lock_is_at_a_limit_only_when_exposure_and_gain_both_are():
     assert wrong == [], '(exposure, gain, expected, got)'
 
 
-def test_a_live_view_lock_at_both_limits_names_both(centre_posts):
+def test_a_live_view_lock_at_both_limits_names_both(center_posts):
     _imaging, camera, cam = _build(ae_lands_on_ms=500.0)
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=True)
     grab_a_frame_made_after_now(cam)  # the lock reads the newest frame's chunks
     assert camera.lock_auto_gain().state is AutoGainConvergence.AT_MAXIMUM
-    assert [(n.kind, n.reason) for n in centre_posts] == [
+    assert [(n.kind, n.reason) for n in center_posts] == [
         (OutcomeKind.NOTICE, ExposureAtMaximumNotice.reason)
     ]
-    assert '200 ms exposure ceiling' in centre_posts[0].detail
-    assert '20 dB gain limit' in centre_posts[0].detail
+    assert '200 ms exposure ceiling' in center_posts[0].detail
+    assert '20 dB gain limit' in center_posts[0].detail
 
 
 @pytest.mark.slow
@@ -363,7 +363,7 @@ def test_a_failed_black_level_read_fails_the_capture_and_the_arm_resumes():
     assert cam._auto_gain_enabled is True
 
 
-def test_live_view_lock_tells_the_user_and_a_protocol_lock_does_not(centre_posts):
+def test_live_view_lock_tells_the_user_and_a_protocol_lock_does_not(center_posts):
     """A limit state reaches an attended user through the notification
     center from the API itself, so the GUI renders nothing of its own and
     a headless caller gets the same notice; a protocol step's arm is
@@ -373,21 +373,21 @@ def test_live_view_lock_tells_the_user_and_a_protocol_lock_does_not(centre_posts
     grab_a_frame_made_after_now(_cam)  # the lock reads the newest frame's chunks
     lock = camera._lock_auto_gain_impl()
     assert lock.state.value == 'at_minimum'
-    assert [(n.kind, n.reason) for n in centre_posts] == [
+    assert [(n.kind, n.reason) for n in center_posts] == [
         (OutcomeKind.NOTICE, ExposureAtMinimumNotice.reason)
     ]
-    assert 'at its 1 ms minimum' in centre_posts[0].detail
+    assert 'at its 1 ms minimum' in center_posts[0].detail
 
-    centre_posts.clear()
+    center_posts.clear()
     _imaging, camera, _cam = _build(ae_lands_on_ms=0.4)
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     grab_a_frame_made_after_now(_cam)  # the lock reads the newest frame's chunks
     assert camera._lock_auto_gain_impl().state.value == 'at_minimum'
-    assert centre_posts == []
+    assert center_posts == []
 
 
 @pytest.mark.slow
-def test_failed_lock_under_a_live_view_arm_is_an_error_to_the_user(centre_posts):
+def test_failed_lock_under_a_live_view_arm_is_an_error_to_the_user(center_posts):
     imaging, camera, cam = _build(ae_lands_on_ms=62.0)
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=True)
     cam.chunks_absent = True
@@ -395,7 +395,7 @@ def test_failed_lock_under_a_live_view_arm_is_an_error_to_the_user(centre_posts)
     with pytest.raises(CaptureFailedError) as failed:
         imaging._capture_still_impl(timeout_s=1.0, member='capture_still')
     assert failed.value.reason == 'record_read_failed'
-    assert [(n.kind, n.reason) for n in centre_posts] == [
+    assert [(n.kind, n.reason) for n in center_posts] == [
         (OutcomeKind.FAULT, 'auto_gain_not_settled')
     ]
 

@@ -398,8 +398,8 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
         window.close()
 
 
-def test_each_section_is_framed_under_its_heading_centred_on_the_frame(session):
-    """Microscope, Camera, Saving and Display: each a frame, its title in the left panel's cyan heading, centred on top.
+def test_each_section_is_framed_under_its_heading_centered_on_the_frame(session):
+    """Microscope, Camera, Saving and Display: each a frame, its title in the left panel's cyan heading, centered on top.
 
     The left panel's one heading style (Eric, gui 53) and a box per section
     (gui 54), read from the drawn pixels: the title's cyan sits in the
@@ -435,11 +435,11 @@ def test_each_section_is_framed_under_its_heading_centred_on_the_frame(session):
             left_edge = [image.pixelColor(x, height // 2).getRgb()[:3] for x in range(0, 3)]
             drawn[title] = {
                 'title_drawn_in_cyan': bool(title_xs),
-                'title_centred': middle is not None and abs(middle - width / 2) <= 0.05 * width,
+                'title_centered': middle is not None and abs(middle - width / 2) <= 0.05 * width,
                 'framed_on_the_left': any(near(rgb, frame_grey, 25) for rgb in left_edge),
             }
         assert drawn == {
-            title: {'title_drawn_in_cyan': True, 'title_centred': True, 'framed_on_the_left': True}
+            title: {'title_drawn_in_cyan': True, 'title_centered': True, 'framed_on_the_left': True}
             for title in ('Microscope', 'Camera', 'Save format', 'Display')
         }
     finally:

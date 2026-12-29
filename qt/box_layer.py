@@ -13,7 +13,7 @@ top, as Kivy's popup draws its own; a message box's heading is its text
 (``qt.questions.headed``).
 
 Its shape leaves out each control kept live behind a box (STOP), so that
-control is drawn undimmed and its press reaches it. A box is centred in
+control is drawn undimmed and its press reaches it. A box is centered in
 the layer, again whenever the box or the layer changes size: a box grows
 as its words change.
 """
@@ -177,7 +177,7 @@ class BoxLayer(QWidget):
         elif event.type() in (QEvent.Type.Show, QEvent.Type.Resize) and isinstance(
             watched, QWidget
         ):
-            self._centre(watched)
+            self._center(watched)
         elif event.type() == QEvent.Type.Paint and isinstance(watched, QWidget):
             # Its ground is drawn with it, before it paints its words and
             # buttons over it, so it covers every box beneath it.
@@ -187,9 +187,9 @@ class BoxLayer(QWidget):
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         for box in self.boxes():
-            self._centre(box)
+            self._center(box)
 
-    def _centre(self, box: QWidget) -> None:
+    def _center(self, box: QWidget) -> None:
         placed = QRect(QPoint(0, 0), box.size())
         placed.moveCenter(self.rect().center())
         if placed.topLeft() != box.pos():

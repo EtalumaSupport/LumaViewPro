@@ -75,7 +75,7 @@ def _session(model: str, tier: str) -> ScopeSession:
 # parametrize-justified: each model and tier brings up its own session
 @pytest.mark.parametrize('model', MANUAL)
 def test_a_manual_scope_starts_without_a_home_and_is_admitted(
-    model, tier, centre_posts, monkeypatch
+    model, tier, center_posts, monkeypatch
 ):
     session = _session(model, tier)
     try:
@@ -93,7 +93,7 @@ def test_a_manual_scope_starts_without_a_home_and_is_admitted(
         )
         session.startup_motion()
         assert homes == []
-        assert [n.title for n in centre_posts if n.severity == Severity.ERROR] == []
+        assert [n.title for n in center_posts if n.severity == Severity.ERROR] == []
     finally:
         session.shutdown()
 

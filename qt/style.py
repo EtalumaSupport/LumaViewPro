@@ -326,7 +326,7 @@ FOLD_HEADER_NAME = 'fold_header'
 # rather than a tab, since a tool box cannot close its only page. Unfilled,
 # its words lighter; the open one white and bold on a faint tint, marked by
 # a blue leading edge. It states its square corner and its words at its
-# leading edge, since the application's button rule rounds and centres a
+# leading edge, since the application's button rule rounds and centers a
 # button that states none.
 TOOL_HEADERS = HeaderLevel(
     name='tools',
@@ -355,7 +355,7 @@ QPushButton#{FOLD_HEADER_NAME} {{ border-radius: 0px; text-align: left; }}
 
 
 def triangle(is_open: bool, level: HeaderLevel, icon_px: int) -> QIcon:
-    """A solid triangle centred in an ``icon_px`` square: pointing down when its header is open, right when closed.
+    """A solid triangle centered in an ``icon_px`` square: pointing down when its header is open, right when closed.
 
     Drawn at the size of the slot it goes in, since a smaller picture is
     drawn at the slot's top-left, above the header's words.
@@ -368,20 +368,20 @@ def triangle(is_open: bool, level: HeaderLevel, icon_px: int) -> QIcon:
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor(*(level.open_rgb if is_open else level.closed_rgb)))
-    centre = icon_px / 2
+    center = icon_px / 2
     half = level.triangle_px / 2
     # 1.25 x half long on a base of 2 x half; open and closed are one shape, turned.
     if is_open:
         points = [
-            QPointF(centre - half, centre - half / 2),
-            QPointF(centre + half, centre - half / 2),
-            QPointF(centre, centre + half / 2 * 1.5),
+            QPointF(center - half, center - half / 2),
+            QPointF(center + half, center - half / 2),
+            QPointF(center, center + half / 2 * 1.5),
         ]
     else:
         points = [
-            QPointF(centre - half / 2, centre - half),
-            QPointF(centre - half / 2, centre + half),
-            QPointF(centre + half / 2 * 1.5, centre),
+            QPointF(center - half / 2, center - half),
+            QPointF(center - half / 2, center + half),
+            QPointF(center + half / 2 * 1.5, center),
         ]
     painter.drawPolygon(points)
     painter.end()

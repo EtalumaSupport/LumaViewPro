@@ -51,9 +51,9 @@ from _lumascope.modules.protocol_recording import VideoStepEnd
 from tests.protocol_drives import run_identity
 
 
-def _posted(centre_posts, *severities):
+def _posted(center_posts, *severities):
     """The (category, title, message) of every post at one of ``severities``."""
-    return [(n.category, n.title, n.detail) for n in centre_posts if n.severity in severities]
+    return [(n.category, n.title, n.detail) for n in center_posts if n.severity in severities]
 
 
 # ===========================================================================
@@ -1202,22 +1202,22 @@ class TestHomeRaises:
         )
 
     @staticmethod
-    def _errors(centre_posts):
+    def _errors(center_posts):
         """The error posts, as (component, title, body)."""
         from _lumascope.modules.notification_center import Severity
 
         return [
-            (n.category, n.title, n.message) for n in centre_posts if n.severity == Severity.ERROR
+            (n.category, n.title, n.message) for n in center_posts if n.severity == Severity.ERROR
         ]
 
-    def test_zhome_returns_when_the_driver_homed(self, sim_scope, monkeypatch, centre_posts):
+    def test_zhome_returns_when_the_driver_homed(self, sim_scope, monkeypatch, center_posts):
         monkeypatch.setattr(sim_scope._motion_driver, 'zhome', lambda: None)
         sim_scope.motion.home(target='Z')
-        errors = self._errors(centre_posts)
+        errors = self._errors(center_posts)
         assert errors == [], f'success path must not notify; got {errors}'
 
     def test_zhome_raises_and_posts_nothing_on_driver_raise(
-        self, sim_scope, monkeypatch, centre_posts
+        self, sim_scope, monkeypatch, center_posts
     ):
         def boom():
             raise BoardNoReplyError('no response from motor board')
@@ -1225,17 +1225,17 @@ class TestHomeRaises:
         monkeypatch.setattr(sim_scope._motion_driver, 'zhome', boom)
         with pytest.raises(HomingFailedError):
             sim_scope.motion.home(target='Z')
-        errors = self._errors(centre_posts)
+        errors = self._errors(center_posts)
         assert errors == [], f'the home raises and posts nothing; got {errors}'
 
-    def test_home_returns_when_the_driver_homed(self, sim_scope, monkeypatch, centre_posts):
+    def test_home_returns_when_the_driver_homed(self, sim_scope, monkeypatch, center_posts):
         monkeypatch.setattr(sim_scope._motion_driver, 'home', lambda: None)
         sim_scope.motion.home()
-        errors = self._errors(centre_posts)
+        errors = self._errors(center_posts)
         assert errors == [], f'success path must not notify; got {errors}'
 
     def test_home_raises_and_posts_nothing_on_driver_raise(
-        self, sim_scope, monkeypatch, centre_posts
+        self, sim_scope, monkeypatch, center_posts
     ):
         def boom():
             raise BoardReportedError('firmware error')
@@ -1243,18 +1243,18 @@ class TestHomeRaises:
         monkeypatch.setattr(sim_scope._motion_driver, 'home', boom)
         with pytest.raises(HomingFailedError):
             sim_scope.motion.home()
-        errors = self._errors(centre_posts)
+        errors = self._errors(center_posts)
         assert errors == [], f'the home raises and posts nothing; got {errors}'
 
-    def test_thome_returns_when_the_driver_homed(self, sim_scope, monkeypatch, centre_posts):
+    def test_thome_returns_when_the_driver_homed(self, sim_scope, monkeypatch, center_posts):
         sim_scope._motion_driver.set_timing_mode('instant')
         monkeypatch.setattr(sim_scope._motion_driver, 'thome', lambda: None)
         sim_scope.motion.home(target='T')
-        errors = self._errors(centre_posts)
+        errors = self._errors(center_posts)
         assert errors == [], f'success path must not notify; got {errors}'
 
     def test_thome_raises_and_posts_nothing_on_driver_raise(
-        self, sim_scope, monkeypatch, centre_posts
+        self, sim_scope, monkeypatch, center_posts
     ):
         sim_scope._motion_driver.set_timing_mode('instant')
 
@@ -1264,7 +1264,7 @@ class TestHomeRaises:
         monkeypatch.setattr(sim_scope._motion_driver, 'thome', boom)
         with pytest.raises(HomingFailedError, match='Turret homing'):
             sim_scope.motion.home(target='T')
-        errors = self._errors(centre_posts)
+        errors = self._errors(center_posts)
         assert errors == [], f'the home raises and posts nothing; got {errors}'
 
     def test_thome_failure_sets_turret_arrival_event(self, sim_scope, monkeypatch):
@@ -1976,7 +1976,7 @@ class TestPIW2_DisksUsageDeduped:
     """
 
     def test_protocol_image_writer_disk_exhaustion_aborts(
-        self, monkeypatch, tmp_path, centre_posts
+        self, monkeypatch, tmp_path, center_posts
     ):
         """A failed save-folder disk check must notify, abort the protocol,
         and never reach save_image -- the useful check stays load-bearing."""
@@ -2016,7 +2016,7 @@ class TestPIW2_DisksUsageDeduped:
         assert answered == NotWritten('disk_full')
         assert aborts == [1], 'low disk must abort the protocol'
         assert not saves, 'no write may happen after a failed disk check'
-        assert _posted(centre_posts, Severity.CRITICAL), (
+        assert _posted(center_posts, Severity.CRITICAL), (
             'low disk must surface a critical notification'
         )
 
@@ -4014,7 +4014,7 @@ class TestSequentialIOExecutorCancelledNotErrorLogged:
         executor.queue.get_nowait()
         executor._on_task_done(task, None, exception)
 
-    def test_cancelled_does_not_call_notifications_error(self, centre_posts):
+    def test_cancelled_does_not_call_notifications_error(self, center_posts):
         from concurrent.futures import CancelledError
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
         from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
@@ -4022,7 +4022,7 @@ class TestSequentialIOExecutorCancelledNotErrorLogged:
         executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_CANCEL')
         try:
             self._run_on_task_done(executor, CancelledError())
-            calls = _posted(centre_posts, Severity.ERROR)
+            calls = _posted(center_posts, Severity.ERROR)
             assert calls == [], (
                 f'_on_task_done(..., CancelledError()) must not fire '
                 f'notifications.error; got {calls}'
@@ -6431,7 +6431,7 @@ class TestProtocolCleanupLedRestoreKey:
     sentinel migration.
     """
 
-    def test_restore_uses_illumination_ma_key(self, centre_posts):
+    def test_restore_uses_illumination_ma_key(self, center_posts):
         """Restoring an enabled LED must carry the snapshot's mA value into
         the RUN_END transition; a stale-key read would raise and silently
         skip the restore (the original swallowed-KeyError bug)."""
@@ -6456,7 +6456,7 @@ class TestProtocolCleanupLedRestoreKey:
         # LED 2 was lit at 250 mA pre-run; LED 1 was dark and
         # excluded. The mA value must survive the snapshot read intact.
         assert ctx.snapshot_lit == frozenset({(2, 250.0)})
-        captured = _posted(centre_posts, Severity.WARNING, Severity.ERROR, Severity.CRITICAL)
+        captured = _posted(center_posts, Severity.WARNING, Severity.ERROR, Severity.CRITICAL)
         assert captured == [], (
             f'the snapshot-shape read must not raise into the summary; got {captured}'
         )
@@ -6864,7 +6864,7 @@ class TestRunPreValidationFiresNotificationOnException:
     error, fire notifications.error popup, return.
     """
 
-    def test_validate_for_run_exception_fires_notification_and_returns(self, centre_posts):
+    def test_validate_for_run_exception_fires_notification_and_returns(self, center_posts):
         """A raising validate_for_run must pop a user-facing error and
         abort the run -- not log a warning and proceed anyway."""
         from _lumascope.modules.exceptions import RunCheckFailedError
@@ -6876,11 +6876,11 @@ class TestRunPreValidationFiresNotificationOnException:
         with pytest.raises(RunCheckFailedError) as raised:
             runner.prepare(**kwargs)
         assert isinstance(raised.value.__cause__, OSError), 'the crash must stay chained'
-        assert not _posted(centre_posts, Severity.ERROR), (
+        assert not _posted(center_posts, Severity.ERROR), (
             'the fault is reported by its caller, not where it is raised'
         )
         notifications.report_outcome(raised.value, solicited=True, category='UI:RUN')
-        captured = _posted(centre_posts, Severity.ERROR)
+        captured = _posted(center_posts, Severity.ERROR)
         assert captured, (
             'a reported validation crash must post an error, not only a log line, '
             'so the user sees the failure popup.'
@@ -8219,14 +8219,14 @@ class TestCaptureFailureAbortNotificationOrdering:
     against a failing disk) gets a chance to run.
     """
 
-    def test_abort_notification_precedes_the_failed_step_s_record(self, centre_posts):
+    def test_abort_notification_precedes_the_failed_step_s_record(self, center_posts):
         from unittest.mock import MagicMock
 
         # Each event records how many posts had been made when it happened.
         posts_at = {}
 
         def at(event):
-            posts_at.setdefault(event, len(centre_posts))
+            posts_at.setdefault(event, len(center_posts))
 
         file_io_executor = MagicMock()
         # The lane takes the record write (a truthy answer; None would be a
@@ -8250,7 +8250,7 @@ class TestCaptureFailureAbortNotificationOrdering:
             cause=str(CaptureFailedError('no_frame')),
         )
 
-        criticals = [i for i, n in enumerate(centre_posts) if n.severity == Severity.CRITICAL]
+        criticals = [i for i, n in enumerate(center_posts) if n.severity == Severity.CRITICAL]
         assert criticals, 'abort notification must fire on the third failed step in a row'
         notify = criticals[0]
         assert posts_at['record'] > notify, (

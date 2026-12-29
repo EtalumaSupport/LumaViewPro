@@ -10,7 +10,7 @@ on its first pixel past 4095.
 
 The light is found at 1x1 (signal between 0.35 and 0.75 of full scale), the
 camera binned by two, brightfield held on, and DURATION_S recorded in each
-format. Read back: the centre patch of the last frame, how the recording
+format. Read back: the center patch of the last frame, how the recording
 ended, and its manifest.
 
     python tests/capability/recording_p05_a_2x2_recording_past_full_scale.py
@@ -27,7 +27,7 @@ import traceback
 
 import cv2
 import numpy as np
-from binning_light import CROP, LAYER, centre, light_between
+from binning_light import CROP, LAYER, center, light_between
 from harness import HARDWARE, check, figure, hardware_session, make_session, report
 from _lumascope.modules import image_utils
 from _lumascope.modules.image_mode import ImageMode
@@ -107,14 +107,14 @@ def _measure(session):
 
     shown = _last_mp4_frame(mp4[0]) if mp4 else None
     if check('mp4: it opens', shown is not None, str(mp4)):
-        level = float(np.median(centre(shown, side)))
-        figure('mp4: centre median, of 255', level)
+        level = float(np.median(center(shown, side)))
+        figure('mp4: center median, of 255', level)
         check('mp4: the field past full scale is white', level >= 250, str(level))
 
     if check('frames: files were written', bool(frames)):
         image, significant_bits, white_bits = image_utils.load_pixels(frames[-1])
-        level = float(np.median(centre(image, side)))
-        figure('frames: centre median', level)
+        level = float(np.median(center(image, side)))
+        figure('frames: center median', level)
         figure('frames: highest pixel', int(image.max()))
         figure('frames: over the 1x1 signal', round(level / one['signal'], 3))
         check('frames: the count past 4095 is kept', level > FULL_SCALE, str(level))

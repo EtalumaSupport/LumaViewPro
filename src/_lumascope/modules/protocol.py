@@ -4100,7 +4100,7 @@ class Protocol:
             objective_helper.get_objective_info(objective_id=objective_id)
 
         # A scope records only what it measures: without an X/Y stage a step
-        # has no X/Y (the plate's well centres are places it cannot reach),
+        # has no X/Y (the plate's well centers are places it cannot reach),
         # and without Z no Z, so no focus is asked for.
         has_xy = {'X', 'Y'} <= set(capabilities.axes)
         has_z = 'Z' in capabilities.axes

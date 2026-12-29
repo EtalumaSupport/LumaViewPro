@@ -215,7 +215,7 @@ def test_the_button_opens_the_last_save_and_the_live_folder_before_any(
 
 def test_the_button_on_a_folder_gone_reports_it_and_opens_nothing(
     gui_ctx,
-    centre_posts,
+    center_posts,
     monkeypatch,
 ):
     """The press goes through the GUI's one request routine: the API's refusal
@@ -237,6 +237,6 @@ def test_the_button_on_a_folder_gone_reports_it_and_opens_nothing(
 
     gui_post_processing.open_last_save_folder()
 
-    told = [n for n in centre_posts if n.category == 'UI:OPEN_SAVE_FOLDER']
+    told = [n for n in center_posts if n.category == 'UI:OPEN_SAVE_FOLDER']
     assert [(n.reason, n.solicited) for n in told] == [('capture_location_unusable', True)]
     assert opened == []

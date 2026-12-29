@@ -29,10 +29,10 @@ def _load(path):
 
 def _report(error):
     """Report *error* through a fresh reporter; return what it showed."""
-    centre = NotificationCenter(dedup_window_s=10.0)
+    center = NotificationCenter(dedup_window_s=10.0)
     shown = []
-    centre.add_listener(shown.append, min_severity=Severity.INFO)
-    centre.report_outcome(error, solicited=True, category='UI:LOAD_PROTOCOL')
+    center.add_listener(shown.append, min_severity=Severity.INFO)
+    center.report_outcome(error, solicited=True, category='UI:LOAD_PROTOCOL')
     return shown
 
 

@@ -42,8 +42,8 @@ _AUTO_GAIN = AutoGainSettings(
 )
 
 
-def _errors(centre_posts):
-    return [n for n in centre_posts if n.severity == Severity.ERROR]
+def _errors(center_posts):
+    return [n for n in center_posts if n.severity == Severity.ERROR]
 
 
 class TestAConfirmedRejectionReachesTheCaller:
@@ -80,7 +80,7 @@ class TestAConfirmedRejectionReachesTheCaller:
             f'The camera rejected the exposure change to 25 ms. It is at {held:g} ms.'
         )
 
-    def test_the_api_shows_nothing_itself(self, sim_scope, centre_posts):
+    def test_the_api_shows_nothing_itself(self, sim_scope, center_posts):
         """The raise carries the words; whoever ends its flight shows them, so
         the API posting too would show the one refusal twice."""
         camera = sim_scope.camera
@@ -89,7 +89,7 @@ class TestAConfirmedRejectionReachesTheCaller:
         with pytest.raises(CameraSettingFailedError):
             camera.set_gain_db(7.0)
 
-        assert not _errors(centre_posts), 'the refusal is shown by its reporter, not by the API'
+        assert not _errors(center_posts), 'the refusal is shown by its reporter, not by the API'
 
     def test_a_refused_one_shot_auto_gain_raises_by_name(self, sim_scope):
         sim_scope.simulation.refuse_camera_write('auto_gain_once', 'raise')
@@ -176,7 +176,7 @@ class TestOneChannel:
     """A setting body raises a write that did not apply, unreported: the one
     channel its callers catch, whichever way the driver failed."""
 
-    def test_the_value_bodies_raise_a_refusal_unreported(self, sim_scope, centre_posts):
+    def test_the_value_bodies_raise_a_refusal_unreported(self, sim_scope, center_posts):
         camera = sim_scope.camera
         sim_scope.simulation.refuse_camera_write('gain', 'raise')
         sim_scope.simulation.refuse_camera_write('exposure', 'raise')
@@ -188,7 +188,7 @@ class TestOneChannel:
             with pytest.raises(CameraSettingFailedError) as rejected:
                 body()
             assert (rejected.value.setting, rejected.value.reason) == (setting, 'camera_rejected')
-        assert not _errors(centre_posts), 'the body raises; its caller reports it'
+        assert not _errors(center_posts), 'the body raises; its caller reports it'
 
     def test_an_auto_gain_lock_survives_a_refused_write(self, sim_scope):
         """The lock consumes the arm; a raise would strand it, disarmed."""
@@ -276,7 +276,7 @@ class TestAWriteTheCameraDidNotAnswer:
         assert sim_scope.camera.set_gain_db(9.0) == 9.0
         assert sim_scope.imaging._frame_validity.target('gain') == 9.0
 
-    def test_two_unanswered_raise_no_answer_and_clear_the_target(self, sim_scope, centre_posts):
+    def test_two_unanswered_raise_no_answer_and_clear_the_target(self, sim_scope, center_posts):
         camera = sim_scope.camera
         camera.set_gain_db(3.0)
         sim_scope.simulation.refuse_camera_write('gain', 'no_answer', count=2)
@@ -294,7 +294,7 @@ class TestAWriteTheCameraDidNotAnswer:
         # Whether the camera took 9 dB is not known: no gain target is kept, so
         # the next captures settle by frame count rather than match 3 dB.
         assert camera._frame_validity.target('gain') is None
-        assert not _errors(centre_posts), 'the raise is the report'
+        assert not _errors(center_posts), 'the raise is the report'
 
     def test_a_refused_write_is_not_sent_again(self, sim_scope):
         # One refusal injected: sent again, the write would meet the node and
@@ -309,7 +309,7 @@ class TestAWriteTheCameraDidNotAnswer:
 
 class TestTheCallersThatGoOn:
     def test_a_capture_whose_lock_write_back_raises_returns_its_frame(
-        self, sim_scope, centre_posts
+        self, sim_scope, center_posts
     ):
         """The lock pins the values auto-gain reached, which the camera
         already holds: a write-back that fails is reported, and the capture
@@ -320,7 +320,7 @@ class TestTheCallersThatGoOn:
         frame = sim_scope.imaging.capture_still(timeout_s=5.0).image
 
         assert frame is not None
-        assert [(n.title, n.category) for n in _errors(centre_posts)] == [
+        assert [(n.title, n.category) for n in _errors(center_posts)] == [
             ('Camera Setting Not Applied', 'Camera')
         ]
 
@@ -377,7 +377,7 @@ def test_every_setter_raises_a_refusal_as_rejected(sim_scope):
 
 class TestTheRestTheApiCarriesOnFrom:
     def test_a_capture_whose_disarm_and_re_arm_are_refused_returns_its_frame(
-        self, sim_scope, centre_posts
+        self, sim_scope, center_posts
     ):
         sim_scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, _AUTO_GAIN)
         # The lock's disarm and the re-arm after the frame are both auto-gain
@@ -387,9 +387,9 @@ class TestTheRestTheApiCarriesOnFrom:
         frame = sim_scope.imaging.capture_still(timeout_s=5.0).image
 
         assert frame is not None
-        assert [n.title for n in _errors(centre_posts)] == ['Camera Setting Not Applied'] * 2
+        assert [n.title for n in _errors(center_posts)] == ['Camera Setting Not Applied'] * 2
 
-    def test_an_arm_whose_ceiling_clamp_is_refused_still_arms(self, sim_scope, centre_posts):
+    def test_an_arm_whose_ceiling_clamp_is_refused_still_arms(self, sim_scope, center_posts):
         camera = sim_scope.camera
         camera.set_exposure_ms(100.0)
         sim_scope.simulation.refuse_camera_write('exposure', 'raise')
@@ -399,10 +399,10 @@ class TestTheRestTheApiCarriesOnFrom:
         )
 
         assert camera.lock_auto_gain().state is not None, 'the arm did not go ahead'
-        assert [n.title for n in _errors(centre_posts)] == ['Camera Setting Not Applied']
+        assert [n.title for n in _errors(center_posts)] == ['Camera Setting Not Applied']
 
     def test_a_restore_whose_gain_is_refused_still_restores_the_exposure(
-        self, sim_scope, centre_posts
+        self, sim_scope, center_posts
     ):
         camera = sim_scope.camera
         camera.set_gain_db(2.0)
@@ -415,4 +415,4 @@ class TestTheRestTheApiCarriesOnFrom:
         camera.restore_camera_state(snapshot)
 
         assert camera.exposure_ms == 20.0
-        assert [n.title for n in _errors(centre_posts)] == ['Camera Setting Not Applied']
+        assert [n.title for n in _errors(center_posts)] == ['Camera Setting Not Applied']

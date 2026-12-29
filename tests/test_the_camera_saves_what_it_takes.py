@@ -232,7 +232,7 @@ def _bring_up(prepare=None, **settings):
 
 
 def test_a_format_the_camera_refuses_at_bring_up_leaves_the_saved_mode_and_is_told_once(
-    centre_posts,
+    center_posts,
 ):
     """A mode is a save policy every camera honours, so nothing is substituted for it."""
     scope, saved = _bring_up(
@@ -241,19 +241,19 @@ def test_a_format_the_camera_refuses_at_bring_up_leaves_the_saved_mode_and_is_to
     )
 
     assert saved['image_mode'] == '12bit_scientific'
-    rejected = [p for p in centre_posts if p.reason == 'camera_rejected']
+    rejected = [p for p in center_posts if p.reason == 'camera_rejected']
     assert len(rejected) == 1
     asked = image_mode.select_capture_pixel_format(12, scope.capabilities.camera_pixel_formats)
     assert scope.camera.pixel_format != asked
 
 
-def test_a_feature_saved_on_for_a_camera_without_it_is_saved_off_and_told_once(centre_posts):
+def test_a_feature_saved_on_for_a_camera_without_it_is_saved_off_and_told_once(center_posts):
     """The simulated camera has neither feature, so it is at the standard setting, which is known."""
     scope, saved = _bring_up(camera={'high_conversion_gain': True, 'line_noise_reduction': True})
 
     assert saved['camera']['high_conversion_gain'] is False
     assert saved['camera']['line_noise_reduction'] is False
-    told = [p for p in centre_posts if p.reason == 'camera_feature_absent']
+    told = [p for p in center_posts if p.reason == 'camera_feature_absent']
     assert len(told) == 2
     substituted = {s.setting for s in scope.bring_up_record.substitutions}
     assert {'camera.high_conversion_gain', 'camera.line_noise_reduction'} <= substituted

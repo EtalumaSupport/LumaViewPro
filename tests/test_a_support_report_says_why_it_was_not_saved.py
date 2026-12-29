@@ -78,10 +78,10 @@ def test_a_support_report_that_fails_says_why(session, monkeypatch, tmp_path):
     assert type(raised.value.kind) is SupportReportKind
 
 
-def test_the_person_is_shown_the_reports_own_words(centre_posts):
+def test_the_person_is_shown_the_reports_own_words(center_posts):
     error = SupportReportNotSavedError(SupportReportKind.LOGS_ZIP, OSError('the disk is full'))
     notifications.report_outcome(error, solicited=True, category='ZIP_LOGS')
-    shown = [post for post in centre_posts if post.title == 'Support Report Not Saved']
+    shown = [post for post in center_posts if post.title == 'Support Report Not Saved']
     assert len(shown) == 1
     assert 'the disk is full' in shown[0].detail
 

@@ -622,11 +622,11 @@ def test_frames_the_camera_lost_are_reported_once_and_never_told_as_kept(
     assert kw == {'solicited': False, 'category': 'Recording', 'once_per_run': True}
 
 
-def test_a_limit_above_the_cameras_rate_shows_nothing(tmp_path, centre_posts, post_processing):
+def test_a_limit_above_the_cameras_rate_shows_nothing(tmp_path, center_posts, post_processing):
     controller, _scope, _clock = make_controller(
         tmp_path, max_fps=1000, post_processing=post_processing
     )
-    recorder = NotifyRecorder(centre_posts)
+    recorder = NotifyRecorder(center_posts)
 
     controller.start()
     controller.stop()

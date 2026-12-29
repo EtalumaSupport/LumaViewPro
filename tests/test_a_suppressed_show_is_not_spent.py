@@ -16,7 +16,7 @@ from _lumascope.modules.notification_center import NotificationCenter, Severity
 
 
 @pytest.fixture
-def centre():
+def center():
     c = NotificationCenter(dedup_window_s=10.0)
     c.shown = []
     c.add_listener((lambda n: n.shown and c.shown.append(n)), min_severity=Severity.INFO)
@@ -27,42 +27,42 @@ def _fault():
     return MoveFaultError('Z', 'stalled')
 
 
-def test_a_report_muted_by_an_unattended_run_leaves_it_to_the_request(centre):
+def test_a_report_muted_by_an_unattended_run_leaves_it_to_the_request(center):
     fault = _fault()
-    centre.open_run_scope(attended=False)
-    centre.report_outcome(fault, solicited=False, category='Motion')
-    assert centre.shown == []
+    center.open_run_scope(attended=False)
+    center.report_outcome(fault, solicited=False, category='Motion')
+    assert center.shown == []
 
-    centre.report_outcome(fault, solicited=True, category='UI:MOVE_Z')
+    center.report_outcome(fault, solicited=True, category='UI:MOVE_Z')
 
-    assert [n.detail for n in centre.shown] == [str(fault)]
+    assert [n.detail for n in center.shown] == [str(fault)]
 
 
-def test_a_report_inside_the_dedup_window_leaves_it_to_the_request(centre):
+def test_a_report_inside_the_dedup_window_leaves_it_to_the_request(center):
     earlier, fault = _fault(), _fault()
-    centre.report_outcome(earlier, solicited=False, category='Motion')
-    centre.report_outcome(fault, solicited=False, category='Motion')
-    assert len(centre.shown) == 1
+    center.report_outcome(earlier, solicited=False, category='Motion')
+    center.report_outcome(fault, solicited=False, category='Motion')
+    assert len(center.shown) == 1
 
-    centre.report_outcome(fault, solicited=True, category='Motion')
+    center.report_outcome(fault, solicited=True, category='Motion')
 
-    assert len(centre.shown) == 2
+    assert len(center.shown) == 2
 
 
-def test_a_report_during_shutdown_is_not_spent(centre):
+def test_a_report_during_shutdown_is_not_spent(center):
     fault = _fault()
-    centre.set_shutting_down(True)
-    centre.report_outcome(fault, solicited=False, category='Motion')
-    centre.set_shutting_down(False)
+    center.set_shutting_down(True)
+    center.report_outcome(fault, solicited=False, category='Motion')
+    center.set_shutting_down(False)
 
-    centre.report_outcome(fault, solicited=True, category='UI:MOVE_Z')
+    center.report_outcome(fault, solicited=True, category='UI:MOVE_Z')
 
-    assert len(centre.shown) == 1
+    assert len(center.shown) == 1
 
 
-def test_a_delivered_show_is_still_spent(centre):
+def test_a_delivered_show_is_still_spent(center):
     fault = _fault()
-    centre.report_outcome(fault, solicited=False, category='Motion')
-    centre.report_outcome(fault, solicited=True, category='UI:MOVE_Z')
+    center.report_outcome(fault, solicited=False, category='Motion')
+    center.report_outcome(fault, solicited=True, category='UI:MOVE_Z')
 
-    assert len(centre.shown) == 1
+    assert len(center.shown) == 1

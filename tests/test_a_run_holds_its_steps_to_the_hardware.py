@@ -60,8 +60,8 @@ def _prepare(executor, protocol, tmp_path, **overrides):
     )
 
 
-def _clamp_notices(centre_posts):
-    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
+def _clamp_notices(center_posts):
+    return [post.detail for post in center_posts if post.reason == ValueClampedNotice.reason]
 
 
 _WHERE = f'step "the step" ({LED0})'
@@ -144,7 +144,7 @@ def test_a_negative_current_is_still_refused(executor, scope, tmp_path):
 
 
 def test_the_run_tells_the_clamp_once_when_it_starts_and_records_what_it_used(
-    executor, scope, tmp_path, centre_posts
+    executor, scope, tmp_path, center_posts
 ):
     maximum = scope.camera.setting_limits.max_gain_db
     ended = threading.Event()
@@ -154,12 +154,12 @@ def test_the_run_tells_the_clamp_once_when_it_starts_and_records_what_it_used(
         tmp_path,
         events=RunEvents(run_ended=lambda *_: ended.set()),
     )
-    assert _clamp_notices(centre_posts) == [], 'prepare() told a clamp before the run started'
+    assert _clamp_notices(center_posts) == [], 'prepare() told a clamp before the run started'
 
     executor.start(plan)
     assert ended.wait(COMPLETION_TIMEOUT), 'run_ended never came'
 
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(ValueClampedNotice([(_WHERE, 'gain_db', maximum + 28.0, maximum)], stock_unit()))
     ]
     (saved,) = (tmp_path / 'output').rglob('unsaved_protocol.tsv')

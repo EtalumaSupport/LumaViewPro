@@ -302,7 +302,7 @@ class TestWheelDirectionIsConsistent:
         assert down._scroll_z_pending[0] < 0, 'ctrl + wheel down must lower the objective.'
 
     @pytest.mark.parametrize('sim_session', [{'microscope': 'LS850T'}], indirect=True)
-    def test_focus_on_an_unhomed_scope_is_refused_visibly(self, monkeypatch, gui_ctx, centre_posts):
+    def test_focus_on_an_unhomed_scope_is_refused_visibly(self, monkeypatch, gui_ctx, center_posts):
         """A scope not yet homed -- its turret in no known slot, so the
         objective unknown too -- moves nothing, and the motion gate's refusal
         is shown as the jog buttons show theirs, not a debug line nobody sees
@@ -327,7 +327,7 @@ class TestWheelDirectionIsConsistent:
         shader.ShaderViewer._flush_scroll_z(viewer, 0)
         assert gui_ctx.motion_executor.call(IOTask(action=lambda: None), 'settle', 30.0) is None
         assert motion.target_positions == before
-        assert [n.title for n in centre_posts] == ['Scope Not Homed']
+        assert [n.title for n in center_posts] == ['Scope Not Homed']
 
     def test_wheel_up_zooms_in(self, monkeypatch, gui_ctx):
         up = self._scroll_live_image(monkeypatch, gui_ctx, self.TOKEN_PHYSICAL_UP, ctrl_held=False)

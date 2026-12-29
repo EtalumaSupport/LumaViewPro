@@ -256,7 +256,7 @@ def test_a_ticked_disable_image_saving_box_starts_a_run_that_saves_none(
     assert member.call_args.kwargs['enable_image_saving'] is False
 
 
-def test_a_refused_start_is_shown_once_and_the_button_draws_idle(app_ctx, engine, centre_posts):
+def test_a_refused_start_is_shown_once_and_the_button_draws_idle(app_ctx, engine, center_posts):
     engine.prepare.side_effect = ProtocolRunRefusedError(
         'already_running', 'Another run is already in progress.'
     )
@@ -265,25 +265,25 @@ def test_a_refused_start_is_shown_once_and_the_button_draws_idle(app_ctx, engine
 
     panel.run_scan_from_ui()
 
-    assert [n.title for n in centre_posts] == ['Already Running']
+    assert [n.title for n in center_posts] == ['Already Running']
     assert panel.ids['run_scan_btn'].state == 'normal'
     assert panel.ids['run_scan_btn'].text == 'Run One Scan'
     assert panel.scan_pending is False, 'the button must come back for the next press'
     assert not engine.start.called
 
 
-def test_an_empty_protocol_is_the_engines_refusal_not_the_panels(app_ctx, engine, centre_posts):
+def test_an_empty_protocol_is_the_engines_refusal_not_the_panels(app_ctx, engine, center_posts):
     engine.prepare.side_effect = ProtocolRunRefusedError('empty_protocol', 'Protocol has no steps.')
     panel = _Panel()
     panel._protocol.num_steps = 0
 
     panel.run_protocol_from_ui()
 
-    assert [n.title for n in centre_posts] == ['No Steps'], "one refusal, the engine's words"
+    assert [n.title for n in center_posts] == ['No Steps'], "one refusal, the engine's words"
 
 
 def test_an_unexpected_failure_is_one_fault_and_the_button_draws_idle(
-    app_ctx, engine, centre_posts
+    app_ctx, engine, center_posts
 ):
     engine.prepare.side_effect = TypeError('bad call')
     panel = _Panel()
@@ -291,7 +291,7 @@ def test_an_unexpected_failure_is_one_fault_and_the_button_draws_idle(
 
     panel.run_autofocus_scan_from_ui()
 
-    assert len(centre_posts) == 1
+    assert len(center_posts) == 1
     assert panel.ids['run_autofocus_btn'].state == 'normal'
     assert panel.autofocus_scan_pending is False
 
@@ -396,7 +396,7 @@ def test_a_second_press_stops_its_own_run_ahead_of_queued_work(app_ctx, engine):
     assert panel.ids['run_protocol_btn'].text == 'Stopping...'
 
 
-def test_a_stop_that_finds_its_run_already_ended_shows_nothing(app_ctx, held, engine, centre_posts):
+def test_a_stop_that_finds_its_run_already_ended_shows_nothing(app_ctx, held, engine, center_posts):
     # The press reads its run live and hands a Stop to the pool; the run
     # ends before the pool runs it. A Stop of an ended run does nothing and
     # raises nothing, so there is nothing to show and nothing is stopped.
@@ -411,7 +411,7 @@ def test_a_stop_that_finds_its_run_already_ended_shows_nothing(app_ctx, held, en
     concurrent.futures.Future.set_result(run.operation, None)
     run_task_now(held[1])
 
-    assert centre_posts == []
+    assert center_posts == []
     assert not engine._stop_run.called, 'a Stop of an ended run reached the engine'
     assert panel.ids['run_scan_btn'].state == 'normal'
 
@@ -584,7 +584,7 @@ def test_each_panel_press_is_recorded_once_as_what_it_did(app_ctx, engine, monke
 
 
 def test_a_press_during_a_finished_runs_drain_is_the_engines_to_refuse(
-    app_ctx, engine, session, centre_posts
+    app_ctx, engine, session, center_posts
 ):
     """A finished run's files draining is no reason for the panel to say no:
     the press reaches the engine, whose refusal every client gets, and it is
@@ -600,7 +600,7 @@ def test_a_press_during_a_finished_runs_drain_is_the_engines_to_refuse(
     panel.run_scan_from_ui()
 
     assert engine.prepare.called, 'the press never reached the engine'
-    assert [n.title for n in centre_posts] == ['Files Still Writing']
+    assert [n.title for n in center_posts] == ['Files Still Writing']
     assert not engine.start.called
 
 

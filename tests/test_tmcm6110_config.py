@@ -102,7 +102,7 @@ def test_the_travel_is_the_measured_far_switch_and_the_margin_sits_inside_it():
 
 def test_the_index_positions_are_the_bench_ls720s_and_place_each_axis_travel():
     """The bench LS720, 2026-10-06, row 4a: X 117.69 and Y 0.95 mm, from A1
-    and H12 centred by eye; Z's is its switch. The limits are computed from
+    and H12 centered by eye; Z's is its switch. The limits are computed from
     the index position, the far switch and the margin, in one place: X,
     whose sign is +1, runs down from its index, Y and Z up from theirs."""
     config = Tmcm6110Config(SHIPPED_MOTOR_DEFAULTS)

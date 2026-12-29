@@ -7,7 +7,7 @@ to gui_interactions.log and produced ZERO popups, while every notification
 posted after the last run's cleanup rendered normally.
 
 Cause: the manual Autofocus button runs through SequencedCaptureRunner,
-which told the notification centre a protocol was running for EVERY run
+which told the notification center a protocol was running for EVERY run
 kind. The autofocus run therefore suppressed its own failure popup, ~0.5 s
 before cleanup lowered the flag again.
 
@@ -18,7 +18,7 @@ one-position kinds are attended, whoever started them.
 
 A test that stops at "was notifications.error called" passes with that bug
 in place, since that segment still worked. These tests cross the
-notification centre, which is where the defect lived.
+notification center, which is where the defect lived.
 """
 
 from __future__ import annotations
@@ -76,7 +76,7 @@ def test_start_declares_attendedness_from_the_run_kind(monkeypatch, run_mode, ca
 
     Not a mock of the runner: mocking the runner is precisely what let the
     Autofocus button's own popup be muted -- every test asserted on the
-    notification call and never on what the runner told the centre.
+    notification call and never on what the runner told the center.
     """
     from tests.protocol_drives import bare_capture_runner, scr_run_kwargs
 
@@ -90,7 +90,7 @@ def test_start_declares_attendedness_from_the_run_kind(monkeypatch, run_mode, ca
         plan = runner.prepare(**kwargs)
         runner.start(plan)
 
-    assert opened, 'start() told the notification centre nothing about this run'
+    assert opened, 'start() told the notification center nothing about this run'
     assert opened[0] is attended, (
         f'{run_mode.value} started by {caller.words} declared attended={opened[0]}, '
         f'expected {attended}'
@@ -139,11 +139,11 @@ def test_the_same_declaration_decides_how_the_leds_are_left():
 
 
 # --------------------------------------------------------------------------
-# 2. What the run scope does at the centre.
+# 2. What the run scope does at the center.
 # --------------------------------------------------------------------------
 
 
-def _listening_centre():
+def _listening_center():
     received = []
     nc = NotificationCenter()
     nc.add_listener((lambda n: n.shown and received.append(n)), min_severity=Severity.NOTICE)
@@ -154,7 +154,7 @@ def _listening_centre():
 def test_a_fatal_notification_is_delivered_either_way(attended):
     """fatal means run-aborting; it crosses the bridge regardless. This is
     the clause that keeps a lost connection visible mid-protocol."""
-    nc, received = _listening_centre()
+    nc, received = _listening_center()
     nc.open_run_scope(attended=attended)
 
     nc.error('Protocol', 'Protocol Aborted', 'Motion timeout', fatal=True)
@@ -162,7 +162,7 @@ def test_a_fatal_notification_is_delivered_either_way(attended):
     assert len(received) == 1
 
 
-def _every_post_centre():
+def _every_post_center():
     heard = []
     nc = NotificationCenter(dedup_window_s=0.0)
     nc.add_listener(heard.append, min_severity=Severity.NOTICE)
@@ -173,7 +173,7 @@ def test_an_attended_run_shows_an_identical_post_once():
     """A refused gain repeats on every slice of a z-stack. Shown once; heard
     every time, so a listener that records keeps them all. The dedup window
     is zeroed so only the run's own rule can be what suppresses."""
-    nc, heard = _every_post_centre()
+    nc, heard = _every_post_center()
     nc.open_run_scope(attended=True)
 
     for _ in range(3):
@@ -185,7 +185,7 @@ def test_an_attended_run_shows_an_identical_post_once():
 def test_an_attended_run_shows_different_posts_that_share_a_title():
     """A refused gain and a refused exposure carry one title; each is its own
     fault, and each is shown."""
-    nc, heard = _every_post_centre()
+    nc, heard = _every_post_center()
     nc.open_run_scope(attended=True)
 
     nc.warning('Camera', 'Camera Setting Not Applied', 'The camera rejected 12 dB.')
@@ -195,7 +195,7 @@ def test_an_attended_run_shows_different_posts_that_share_a_title():
 
 
 def test_a_fatal_repeat_is_not_judged_by_the_run():
-    nc, heard = _every_post_centre()
+    nc, heard = _every_post_center()
     nc.open_run_scope(attended=True)
 
     nc.error('Protocol', 'Protocol Aborted', 'Motion timeout', fatal=True)
@@ -207,7 +207,7 @@ def test_a_fatal_repeat_is_not_judged_by_the_run():
 def test_a_solicited_post_is_shown_and_counts_as_shown_in_the_run():
     """Someone asked: the answer is shown, and the same words arriving later
     unasked are what that person has already read."""
-    nc, heard = _every_post_centre()
+    nc, heard = _every_post_center()
     nc.open_run_scope(attended=True)
 
     nc.warning(
@@ -221,7 +221,7 @@ def test_a_solicited_post_is_shown_and_counts_as_shown_in_the_run():
 def test_opening_a_scope_starts_clean_and_closing_ends_it():
     """A missed close is healed by the next run, not carried into it; and a
     post after the close is judged as outside any run."""
-    nc, heard = _every_post_centre()
+    nc, heard = _every_post_center()
     nc.open_run_scope(attended=True)
     nc.warning('Camera', 'Camera Setting Not Applied', 'The camera rejected 12 dB.')
 
@@ -247,7 +247,7 @@ def test_suppression_names_its_reason_in_the_log(caplog):
     Diagnosing the 2026-09-14 bench defect took a bench session, a recovered
     bundle and a 14-row hand census for want of this one line.
     """
-    nc, _received = _listening_centre()
+    nc, _received = _listening_center()
     nc.open_run_scope(attended=False)
 
     with caplog.at_level(logging.INFO, logger='LVP.notifications'):
@@ -260,7 +260,7 @@ def test_suppression_names_its_reason_in_the_log(caplog):
 
 
 def test_dedup_suppression_also_names_its_reason(caplog):
-    nc, _received = _listening_centre()
+    nc, _received = _listening_center()
 
     nc.error('Camera', 'Camera not connected', 'Check USB')
     with caplog.at_level(logging.INFO, logger='LVP.notifications'):

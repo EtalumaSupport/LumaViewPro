@@ -628,7 +628,7 @@ def show_objective_selection_popup(
     # it, between it and the spinner, between the spinner and Confirm --
     # take the spare height, so the three gaps stay equal whatever size
     # the window gives the popup. A message that takes the spare height
-    # itself centres its text in it and leaves the spinner against Confirm.
+    # itself centers its text in it and leaves the spinner against Confirm.
     message_label = Label(text=message, halign='center', size_hint_y=None)
     message_label.bind(
         width=lambda lbl, width: setattr(lbl, 'text_size', (width, None)),
@@ -658,7 +658,7 @@ def show_objective_selection_popup(
     # in this layout takes size_hint_x=1 and stretches to the whole popup,
     # which is a control several times wider than the longest objective
     # name it ever shows. The dropdown inherits the spinner's width, so
-    # this sizes both. Centred because a fixed width in a vertical
+    # this sizes both. Centered because a fixed width in a vertical
     # BoxLayout otherwise pins to the left edge.
     spinner = Spinner(
         text=current_objective_id,

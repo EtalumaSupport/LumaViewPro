@@ -27,9 +27,9 @@ def _rejected(setting='gain_db', requested=7.0):
     return CameraSettingFailedError(setting, requested, message='x')
 
 
-def _posted(centre_posts):
+def _posted(center_posts):
     told = {Severity.ERROR, Severity.WARNING, Severity.INFO}
-    return [n for n in centre_posts if n.severity in told]
+    return [n for n in center_posts if n.severity in told]
 
 
 @pytest.fixture
@@ -74,27 +74,27 @@ class TestTheSetterAnswersWithTheValueInEffect:
 
 
 class TestTheApiPostsNothing:
-    def test_a_refused_gain_raises_and_posts_nothing(self, sim_scope, centre_posts):
+    def test_a_refused_gain_raises_and_posts_nothing(self, sim_scope, center_posts):
         camera = sim_scope.camera
         sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
         with pytest.raises(CameraSettingFailedError):
             camera.set_gain_db(7.0)
 
-        assert _posted(centre_posts) == []
+        assert _posted(center_posts) == []
 
-    def test_a_refused_exposure_raises_and_posts_nothing(self, sim_scope, centre_posts):
+    def test_a_refused_exposure_raises_and_posts_nothing(self, sim_scope, center_posts):
         camera = sim_scope.camera
         sim_scope.simulation.refuse_camera_write('exposure', 'raise')
 
         with pytest.raises(CameraSettingFailedError):
             camera.set_exposure_ms(25.0)
 
-        assert _posted(centre_posts) == []
+        assert _posted(center_posts) == []
 
 
 class TestTheLayerApply:
-    def test_a_refused_gain_still_writes_the_exposure_then_raises(self, sim_scope, centre_posts):
+    def test_a_refused_gain_still_writes_the_exposure_then_raises(self, sim_scope, center_posts):
         camera = sim_scope.camera
         sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
@@ -103,7 +103,7 @@ class TestTheLayerApply:
 
         assert excinfo.value.setting == 'gain_db'
         assert camera.exposure_ms == pytest.approx(40.0)
-        assert _posted(centre_posts) == []
+        assert _posted(center_posts) == []
 
 
 class TestTheRunReportsAndCarriesOn:

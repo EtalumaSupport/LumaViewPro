@@ -53,13 +53,13 @@ from tests.scope_fakes import swap_lanes
 from tests.stock_channels import LED2
 
 
-def test_wedge_funnel_order_abort_then_dark_then_notify(monkeypatch, centre_posts):
+def test_wedge_funnel_order_abort_then_dark_then_notify(monkeypatch, center_posts):
     # Each of the test's own events records how many critical posts the
-    # centre had made by then, so the post's place among them can be read.
+    # center had made by then, so the post's place among them can be read.
     events = []
 
     def _event(name):
-        criticals = sum(1 for n in centre_posts if n.severity == Severity.CRITICAL)
+        criticals = sum(1 for n in center_posts if n.severity == Severity.CRITICAL)
         events.append((name, criticals))
 
     fatal_event = threading.Event()

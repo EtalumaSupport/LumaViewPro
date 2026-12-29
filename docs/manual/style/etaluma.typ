@@ -54,7 +54,7 @@
       pad(left: -hang, text(size: size, weight: "bold",
         grid(columns: (hang - gap, gap, 1fr), align(right, number), [], it.body))))
   }
-  // Figures and tables numbered within their chapter (Figure 2.1); captions small and centred.
+  // Figures and tables numbered within their chapter (Figure 2.1); captions small and centered.
   set figure(numbering: n => numbering("1.1", counter(heading).get().first(), n))
   show figure.caption: it => text(size: 9pt)[#it.supplement #context it.counter.display(it.numbering): #it.body]
   set figure(gap: 1em)

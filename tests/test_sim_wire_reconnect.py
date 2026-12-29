@@ -99,7 +99,7 @@ def test_the_first_command_after_a_reboot_says_the_board_is_lost_and_to_restart(
 
 @pytest.mark.slow
 def test_a_cable_pulled_mid_move_faults_the_axis_within_the_deadline_and_says_so_once(
-    monkeypatch, centre_posts
+    monkeypatch, center_posts
 ):
     # The pull must land while the stage is still travelling, so the board
     # runs in realistic timing: a session has no setting for it yet, so the
@@ -130,7 +130,7 @@ def test_a_cable_pulled_mid_move_faults_the_axis_within_the_deadline_and_says_so
         assert time.monotonic() - pulled >= motion._DISCONNECT_FAULT_S
         # The board is lost, so no axis knows its position, not only the one moving.
         assert motion.axes_without_position == dict.fromkeys(('X', 'Y', 'Z', 'T'), 'unknown')
-        errors = [(n.category, n.title) for n in centre_posts if n.severity == Severity.ERROR]
+        errors = [(n.category, n.title) for n in center_posts if n.severity == Severity.ERROR]
         assert errors == [('Motion', 'Motor Board Disconnected')]
     finally:
         session.shutdown()

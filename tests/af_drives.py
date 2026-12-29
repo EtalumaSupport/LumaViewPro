@@ -92,7 +92,7 @@ def af_runner_on(scope, pattern: str = 'focus_target'):
 def sweep(runner, scope, **overrides):
     """Call runner.run() on ``scope`` as a run calls it: BF lit, under the run's lease.
 
-    Centred, as a run centres a step in no z-stack, on the step's Z, where
+    Centered, as a run centers a step in no z-stack, on the step's Z, where
     the stage stands.
 
     A lease the caller does not pass is taken here and released when the

@@ -48,7 +48,7 @@ def session(tmp_path):
 # parametrize-justified: each reason runs its own session's bring-up
 @pytest.mark.parametrize('reason', sorted(REASONS))
 def test_bring_up_shows_it_once_and_leaves_the_turret_alone(
-    session, centre_posts, reason, monkeypatch
+    session, center_posts, reason, monkeypatch
 ):
     turret = []
 
@@ -59,7 +59,7 @@ def test_bring_up_shows_it_once_and_leaves_the_turret_alone(
     session.startup_motion()
 
     title, words = REASONS[reason]
-    shown = [n for n in centre_posts if n.severity.level >= Severity.INFO.level]
+    shown = [n for n in center_posts if n.severity.level >= Severity.INFO.level]
     assert [(n.severity, n.title, n.detail) for n in shown] == [(Severity.WARNING, title, words)]
     assert turret == []
 

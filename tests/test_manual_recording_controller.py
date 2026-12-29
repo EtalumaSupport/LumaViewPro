@@ -455,11 +455,11 @@ class TestRateLimit:
         assert result.configured_fps == pytest.approx(25.0)
         assert result.frames_selected == 25
 
-    def test_uncapped_never_fires_fps_budget_warning(self, tmp_path, centre_posts):
+    def test_uncapped_never_fires_fps_budget_warning(self, tmp_path, center_posts):
         # max_fps == 0 means uncapped: a fresh install must not see the
         # FPS-budget warning at every long exposure (the regression the
         # legacy _user_requested_fps_limit flag closed).
-        recorder = NotifyRecorder(centre_posts)
+        recorder = NotifyRecorder(center_posts)
         controller, _, _ = make_controller(tmp_path, max_fps=0)
         controller.start()
         assert 'warning' not in recorder.severities()
@@ -911,7 +911,7 @@ class TestExclusivitySpansTheFinish:
             release.set()
         finish(controller)
 
-    def test_refusal_during_finish_emits_no_fps_warning(self, tmp_path, monkeypatch, centre_posts):
+    def test_refusal_during_finish_emits_no_fps_warning(self, tmp_path, monkeypatch, center_posts):
         # The guard has to precede the rate clamp, which pops a warning
         # before the last refusal: a refused start that still nags the
         # user about their FPS budget has already run half of start().
@@ -926,7 +926,7 @@ class TestExclusivitySpansTheFinish:
             assert entered.wait(timeout=10)
 
             # Installed only now: the first start legitimately warns.
-            recorder = NotifyRecorder(centre_posts)
+            recorder = NotifyRecorder(center_posts)
             with pytest.raises(RecordingRefusedError):
                 controller.start()
             assert recorder.calls == []
@@ -1008,7 +1008,7 @@ class TestARecordingIsAnOperation:
         assert controller.end_reason == 'duration_elapsed'
 
     def test_one_stopped_through_its_operation_says_so_when_its_finish_fails(
-        self, tmp_path, monkeypatch, centre_posts
+        self, tmp_path, monkeypatch, center_posts
     ):
         # No result is produced, so the reason comes from the engine the
         # operation stopped, not from a latch only the controller's stop sets.
@@ -1028,14 +1028,14 @@ class TestARecordingIsAnOperation:
 
 
 class TestFinishThreadResilience:
-    def test_finish_thread_survives_a_finalize_failure(self, tmp_path, monkeypatch, centre_posts):
+    def test_finish_thread_survives_a_finalize_failure(self, tmp_path, monkeypatch, center_posts):
         # The finish thread must complete even when the engine never
         # produced a result. result() raises in exactly that case, and it
         # used to sit upstream of the container close and the completion
         # callback -- so a failed finalize left an unclosed MP4 and a UI
         # stuck in its recording state, with the drain already over.
         made = _capture_engine_and_writer(monkeypatch)
-        recorder = NotifyRecorder(centre_posts)
+        recorder = NotifyRecorder(center_posts)
         controller, scope, clock = make_controller(tmp_path, recording_format=RecordingFormat.MP4)
 
         def _explode(_self, _take):
@@ -1106,7 +1106,7 @@ class TestDurationCap:
         assert (manifest['end_reason'], manifest['frames_written']) == ('frame_budget_filled', 20)
 
     def test_a_feed_that_never_reaches_its_end_is_ended_at_the_backstop(
-        self, tmp_path, centre_posts
+        self, tmp_path, center_posts
     ):
         # Unstamped frames are a live feed with no time on the frames' clock:
         # only the backstop can end it.
@@ -1139,11 +1139,11 @@ class TestDurationCap:
 
 
 class TestLossIsNotified:
-    def test_write_failure_notifies_short_video(self, tmp_path, monkeypatch, centre_posts):
+    def test_write_failure_notifies_short_video(self, tmp_path, monkeypatch, center_posts):
         # A frame lost to a write error costs that frame and the finish
         # must say so -- the invariant the legacy finalize guards pinned.
         controller, scope, clock = make_controller(tmp_path)
-        recorder = NotifyRecorder(centre_posts)
+        recorder = NotifyRecorder(center_posts)
 
         real_write = manual_recording_module.write_frame
         calls = {'n': 0}
@@ -1166,13 +1166,13 @@ class TestLossIsNotified:
         assert manifest['write_failures'] == 1
         assert 'error' in recorder.severities()
 
-    def test_finish_failure_notifies(self, tmp_path, monkeypatch, centre_posts):
+    def test_finish_failure_notifies(self, tmp_path, monkeypatch, center_posts):
         # A post-drain finish failure (here the hyperstack build) must
         # reach the user, never vanish behind a log line.
         controller, scope, clock = make_controller(
             tmp_path, recording_format=RecordingFormat.HYPERSTACK
         )
-        recorder = NotifyRecorder(centre_posts)
+        recorder = NotifyRecorder(center_posts)
 
         class _ExplodingBuilder:
             def __init__(self, **kwargs):
@@ -1429,9 +1429,9 @@ class TestScratchSweep:
 
 
 class TestDiskFloor:
-    def test_floor_breach_stops_selection_keeps_frames(self, tmp_path, monkeypatch, centre_posts):
+    def test_floor_breach_stops_selection_keeps_frames(self, tmp_path, monkeypatch, center_posts):
         controller, scope, clock = make_controller(tmp_path)
-        recorder = NotifyRecorder(centre_posts)
+        recorder = NotifyRecorder(center_posts)
 
         # The start finds room; every rolling probe reports a full disk.
         monkeypatch.setattr(
@@ -1493,15 +1493,15 @@ class TestFeedLossDetection:
     way the user gets one loss notification and kept frames stay.
     """
 
-    def _recording_controller(self, tmp_path, centre_posts):
-        notify = NotifyRecorder(centre_posts)
+    def _recording_controller(self, tmp_path, center_posts):
+        notify = NotifyRecorder(center_posts)
         controller, scope, clock = make_controller(tmp_path)  # 100 ms -> 10 fps
         controller.start()
         feed_frames(scope, clock, 3)
         return controller, scope, clock, notify
 
-    def test_silently_stalled_feed_stops_with_a_loss_notification(self, tmp_path, centre_posts):
-        controller, _scope, clock, notify = self._recording_controller(tmp_path, centre_posts)
+    def test_silently_stalled_feed_stops_with_a_loss_notification(self, tmp_path, center_posts):
+        controller, _scope, clock, notify = self._recording_controller(tmp_path, center_posts)
         # Threshold is the 5 s floor (10 fps, 0.1 s exposure). Ticks
         # before it: recording continues; past it with no new frames:
         # the feed is dead.
@@ -1521,8 +1521,8 @@ class TestFeedLossDetection:
         )
         assert manifest['end_reason'] == 'camera_stalled'
 
-    def test_an_exposure_raised_mid_recording_is_not_a_dead_feed(self, tmp_path, centre_posts):
-        controller, scope, clock, _notify = self._recording_controller(tmp_path, centre_posts)
+    def test_an_exposure_raised_mid_recording_is_not_a_dead_feed(self, tmp_path, center_posts):
+        controller, scope, clock, _notify = self._recording_controller(tmp_path, center_posts)
         # Started at 100 ms: the bound is the 5 s floor. Raised to 8 s, the
         # next frame is 8 s away; judged by the start exposure, the live
         # feed would be stopped as dead at 5 s.
@@ -1537,8 +1537,8 @@ class TestFeedLossDetection:
         controller.stop()
         finish(controller)
 
-    def test_a_dead_feed_is_still_caught_at_the_raised_bound(self, tmp_path, centre_posts):
-        controller, scope, clock, _notify = self._recording_controller(tmp_path, centre_posts)
+    def test_a_dead_feed_is_still_caught_at_the_raised_bound(self, tmp_path, center_posts):
+        controller, scope, clock, _notify = self._recording_controller(tmp_path, center_posts)
         scope.camera.exposure_ms = 800.0  # bound 10 x 0.8 s = 8 s
         controller._scheduler.fire()
         clock.advance(8.5)
@@ -1547,8 +1547,8 @@ class TestFeedLossDetection:
         finish(controller)
         assert controller.end_reason == 'camera_stalled'
 
-    def test_frames_that_come_without_timestamps_are_a_live_feed(self, tmp_path, centre_posts):
-        controller, scope, clock, notify = self._recording_controller(tmp_path, centre_posts)
+    def test_frames_that_come_without_timestamps_are_a_live_feed(self, tmp_path, center_posts):
+        controller, scope, clock, notify = self._recording_controller(tmp_path, center_posts)
         # Past the 5 s floor, frames keep coming, none stamped: the camera
         # is delivering, so the recording runs on.
         for i in range(4):
@@ -1568,8 +1568,8 @@ class TestFeedLossDetection:
         assert [title for _, (_, title, _), _ in errors] == ['Video Frames Dropped']
         assert '4 frame(s) came from the camera without their timestamps' in errors[0][1][2]
 
-    def test_a_recording_sent_only_unstamped_frames_says_so(self, tmp_path, centre_posts):
-        notify = NotifyRecorder(centre_posts)
+    def test_a_recording_sent_only_unstamped_frames_says_so(self, tmp_path, center_posts):
+        notify = NotifyRecorder(center_posts)
         controller, scope, clock = make_controller(tmp_path)
         controller.start()
         for _ in range(4):
@@ -1584,9 +1584,9 @@ class TestFeedLossDetection:
         assert [title for _, (_, title, _), _ in errors] == ['Recording Saved No Frames']
 
     def test_disconnect_stops_immediately_without_waiting_for_the_threshold(
-        self, tmp_path, centre_posts
+        self, tmp_path, center_posts
     ):
-        controller, scope, clock, notify = self._recording_controller(tmp_path, centre_posts)
+        controller, scope, clock, notify = self._recording_controller(tmp_path, center_posts)
         scope.camera.active = False
         clock.advance(0.2)
         controller._scheduler.fire()
@@ -1595,10 +1595,10 @@ class TestFeedLossDetection:
         assert len(errors) == 1
         finish(controller)
 
-    def test_healthy_feed_keeps_recording_through_ticks(self, tmp_path, centre_posts):
+    def test_healthy_feed_keeps_recording_through_ticks(self, tmp_path, center_posts):
         # Preservation guard: frames arriving between ticks never trip
         # the watch.
-        controller, scope, clock, notify = self._recording_controller(tmp_path, centre_posts)
+        controller, scope, clock, notify = self._recording_controller(tmp_path, center_posts)
         for _ in range(4):
             clock.advance(3.0)
             feed_frames(scope, clock, 2)
@@ -1818,7 +1818,7 @@ class TestARecordingThatCannotBeOneHyperstackSaysWhy:
     """
 
     def test_the_notification_carries_the_builders_reason_and_the_frames_stand(
-        self, tmp_path, centre_posts
+        self, tmp_path, center_posts
     ):
         controller, scope, clock = make_controller(
             tmp_path, recording_format=RecordingFormat.HYPERSTACK, lit=LED0, shown=LED0
@@ -1833,7 +1833,7 @@ class TestARecordingThatCannotBeOneHyperstackSaysWhy:
         folder = next((tmp_path / 'Manual').glob('Video_*'))
         assert len(list(folder.glob('*.tiff'))) == 4, 'the frames are saved as recorded'
         assert not (folder / MANUAL_HYPERSTACK_FILENAME).exists()
-        shown = [(n.title, n.detail) for n in centre_posts if n.severity == Severity.ERROR]
+        shown = [(n.title, n.detail) for n in center_posts if n.severity == Severity.ERROR]
         (message,) = [m for t, m in shown if t == 'Hyperstack Not Built']
         assert message.startswith('Cannot build a hyperstack for this recording')
         assert '2 channels' in message
@@ -1914,7 +1914,7 @@ class TestASlowSaveIsToldOnceItFinishes:
         return json.loads(path.read_text())
 
     def test_saving_past_the_bound_is_told_once_after_it_finishes(
-        self, tmp_path, monkeypatch, centre_posts
+        self, tmp_path, monkeypatch, center_posts
     ):
         writing = self._hold_writes(monkeypatch)
         controller, scope, clock = make_controller(
@@ -1924,7 +1924,7 @@ class TestASlowSaveIsToldOnceItFinishes:
         feed_frames(scope, clock, 4, fps=10.0)
         recording.stop()
         clock.advance(11.0)
-        assert SAVED_SLOWLY not in [n.title for n in centre_posts], (
+        assert SAVED_SLOWLY not in [n.title for n in center_posts], (
             'told while the recording was still saving'
         )
         writing.set()
@@ -1934,12 +1934,12 @@ class TestASlowSaveIsToldOnceItFinishes:
         assert finished.save_wait_s == pytest.approx(11.0)
         assert self._manifest(tmp_path)['save_wait_s'] == pytest.approx(11.0)
         assert self._manifest(tmp_path)['frames_written'] == 4
-        (told,) = [n for n in centre_posts if n.title == SAVED_SLOWLY]
+        (told,) = [n for n in center_posts if n.title == SAVED_SLOWLY]
         assert told.detail.startswith(
             'Every frame was kept, but saving finished 11 s after the recording ended'
         )
 
-    def test_saving_that_keeps_up_is_not_told(self, tmp_path, centre_posts):
+    def test_saving_that_keeps_up_is_not_told(self, tmp_path, center_posts):
         controller, scope, clock = make_controller(
             tmp_path, recording_format=RecordingFormat.FRAMES
         )
@@ -1950,10 +1950,10 @@ class TestASlowSaveIsToldOnceItFinishes:
         finished = recording.result(timeout=15)
 
         assert finished.save_wait_s is not None and finished.save_wait_s < 10.0
-        assert SAVED_SLOWLY not in [n.title for n in centre_posts]
+        assert SAVED_SLOWLY not in [n.title for n in center_posts]
 
     def test_a_backlog_discarded_while_saving_is_not_told_and_states_no_wait(
-        self, tmp_path, monkeypatch, centre_posts
+        self, tmp_path, monkeypatch, center_posts
     ):
         writing = self._hold_writes(monkeypatch)
         controller, scope, clock = make_controller(
@@ -1969,10 +1969,10 @@ class TestASlowSaveIsToldOnceItFinishes:
         finished = recording.result(timeout=15)
 
         assert finished.save_wait_s is None
-        assert SAVED_SLOWLY not in [n.title for n in centre_posts]
+        assert SAVED_SLOWLY not in [n.title for n in center_posts]
 
     def test_a_writer_that_died_is_told_as_its_death_not_as_a_slow_save(
-        self, tmp_path, monkeypatch, centre_posts
+        self, tmp_path, monkeypatch, center_posts
     ):
         writing = self._hold_writes(monkeypatch, dies=True)
         controller, scope, clock = make_controller(
@@ -1986,9 +1986,9 @@ class TestASlowSaveIsToldOnceItFinishes:
 
         recording.result(timeout=15)
 
-        titles = [n.title for n in centre_posts]
+        titles = [n.title for n in center_posts]
         assert SAVED_SLOWLY not in titles
-        assert any(n.severity == Severity.ERROR for n in centre_posts), "the writer's death is told"
+        assert any(n.severity == Severity.ERROR for n in center_posts), "the writer's death is told"
 
 
 class TestTheSessionIsToldWhereItSaved:
@@ -2066,10 +2066,10 @@ class TestARecordingsLanesAreItsOwn:
         assert all((next_folder / name).exists() for name in rows)
 
     def test_a_full_disk_is_probed_once_an_interval_whichever_lane_writes(
-        self, tmp_path, monkeypatch, centre_posts
+        self, tmp_path, monkeypatch, center_posts
     ):
         """The probe's interval is the recording's, shared by its lanes."""
-        recorder = NotifyRecorder(centre_posts)
+        recorder = NotifyRecorder(center_posts)
         probes = []
 
         def _a_full_disk(path, required_mb):

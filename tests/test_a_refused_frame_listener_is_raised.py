@@ -61,7 +61,7 @@ def sim_scope():
 
 class TestTheRegistrantHearsTheFailure:
     def test_a_registration_that_raised_leaves_as_itself_and_can_be_retried(
-        self, sim_scope, centre_posts, monkeypatch
+        self, sim_scope, center_posts, monkeypatch
     ):
         def handler(*_a):
             pass
@@ -72,7 +72,7 @@ class TestTheRegistrantHearsTheFailure:
                 sim_scope.imaging.add_frame_listener(handler, name='probe')
 
         assert raised.value.__cause__ is None, 'our defect, not relabelled as the camera'
-        assert centre_posts == [], 'the registrant reports it; the API shows nothing itself'
+        assert center_posts == [], 'the registrant reports it; the API shows nothing itself'
         assert handler not in sim_scope.imaging._frame_listener_wrappers
 
         sim_scope.imaging.add_frame_listener(handler, name='probe')
@@ -155,7 +155,7 @@ def _warnings(caplog):
 
 class TestAFailingHandlerIsBounded:
     def test_a_handler_raising_k_frames_running_is_removed_with_one_traceback(
-        self, centre_posts, caplog
+        self, center_posts, caplog
     ):
         imaging = MagicMock()
         calls = []
@@ -171,11 +171,11 @@ class TestAFailingHandlerIsBounded:
         assert len(calls) == HANDLER_DROP_K, 'no call reaches the handler once it is removed'
         assert len(_tracebacks(caplog)) == 1, 'the first failure is logged; the rest counted'
         imaging._remove_wrapper.assert_called_once_with(w)
-        assert [(n.kind, n.title, n.reason) for n in centre_posts] == [
+        assert [(n.kind, n.title, n.reason) for n in center_posts] == [
             (OutcomeKind.NOTICE, 'Frame Handler Removed', 'handler_raised')
         ]
 
-    def test_a_handler_that_recovers_before_k_is_kept(self, centre_posts):
+    def test_a_handler_that_recovers_before_k_is_kept(self, center_posts):
         imaging = MagicMock()
         results = iter([ValueError('x')] * (HANDLER_DROP_K - 1) + [None] * 3)
 
@@ -190,10 +190,10 @@ class TestAFailingHandlerIsBounded:
 
         imaging._remove_wrapper.assert_not_called()
         assert w._consecutive_raised == 0
-        assert centre_posts == []
+        assert center_posts == []
 
     def test_on_a_streaming_camera_a_raising_handler_logs_once_and_is_removed(
-        self, sim_scope, centre_posts, monkeypatch, caplog
+        self, sim_scope, center_posts, monkeypatch, caplog
     ):
         removed = threading.Event()
         original_remove = sim_scope.imaging._remove_wrapper
@@ -226,13 +226,13 @@ class TestAFailingHandlerIsBounded:
         logged = _tracebacks(caplog)
         assert len(logged) == 1, f'one traceback, not one per frame: {len(logged)}'
         assert bad not in sim_scope.imaging._frame_listener_wrappers
-        assert [(n.severity, n.title) for n in centre_posts] == [
+        assert [(n.severity, n.title) for n in center_posts] == [
             (Severity.NOTICE, 'Frame Handler Removed')
         ]
 
 
 class TestARemovalIsReportedAndStopsCalls:
-    def test_an_over_budget_removal_is_one_notice_and_no_traceback(self, centre_posts, caplog):
+    def test_an_over_budget_removal_is_one_notice_and_no_traceback(self, center_posts, caplog):
         imaging = MagicMock()
         calls = []
 
@@ -245,12 +245,12 @@ class TestARemovalIsReportedAndStopsCalls:
             w(None)
 
         assert len(calls) == HANDLER_DROP_K
-        assert [(n.severity, n.title) for n in centre_posts] == [
+        assert [(n.severity, n.title) for n in center_posts] == [
             (Severity.NOTICE, 'Frame Handler Removed')
         ]
         # Any frame listener is removed this way (a recording's, the live
         # view's), so the words name a frame handler, never a plugin.
-        assert centre_posts[0].detail.startswith("The frame handler 'slow_plugin' ")
+        assert center_posts[0].detail.startswith("The frame handler 'slow_plugin' ")
         errors = [
             r.getMessage()
             for r in caplog.records

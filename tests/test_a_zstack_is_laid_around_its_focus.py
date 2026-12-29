@@ -7,11 +7,11 @@ are computed (``Protocol.apply_zstacking`` builds the slices from it, and the
 travel check refuses from it). Its contract: the slices are ``step`` apart
 and cover (n - 1) x step, and that span sits against the Z the stack is built
 around by the reference -- a top stack ends at it, a bottom stack starts at
-it, a centre stack is centred on it. So an odd stack, or any top or bottom
+it, a center stack is centered on it. So an odd stack, or any top or bottom
 stack, has a slice at that Z, which is the focus its reference slice holds.
 
 The span placed used to be the requested range. When the range is not a
-whole number of steps the slices then missed the focus: 599 / 200 centred
+whole number of steps the slices then missed the focus: 599 / 200 centered
 sat at -299.5, -99.5 and +100.5, and a top stack's top slice 199 below it.
 """
 
@@ -29,7 +29,7 @@ CASES = [
     (ZStackReference.CENTER, 599.0, 200.0, [-200.0, 0.0, 200.0]),
     (ZStackReference.TOP, 599.0, 200.0, [-400.0, -200.0, 0.0]),
     (ZStackReference.BOTTOM, 599.0, 200.0, [0.0, 200.0, 400.0]),
-    # An even centre count straddles the focus symmetrically.
+    # An even center count straddles the focus symmetrically.
     (ZStackReference.CENTER, 350.0, 100.0, [-150.0, -50.0, 50.0, 150.0]),
     (ZStackReference.TOP, 350.0, 100.0, [-300.0, -200.0, -100.0, 0.0]),
 ]

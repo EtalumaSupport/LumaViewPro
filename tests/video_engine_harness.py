@@ -156,9 +156,9 @@ class WriterStub:
 
 
 class NotifyRecorder:
-    """The centre's posts at INFO and above, read as (severity, args, kwargs) calls.
+    """The center's posts at INFO and above, read as (severity, args, kwargs) calls.
 
-    A view over the ``centre_posts`` fixture from the moment it is made, so a
+    A view over the ``center_posts`` fixture from the moment it is made, so a
     test that starts watching mid-way sees only what was posted after.
     """
 

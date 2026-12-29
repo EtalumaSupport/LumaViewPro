@@ -198,7 +198,7 @@ class ProgressDialog(QDialog):
         self.done(QDialog.DialogCode.Rejected)
 
     def _fit(self) -> None:
-        """Size the popup to its words, about its centre once it is on the screen.
+        """Size the popup to its words, about its center once it is on the screen.
 
         As wide as its share of the main window, as Kivy's, or as its longest
         word when that cannot wrap within it (a Windows path), and as tall as

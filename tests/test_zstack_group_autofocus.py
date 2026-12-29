@@ -3,9 +3,9 @@
 
 The contract (``Protocol.apply_zstacking``, ``focus_sweep_step``,
 ``apply_zstack_group_focus``): a z-stack group at one position is focused
-by one sweep, in the light of a channel the user asked to focus and centred
+by one sweep, in the light of a channel the user asked to focus and centered
 on that channel's reference slice; the found focus lands on that reference
-slice -- the slice built at the user's focus: the middle for a centre
+slice -- the slice built at the user's focus: the middle for a center
 stack (the lower middle for an even count), the top for top, the bottom for
 bottom -- and every slice sits at its built distance from it, the
 ``Z-Stack Offset`` each slice records. This holds in a run and in Autofocus
@@ -16,8 +16,8 @@ setting Auto_Focus on that one slice, and every other writer of Auto_Focus
 erased the mark; Autofocus All Steps turned every slice's on, so the first
 flagged slice -- the floor -- took the found focus, and the scan wrote that
 ladder into the user's protocol (field, 2026-09-11: ``AF DONE
-best=6380.91um``, slices at 6380.9 / 6580.9 / 6780.9 on a centre stack).
-And the sweep, fired at the stack's first slice, centred where the stage
+best=6380.91um``, slices at 6380.9 / 6580.9 / 6780.9 on a center stack).
+And the sweep, fired at the stack's first slice, centered where the stage
 stood, the floor, not on the reference slice: a top stack's sweep could
 miss the user's focus entirely (CI, 2026-11-02: ``AF START center=4900.0
 z=[4825.0, 4975.0]`` for a reference at 5000).
@@ -49,7 +49,7 @@ from tests.test_protocol_roundtrip import _build_protocol, _make_step
 
 _WIDE_Z = {'Z': AxisLimits(min_um=0.0, max_um=100_000.0)}
 LAYER_FOCUS_UM = 5000.0
-# Inside the 10x objective's first sweep (75 um either side) centred on the
+# Inside the 10x objective's first sweep (75 um either side) centered on the
 # reference slice, which a stack is built with at the layer focus, and far
 # enough from it that a stack left where it was built is told apart.
 FOCAL_Z_UM = 5030.0
@@ -59,7 +59,7 @@ FOUND_WITHIN_UM = 8.0
 # The simulated stage reports a Z a few nm from the one it was sent to.
 STAGE_WITHIN_UM = 0.01
 WAIT_S = 120.0
-CENTRE = [-50.0, 0.0, 50.0]
+CENTER = [-50.0, 0.0, 50.0]
 
 
 def _built(reference: str, range_um: float, auto_focus: bool):
@@ -81,7 +81,7 @@ def test_every_slice_records_its_offset_from_its_reference_slice():
     """Built from a step with autofocus on: each slice's offset, and the flag on all."""
     wrong = []
     for reference, range_um, offsets in (
-        ('center', 100.0, CENTRE),
+        ('center', 100.0, CENTER),
         ('top', 100.0, [-100.0, -50.0, 0.0]),
         ('bottom', 100.0, [0.0, 50.0, 100.0]),
         # No slice is at the focus; the lower middle is the reference.
@@ -151,8 +151,8 @@ def _off_the_ladder(z: list[float], offsets: list[float]) -> str | None:
     # parametrize-justified: each reference is a scan of its own.
     ('reference', 'range_um', 'offsets'),
     [
-        ('center', 100.0, CENTRE),
-        # The first slice 300 um below the reference: a sweep centred on it
+        ('center', 100.0, CENTER),
+        # The first slice 300 um below the reference: a sweep centered on it
         # reaches 225 um short of the sample's focus.
         ('top', 300.0, [-300.0, -250.0, -200.0, -150.0, -100.0, -50.0, 0.0]),
         ('bottom', 100.0, [0.0, 50.0, 100.0]),
@@ -162,7 +162,7 @@ def _off_the_ladder(z: list[float], offsets: list[float]) -> str | None:
 def test_a_scan_places_the_found_focus_on_the_reference_slice(
     focusing_session, tmp_path, reference, range_um, offsets
 ):
-    """The sweep is centred on the reference slice, wherever the stack's first slice is."""
+    """The sweep is centered on the reference slice, wherever the stack's first slice is."""
     protocol = _stack(focusing_session, reference=reference, range_um=range_um)
     z = _captured_z(focusing_session, protocol, tmp_path)
     assert _off_the_ladder(z, offsets) is None
@@ -178,7 +178,7 @@ def test_autofocus_all_steps_writes_the_ladder_into_the_callers_protocol(focusin
     )
     assert outcome.status == 'completed', outcome
     assert outcome.focus_written is True, outcome
-    assert _off_the_ladder(sorted(protocol.steps()['Z']), CENTRE) is None
+    assert _off_the_ladder(sorted(protocol.steps()['Z']), CENTER) is None
 
 
 def _every_step_on(session, protocol):
@@ -211,7 +211,7 @@ def _the_top_moved_by_hand(session, protocol):
 def test_the_ladder_survives_each_writer_of_the_stacks_steps(focusing_session, tmp_path, edit):
     protocol = _stack(focusing_session)
     edit(focusing_session, protocol)
-    assert _off_the_ladder(_captured_z(focusing_session, protocol, tmp_path), CENTRE) is None
+    assert _off_the_ladder(_captured_z(focusing_session, protocol, tmp_path), CENTER) is None
 
 
 @pytest.mark.slow
@@ -320,8 +320,8 @@ def test_an_old_files_stack_takes_its_reference_from_its_flags(tmp_path):
     wrong = []
     for flags, offsets, focused in (
         ([False, False, True], [-100.0, -50.0, 0.0], True),
-        ([True, True, True], CENTRE, True),
-        ([False, False, False], CENTRE, False),
+        ([True, True, True], CENTER, True),
+        ([False, False, False], CENTER, False),
     ):
         steps = protocol_from_file(_as_v9_file(protocol, tmp_path / 'v9.tsv', flags)).steps()
         got = list(steps['Z-Stack Offset']), list(steps['Auto_Focus'])

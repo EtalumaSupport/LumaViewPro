@@ -1,9 +1,9 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Qt live view's crosshairs are Kivy's: two centre lines and four rings that zoom with the image.
+"""The Qt live view's crosshairs are Kivy's: two center lines and four rings that zoom with the image.
 
 Kivy's ``ScopeDisplay._build_crosshair_overlay`` draws, over the shown
-image, a full-height and a full-width line through its centre and four
-circles about the centre, spaced an eighth of the image's smaller side
+image, a full-height and a full-width line through its center and four
+circles about the center, spaced an eighth of the image's smaller side
 apart, white at 0.6; the overlay is on the image's canvas inside the
 zooming ``ShaderViewer`` scatter, so the rings grow with the zoom. The
 marked copy a still saves (``capture_overlays.add_crosshairs``) has the

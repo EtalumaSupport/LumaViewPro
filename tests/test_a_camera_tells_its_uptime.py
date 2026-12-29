@@ -66,7 +66,7 @@ def test_bring_up_logs_the_cameras_uptime_once(tmp_path, caplog):
 
 
 def test_a_latch_that_fails_at_bring_up_is_reported_once_and_bring_up_goes_on(
-    monkeypatch, tmp_path, centre_posts
+    monkeypatch, tmp_path, center_posts
 ):
     # A stand-in by design: the simulated camera's latch cannot be made to
     # fail (a simulator gap).
@@ -76,8 +76,8 @@ def test_a_latch_that_fails_at_bring_up_is_reported_once_and_bring_up_goes_on(
     monkeypatch.setattr(SimulatedCamera, 'latch_clock', fail)
     session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
     try:
-        failed = [n for n in centre_posts if n.reason == 'camera_read_failed']
-        assert len(failed) == 1, centre_posts
+        failed = [n for n in center_posts if n.reason == 'camera_read_failed']
+        assert len(failed) == 1, center_posts
         assert session.scope.camera_connected
     finally:
         session.shutdown()
@@ -138,15 +138,15 @@ def test_a_reading_before_the_reset_with_no_tick_rate_is_never_turned_into_secon
 
 
 def test_a_clock_read_that_failed_before_the_reset_is_reported_once_and_bring_up_goes_on(
-    monkeypatch, tmp_path, centre_posts
+    monkeypatch, tmp_path, center_posts
 ):
     _reset_at_connect(
         monkeypatch, CameraReadFailedError('TimestampLatch failed: the camera did not answer')
     )
     session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
     try:
-        failed = [n for n in centre_posts if n.reason == 'camera_read_failed']
-        assert len(failed) == 1, centre_posts
+        failed = [n for n in center_posts if n.reason == 'camera_read_failed']
+        assert len(failed) == 1, center_posts
         assert session.scope.camera_connected
     finally:
         session.shutdown()

@@ -180,7 +180,7 @@ def test_a_failed_read_on_a_tick_reaches_the_scheduler(sim_scope):
         sim_scope.imaging._log_camera_temps()
 
 
-def test_the_startup_sample_is_taken_and_reported_on_the_sessions_timer(sim_session, centre_posts):
+def test_the_startup_sample_is_taken_and_reported_on_the_sessions_timer(sim_session, center_posts):
     """The startup motion's end, which starts the metrics, never waits on the camera's lane for the first sample.
 
     The read waits for what the camera lane is running; taken on the
@@ -223,7 +223,7 @@ def test_the_startup_sample_is_taken_and_reported_on_the_sessions_timer(sim_sess
 
     assert asked_on and asked_on[0].name.startswith('LVP-SessionTimer'), asked_on
     # The driver's words are the log's; the person reads which fault it was.
-    (post,) = [n for n in centre_posts if n.title == CameraReadFailedError.title]
+    (post,) = [n for n in center_posts if n.title == CameraReadFailedError.title]
     assert post.category == 'Scheduler'
 
 

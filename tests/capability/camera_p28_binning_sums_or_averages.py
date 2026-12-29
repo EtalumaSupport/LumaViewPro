@@ -10,8 +10,8 @@ probe reads it on whichever camera is connected.
 At one light, exposure and gain, a dark and a lit still are taken at
 binning 1, then at 2, then at 1 again (the second 1x1 bounds the light's
 drift between the first and the binned one). Each still's signal is the
-lit mean less the dark mean over the same patch of the sensor: the centre
-CROP pixels square at 1x1 and the centre CROP/2 square at 2x2, so the
+lit mean less the dark mean over the same patch of the sensor: the center
+CROP pixels square at 1x1 and the center CROP/2 square at 2x2, so the
 binned patch covers the same sensor area and brightfield's fall-off to the
 edges does not enter the ratio. A summing camera gives a 2x2 signal near 4
 times the 1x1's; an averaging one, near 1. Before the reads the light is
@@ -60,7 +60,7 @@ import traceback
 
 import numpy as np
 
-from binning_light import CROP, LAYER, centre, light_between, signal_at
+from binning_light import CROP, LAYER, center, light_between, signal_at
 from harness import HARDWARE, check, figure, hardware_session, make_session, report
 from _lumascope.modules.image_mode import ImageMode
 from _lumascope.modules.scope_parts import Board
@@ -71,7 +71,7 @@ IMAGE_MODE = ImageMode.EIGHT_BIT if '--8bit' in sys.argv[1:] else ImageMode.SCIE
 
 
 def _lit_patches(scope, binning, illumination_ma):
-    """The centre patch of NOISE_STILLS lit stills, the light on throughout."""
+    """The center patch of NOISE_STILLS lit stills, the light on throughout."""
     side = CROP // binning
     patches = []
     try:
@@ -80,7 +80,7 @@ def _lit_patches(scope, binning, illumination_ma):
             still = scope.imaging.capture_still(
                 force_to_8bit=False, accept_dark=True, exposed_after_call=True
             )
-            patches.append(centre(still.image, side).astype(np.float64))
+            patches.append(center(still.image, side).astype(np.float64))
     finally:
         scope.illumination.leds_off()
     return patches

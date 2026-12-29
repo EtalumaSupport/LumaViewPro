@@ -24,7 +24,7 @@ class TestRunLoopInnerClassifiesByConnection:
     """A fault met with a part disconnected ends the run, aborted once, told
     through the fatal funnel alone."""
 
-    def _drive_failing_run_loop(self, centre_posts, *, connected):
+    def _drive_failing_run_loop(self, center_posts, *, connected):
         """run_loop on a runner whose every scan raises; classification
         is steered by the mocked unconnected_parts."""
 
@@ -41,15 +41,15 @@ class TestRunLoopInnerClassifiesByConnection:
         runner._run_loop_executor.run_loop(runner._last_run())
         captured = [
             (n.category, n.title, n.message)
-            for n in centre_posts
+            for n in center_posts
             if n.severity in (Severity.ERROR, Severity.CRITICAL)
         ]
         return runner, captured
 
-    def test_disconnect_aborts_with_classified_notification(self, centre_posts):
+    def test_disconnect_aborts_with_classified_notification(self, center_posts):
         from _lumascope.modules.protocol_state_machine import ProtocolState
 
-        runner, captured = self._drive_failing_run_loop(centre_posts, connected=False)
+        runner, captured = self._drive_failing_run_loop(center_posts, connected=False)
         # The abort and its popup both come from the fatal-abort funnel, which
         # this harness holds as a mock -- so the observable here is the one
         # call into it, carrying the cause. The popup the funnel then posts is

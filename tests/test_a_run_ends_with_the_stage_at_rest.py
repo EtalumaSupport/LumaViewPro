@@ -3,14 +3,14 @@
 
 A caller told the run is over can start the next at once: the run's
 teardown waits for every move it left in flight -- its halt's STOP, a
-z-stack's return to where the stack was centred -- to read stopped before
+z-stack's return to where the stack was centered -- to read stopped before
 the run ends. Before, a z-stack's run ended while Z still travelled back,
 and the next start was refused ``axis_moving``. The halted case is in
 ``tests/test_a_run_that_ends_mid_move_halts_the_stage.py``, beside the
 held move it needs.
 
 The run's halt is the scope's own stop, not a press: a z-stack its own Stop
-ends still goes back to its centre. A person's press of STOP withholds every
+ends still goes back to its center. A person's press of STOP withholds every
 move asked before it, the return among them, so a z-stack a press ends
 leaves Z where it stopped (Eric, 2026-11-08).
 """
@@ -41,7 +41,7 @@ def session(tmp_path):
         s.shutdown()
 
 
-def test_a_zstack_that_returns_to_its_centre_ends_with_z_at_rest(session):
+def test_a_zstack_that_returns_to_its_center_ends_with_z_at_rest(session):
     motion = session.scope.motion
     motion.move_z(5000.0)
 
@@ -83,7 +83,7 @@ def _a_zstack_ended_mid_stack(session, end):
     return run.result(timeout=COMPLETION_TIMEOUT)
 
 
-def test_a_zstack_its_own_stop_ends_returns_to_its_centre(session):
+def test_a_zstack_its_own_stop_ends_returns_to_its_center(session):
     motion = session.scope.motion
     motion.move_z(5000.0)
 
@@ -91,7 +91,7 @@ def test_a_zstack_its_own_stop_ends_returns_to_its_centre(session):
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stopped')
     assert motion.get_current_position('Z') == pytest.approx(5000.0, abs=1.0), (
-        "the run's halt withheld the stack's return to its centre"
+        "the run's halt withheld the stack's return to its center"
     )
 
 
@@ -103,5 +103,5 @@ def test_a_zstack_a_stop_press_ends_leaves_z_where_it_stopped(session):
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
     assert motion.get_current_position('Z') != pytest.approx(5000.0, abs=1.0), (
-        'the stack went back to its centre after a press of STOP'
+        'the stack went back to its center after a press of STOP'
     )

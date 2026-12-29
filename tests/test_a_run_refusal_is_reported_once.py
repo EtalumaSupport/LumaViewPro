@@ -42,7 +42,7 @@ def _refuse_through_the_protocols_api():
 
 
 @pytest.mark.parametrize('refuse', [_refuse_through_the_runner, _refuse_through_the_protocols_api])
-def test_a_funnel_refusal_is_one_warning_line_naming_its_reason(centre_posts, caplog, refuse):
+def test_a_funnel_refusal_is_one_warning_line_naming_its_reason(center_posts, caplog, refuse):
     """Raised by the funnel, reported by the GUI's boundary a person's press sits behind."""
     from _lumascope.modules.gui_request import run_reported
 
@@ -66,10 +66,10 @@ def test_a_funnel_refusal_is_one_warning_line_naming_its_reason(centre_posts, ca
     assert f'({refusal.reason})' in records[0].getMessage(), (
         'the one line a shown refusal leaves must name its reason code'
     )
-    assert len(centre_posts) == 1
-    assert centre_posts[0].severity == Severity.WARNING
-    assert centre_posts[0].solicited is True
-    assert centre_posts[0].title == refusal.title
+    assert len(center_posts) == 1
+    assert center_posts[0].severity == Severity.WARNING
+    assert center_posts[0].solicited is True
+    assert center_posts[0].title == refusal.title
 
 
 def test_a_refusals_words_are_its_sentence():
@@ -80,7 +80,7 @@ def test_a_refusals_words_are_its_sentence():
         assert str(refusal) == refusal.message, 'str() must be the sentence, not reason: message'
 
 
-def test_a_crashed_check_is_one_error_with_both_tracebacks(centre_posts, caplog):
+def test_a_crashed_check_is_one_error_with_both_tracebacks(center_posts, caplog):
     try:
         try:
             raise OSError('objectives.json missing')
@@ -101,7 +101,7 @@ def test_a_crashed_check_is_one_error_with_both_tracebacks(centre_posts, caplog)
     assert traced[0].exc_info[1].__cause__.args == ('objectives.json missing',), (
         'the crash that stopped the check must travel with the fault'
     )
-    assert len(centre_posts) == 1
-    assert centre_posts[0].severity == Severity.ERROR
-    assert centre_posts[0].title == 'Cannot Validate Protocol'
-    assert centre_posts[0].detail == 'Pre-run validation could not run.'
+    assert len(center_posts) == 1
+    assert center_posts[0].severity == Severity.ERROR
+    assert center_posts[0].title == 'Cannot Validate Protocol'
+    assert center_posts[0].detail == 'Pre-run validation could not run.'

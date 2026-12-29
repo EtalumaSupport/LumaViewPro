@@ -100,10 +100,10 @@ def test_the_layer_leaves_out_stop_while_it_is_shown_so_stop_is_drawn_and_presse
     # A press there finds STOP itself, not the layer.
     assert window.childAt(window.mapFromGlobal(stop.mapToGlobal(stop.rect().center()))) is stop
 
-    centre = in_layer(stop)
+    center = in_layer(stop)
     stop.hide()
     QApplication.processEvents()
-    assert layer.mask().contains(centre)
+    assert layer.mask().contains(center)
     box.hide()
     window.close()
 
@@ -208,7 +208,7 @@ def test_the_box_on_top_has_the_keyboard_and_the_windows_shortcuts_wait_for_it()
     window.close()
 
 
-def test_a_titled_dialog_is_headed_inside_the_window_and_stays_centred_as_it_grows():
+def test_a_titled_dialog_is_headed_inside_the_window_and_stays_centered_as_it_grows():
     _app()
     window, _stop, _other, _pressed = _window()
     dialog = QDialog(window)

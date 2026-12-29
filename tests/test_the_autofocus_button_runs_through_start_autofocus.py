@@ -58,7 +58,7 @@ def held():
 
 
 @pytest.fixture
-def pressed(gui_ctx, monkeypatch, held, centre_posts):
+def pressed(gui_ctx, monkeypatch, held, center_posts):
     """The GUI over an unhomed simulated session in engineering mode, nothing
     running; the pool runs each request at once, and each start the member
     is asked for is recorded with who asked, then made."""
@@ -94,7 +94,7 @@ def pressed(gui_ctx, monkeypatch, held, centre_posts):
         session=gui_ctx.session,
         asked=asked,
         started=started,
-        posts=centre_posts,
+        posts=center_posts,
         pool=pool,
         button=_Button(),
     )

@@ -19,8 +19,8 @@ def test_crosshairs_leave_the_input_unmarked():
 
     assert not raw.any(), 'the raw frame was drawn into'
     assert marked is not raw
-    assert marked[:, 39:41].min() == 255, 'vertical line, 2 px, at the centre column'
-    assert marked[31:33, :].min() == 255, 'horizontal line, 2 px, at the centre row'
+    assert marked[:, 39:41].min() == 255, 'vertical line, 2 px, at the center column'
+    assert marked[31:33, :].min() == 255, 'horizontal line, 2 px, at the center row'
 
 
 def test_crosshairs_on_a_colour_image_mark_every_channel():

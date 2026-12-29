@@ -30,9 +30,9 @@ from _lumascope.drivers.protocols import AxisPositionNow
 _FIRMWARE_AXES = ('X', 'Y', 'Z', 'T')
 
 # How long the stage may still be travelling after a home's reply. The
-# field firmware answers HOME and then drives X, Y and Z to the centre of
+# field firmware answers HOME and then drives X, Y and Z to the center of
 # travel, and answers THOME and then drives Z back, without waiting. The
-# longest of those is Z's climb to centre, 682666 microsteps at the field Z
+# longest of those is Z's climb to center, 682666 microsteps at the field Z
 # INI's VMAX of 400000 on a 16 MHz chip clock: about two seconds. The bound
 # is generous against that.
 _HOME_ARRIVAL_TIMEOUT_S = 30.0

@@ -57,13 +57,13 @@ def wire_session():
 
 
 @pytest.fixture
-def scope(wire_session, centre_posts):
-    """(the illumination API, the simulated LED board, the centre's posts,
+def scope(wire_session, center_posts):
+    """(the illumination API, the simulated LED board, the center's posts,
     the scope's faults)."""
     return (
         wire_session.scope.illumination,
         wire_session.scope._led_driver._backend.led_board,
-        centre_posts,
+        center_posts,
         wire_session.scope.simulation,
     )
 

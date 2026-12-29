@@ -160,7 +160,7 @@ def test_a_refusal_is_reported_once_as_itself(sim_scope, reported):
     its future is read only by a log line, so no caller above it reports.
     """
     runner = af_runner_on(sim_scope)
-    # At the floor, the first window (centre +- AF_range) reaches below it.
+    # At the floor, the first window (center +- AF_range) reaches below it.
     park_z(sim_scope, sim_scope.motion.axis_limits('Z').min_um)
 
     with pytest.raises(CaptureError) as raised:

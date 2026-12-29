@@ -118,14 +118,14 @@ def _make_display(monkeypatch, controller):
 
 
 class TestRecordButtonRecovery:
-    def test_first_press_records_after_failed_start(self, monkeypatch, centre_posts):
+    def test_first_press_records_after_failed_start(self, monkeypatch, center_posts):
         controller = _Controller(error=RuntimeError('scripted post-commit failure'))
         display, toggle, _ctx = _make_display(monkeypatch, controller)
 
         toggle.press()
         display.record_button()
 
-        assert len(centre_posts) == 1, 'the failure is reported once, by the boundary'
+        assert len(center_posts) == 1, 'the failure is reported once, by the boundary'
         assert toggle.state == 'normal'
 
         # The next press. A 'down' toggle here would flip to 'normal', and
@@ -138,7 +138,7 @@ class TestRecordButtonRecovery:
         assert controller.stop_calls == 0
         assert toggle.state == 'down'
 
-    def test_a_refusal_is_one_warning_and_the_button_draws_idle(self, monkeypatch, centre_posts):
+    def test_a_refusal_is_one_warning_and_the_button_draws_idle(self, monkeypatch, center_posts):
         from _lumascope.modules.notification_center import Severity
 
         refusal = RecordingRefusedError(
@@ -151,7 +151,7 @@ class TestRecordButtonRecovery:
         toggle.press()
         display.record_button()
 
-        assert [(n.title, n.severity) for n in centre_posts] == [
+        assert [(n.title, n.severity) for n in center_posts] == [
             ('Recording Active', Severity.WARNING)
         ]
         assert toggle.state == 'normal'

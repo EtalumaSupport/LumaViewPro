@@ -49,8 +49,8 @@ def _move_absolute_impl(error):
     raise error
 
 
-def _shown(centre_posts):
-    return [n for n in centre_posts if n.shown]
+def _shown(center_posts):
+    return [n for n in center_posts if n.shown]
 
 
 def _run_task(action, *args, protocol=False):
@@ -68,13 +68,13 @@ def _run_task(action, *args, protocol=False):
     executor._on_task_done(task, result, exception)
 
 
-def _run_on_the_lane(centre_posts, action, *args):
+def _run_on_the_lane(center_posts, action, *args):
     """One fire-and-forget task; what the user was shown."""
     _run_task(action, *args)
-    return _shown(centre_posts)
+    return _shown(center_posts)
 
 
-# The notification centre also writes an INFO forensic line of what the
+# The notification center also writes an INFO forensic line of what the
 # user was shown; it records the popup, not the refusal.
 FORENSIC_LOGGER = 'LVP.gui_interactions'
 
@@ -86,10 +86,10 @@ def _task_records(caplog, action='_move_absolute_impl'):
 @pytest.mark.parametrize(('make_error', 'title'), REFUSALS)
 class TestAFireAndForgetRefusal:
     def test_is_shown_once_as_a_warning_under_its_own_title_in_its_own_words(
-        self, make_error, title, centre_posts
+        self, make_error, title, center_posts
     ):
         error = make_error()
-        shown = _run_on_the_lane(centre_posts, _move_absolute_impl, error)
+        shown = _run_on_the_lane(center_posts, _move_absolute_impl, error)
 
         assert [(n.severity, n.title, n.detail) for n in shown] == [
             (Severity.WARNING, title, str(error))
@@ -138,7 +138,7 @@ def test_a_waited_refusal_reaches_its_caller_and_is_logged_once_without_a_traceb
 
 
 @pytest.mark.parametrize(('make_error', 'title'), REFUSALS)
-def test_every_refused_press_is_shown_however_soon_it_repeats(make_error, title, centre_posts):
+def test_every_refused_press_is_shown_however_soon_it_repeats(make_error, title, center_posts):
     """Eric, 2026-09-23: *"i do not want a 10 second filter on user buttons.
     Every time you try to go out of range, you should get the dialog."*
     A task outside a run was asked for by someone, so its refusal is an
@@ -146,7 +146,7 @@ def test_every_refused_press_is_shown_however_soon_it_repeats(make_error, title,
     for _ in range(3):
         _run_task(_move_absolute_impl, make_error())
 
-    shown = _shown(centre_posts)
+    shown = _shown(center_posts)
     assert [n.title for n in shown] == [title, title, title]
     # Each replaces the last refusal popup rather than stacking on it.
     assert {n.operation_key for n in shown} == {REFUSAL_OPERATION_KEY}
@@ -154,16 +154,16 @@ def test_every_refused_press_is_shown_however_soon_it_repeats(make_error, title,
 
 @pytest.mark.parametrize(('make_error', 'title'), REFUSALS)
 def test_a_refusal_in_a_runs_own_task_keeps_the_runs_mute(
-    make_error, title, centre_posts, unattended_run
+    make_error, title, center_posts, unattended_run
 ):
     # Mid-run only a fatal error may pop up; the run owns its refusals.
     _run_task(_move_absolute_impl, make_error(), protocol=True)
 
-    assert _shown(centre_posts) == []
+    assert _shown(center_posts) == []
 
 
 def test_a_one_axis_move_on_an_unhomed_scope_is_refused_as_not_homed(
-    scope, monkeypatch, centre_posts
+    scope, monkeypatch, center_posts
 ):
     """The sim finding, end to end: a person's move on a scope that has not
     homed reaches them as the same refusal every gesture gives, naming every
@@ -179,13 +179,13 @@ def test_a_one_axis_move_on_an_unhomed_scope_is_refused_as_not_homed(
     )
     scope.motion_lane().put(IOTask(action=lambda: None), return_future=True).result(timeout=5.0)
 
-    assert [(n.severity, n.title) for n in centre_posts] == [(Severity.WARNING, 'Scope Not Homed')]
-    assert centre_posts[0].reason == 'position_unknown'
-    assert centre_posts[0].detail.startswith('The X, Y and Z positions are unknown.')
+    assert [(n.severity, n.title) for n in center_posts] == [(Severity.WARNING, 'Scope Not Homed')]
+    assert center_posts[0].reason == 'position_unknown'
+    assert center_posts[0].detail.startswith('The X, Y and Z positions are unknown.')
 
 
 def test_a_gesture_a_run_refuses_on_its_lane_is_told_once_and_redrawn_once(
-    monkeypatch, centre_posts
+    monkeypatch, center_posts
 ):
     """A press that reaches the lane during a run is told as the run's refusal.
 
@@ -214,7 +214,7 @@ def test_a_gesture_a_run_refuses_on_its_lane_is_told_once_and_redrawn_once(
         run.release()
         lane.shutdown()
 
-    assert [(n.severity, n.reason) for n in _shown(centre_posts)] == [
+    assert [(n.severity, n.reason) for n in _shown(center_posts)] == [
         (Severity.WARNING, 'scope_held')
     ]
     assert ran == []

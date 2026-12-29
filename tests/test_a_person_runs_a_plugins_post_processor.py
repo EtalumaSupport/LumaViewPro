@@ -354,7 +354,7 @@ def test_a_failure_after_a_stop_is_told_as_the_failure_in_the_plugins_words(sim_
 
 
 def test_each_way_a_plugin_fails_is_told_once_and_kept_in_its_health(
-    sim_session, images, centre_posts
+    sim_session, images, center_posts
 ):
     ways = {
         'raises': (lambda inputs: _raise(ValueError('no such filter')), 'no such filter'),
@@ -374,9 +374,9 @@ def test_each_way_a_plugin_fails_is_told_once_and_kept_in_its_health(
         assert isinstance(failed, PluginFailedError), (name, failed)
         assert (failed.plugin_name, failed.hook) == (name, 'processor')
         assert words in str(failed)
-        assert centre_posts.wait_for(lambda post, label=label: post.category == f'UI:{label}', 5)
+        assert center_posts.wait_for(lambda post, label=label: post.category == f'UI:{label}', 5)
 
-    assert [len([p for p in centre_posts if f'"{name}"' in p.detail]) for name in ways] == [1] * 4
+    assert [len([p for p in center_posts if f'"{name}"' in p.detail]) for name in ways] == [1] * 4
     failures = _failures(sim_session)
     assert [hook for hook, _ in failures] == ['processor'] * 4
     assert all(words in said for (_, said), (_, words) in zip(failures, ways.values(), strict=True))

@@ -26,21 +26,21 @@ def ten_percent():
     return _measured(overlap=0.1)
 
 
-def _centre_off(correction, lens=LENS):
-    return float(np.hypot(*(correction.centre - lens.centre)))
+def _center_off(correction, lens=LENS):
+    return float(np.hypot(*(correction.center - lens.center)))
 
 
 @pytest.mark.slow
 def test_tiles_through_a_known_lens_give_the_lens_and_the_scale_back(ten_percent):
-    """At 50 %, and at 10 % to a looser tolerance: k, the centre 73 px off the middle, um per pixel."""
-    for (tiles, _seams, measured), k_within, centre_within in (
+    """At 50 %, and at 10 % to a looser tolerance: k, the center 73 px off the middle, um per pixel."""
+    for (tiles, _seams, measured), k_within, center_within in (
         (_measured(overlap=0.5, grid=2), 0.00002, 3.0),
         (ten_percent, 0.00005, 6.0),
     ):
         assert measured.trusted, measured.why
         found = measured.fit.correction
         assert found.k == pytest.approx(LENS.k, abs=k_within), tiles.name
-        assert _centre_off(found) < centre_within, (tiles.name, found)
+        assert _center_off(found) < center_within, (tiles.name, found)
         assert li.stage_scale(tiles, measured)['um_per_px'] == pytest.approx(UM_PER_PX, rel=2e-4)
 
 
@@ -78,7 +78,7 @@ def test_false_matches_do_not_move_the_lens(ten_percent):
 
 
 @pytest.mark.slow
-def test_a_tilted_slide_moves_the_centre_and_the_tilt_term_puts_it_back():
+def test_a_tilted_slide_moves_the_center_and_the_tilt_term_puts_it_back():
     """The scale slopes 0.05 % per half width; the fit without the term is shown off by it."""
     tiles = li.synthetic_tiles(LENS, grid=2, overlap=0.5, tilt=(3e-4, -4e-4))
     seams = li.match(tiles)
@@ -86,8 +86,8 @@ def test_a_tilted_slide_moves_the_centre_and_the_tilt_term_puts_it_back():
     tilted = li.fit_seams(seams, tiles.stage_px, tiles.frame, with_tilt=True)
     without = li.fit_seams(seams, tiles.stage_px, tiles.frame)
 
-    assert _centre_off(tilted.correction) < 5
-    assert _centre_off(without.correction) > 15
+    assert _center_off(tilted.correction) < 5
+    assert _center_off(without.correction) > 15
     assert tilted.tilt == pytest.approx([3e-4, -4e-4], rel=0.2)
 
 
@@ -156,8 +156,8 @@ def test_one_lens_at_two_binnings_has_one_k_in_the_image_plane():
     k = []
     for binning in (1, 2):
         tiles, _, measured = _measured(overlap=0.5, grid=2, binning=binning)
-        assert _centre_off(measured.fit.correction) < 5, (
-            'the centre is at binning 1 whatever the frame'
+        assert _center_off(measured.fit.correction) < 5, (
+            'the center is at binning 1 whatever the frame'
         )
         k.append(li.image_plane_k(measured.fit.correction.k, tiles.frame[0], pitch_um=2.0))
 
@@ -182,7 +182,7 @@ def test_a_ruling_in_x_and_y_gives_the_lens_and_the_scale_back():
         assert [s.lines_along_y for s in stills] == [True, False]
         for fit in (li.fit_ruling(stills), *(li.fit_ruling([s]) for s in stills)):
             assert fit.correction.k == pytest.approx(LENS.k, abs=0.00006), period
-            assert _centre_off(fit.correction) < 4, (period, fit)
+            assert _center_off(fit.correction) < 4, (period, fit)
             assert fit.period_px == pytest.approx([period] * len(fit.period_px), rel=2e-4)
 
 
@@ -193,8 +193,8 @@ def test_a_tilted_plate_is_told_from_the_lens_only_by_the_two_directions_togethe
         for along_y in (True, False)
     ]
 
-    assert _centre_off(li.fit_ruling(stills).correction) > 10
-    assert _centre_off(li.fit_ruling(stills, with_tilt=True).correction) < 4
+    assert _center_off(li.fit_ruling(stills).correction) > 10
+    assert _center_off(li.fit_ruling(stills, with_tilt=True).correction) < 4
 
 
 @pytest.mark.slow
@@ -214,4 +214,4 @@ def test_a_mark_on_the_plate_does_not_renumber_the_lines_after_it():
         }
 
     assert lines_in_each_row(marked) == lines_in_each_row(clean)
-    assert _centre_off(li.fit_ruling([li.ruling_edges(marked)]).correction) < 5
+    assert _center_off(li.fit_ruling([li.ruling_edges(marked)]).correction) < 5

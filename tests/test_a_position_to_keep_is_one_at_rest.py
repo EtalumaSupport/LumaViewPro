@@ -2,7 +2,7 @@
 """A position to keep is read at rest, from an axis that knows where it is.
 
 ``MotionAPI.positions_to_keep`` is the one read a caller keeps a position
-through: a sweep's centre, a reference written into a result, the Z a
+through: a sweep's center, a reference written into a result, the Z a
 measurement returns to. While an axis moves its number is the motion
 monitor's last poll, a place the axis was passing through; while it homes or
 has lost its reference, it is the last number the axis reported. Each is

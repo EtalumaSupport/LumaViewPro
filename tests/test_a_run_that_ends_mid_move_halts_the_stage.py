@@ -82,7 +82,7 @@ def test_a_stopped_run_halts_its_move(session, tmp_path):
 
 
 def test_a_run_ended_by_its_moves_fault_halts_the_move(
-    session, tmp_path, monkeypatch, centre_posts
+    session, tmp_path, monkeypatch, center_posts
 ):
     """The move's own stall bound ends the run, which has no motion clock of
     its own: the stall is told once, the run ending as a lost position."""
@@ -92,7 +92,7 @@ def test_a_run_ended_by_its_moves_fault_halts_the_move(
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
 
     assert (outcome.status, outcome.reason) == ('failed', 'position_lost')
-    shown = [n.title for n in centre_posts if n.shown and n.fatal]
+    shown = [n.title for n in center_posts if n.shown and n.fatal]
     assert len(shown) == 1, shown
     assert _where_the_board_drives_x(session) < target - 1000.0, (
         'the faulted run left its move driving'

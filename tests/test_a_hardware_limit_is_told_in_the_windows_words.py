@@ -16,14 +16,14 @@ from tests.test_adding_a_step_is_an_api_capability import session  # noqa: F401 
 FLUORESCENCE = 'Ex405'
 
 
-def _told(centre_posts):
-    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
+def _told(center_posts):
+    return [post.detail for post in center_posts if post.reason == ValueClampedNotice.reason]
 
 
-def test_a_channels_gain_is_told_by_its_drawers_title_with_its_unit(session, centre_posts):
+def test_a_channels_gain_is_told_by_its_drawers_title_with_its_unit(session, center_posts):
     session.set_channel_settings(FLUORESCENCE, gain_db=2532.0)
 
-    (told,) = _told(centre_posts)
+    (told,) = _told(center_posts)
     assert '405 nm Excitation: gain 2532 dB was set to ' in told
     assert told.endswith(' dB.')
 
@@ -36,7 +36,7 @@ def test_the_notices_list_keeps_the_keys_and_the_numbers(session):
     assert notice.clamped == [(FLUORESCENCE, 'gain_db', 2532.0, 48.0)]
 
 
-def test_no_setting_a_write_clamps_is_told_by_its_key(session, centre_posts):
+def test_no_setting_a_write_clamps_is_told_by_its_key(session, center_posts):
     camera = session.scope.camera
     limits = camera.setting_limits
     board_max = session.scope.capabilities.max_led_ma
@@ -52,6 +52,6 @@ def test_no_setting_a_write_clamps_is_told_by_its_key(session, centre_posts):
     camera.set_black_level(100000.0)
     camera.set_frame_size(99998, 99998)
 
-    told = _told(centre_posts)
+    told = _told(center_posts)
     assert len(told) == 4
     assert [words for words in told if '_' in words] == []

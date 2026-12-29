@@ -2212,9 +2212,9 @@ class Camera(ABC):
             then stored as they arrive until a frame size is set.
         """
         if self._binning_axes() == (size, size):
-            # A binning write may move the window (IDS zeroes its centring
+            # A binning write may move the window (IDS zeroes its centering
             # offsets), and a frame whose size did not change is not written
-            # again to re-centre it: the frame would be of another part of
+            # again to re-center it: the frame would be of another part of
             # the sensor, saved with no error. Both axes: one left at another
             # factor by a write refused between them is written again.
             return

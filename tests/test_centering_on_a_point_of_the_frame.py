@@ -100,14 +100,14 @@ def test_an_unconfirmed_objective_with_no_turret_refuses_and_moves_nothing(tmp_p
         session.shutdown()
 
 
-def test_a_point_moves_each_axis_by_its_fraction_of_the_field_from_the_centre(turret_session):
+def test_a_point_moves_each_axis_by_its_fraction_of_the_field_from_the_center(turret_session):
     scope = turret_session.scope
     field = scope.runtime_state.field_of_view()
 
     scope.motion.start_center_on(0.5, 0.5).result()
     assert _xy(scope.motion) == pytest.approx((60_000.0, 40_000.0), abs=0.01)
 
-    # A point above the centre, row 0 at the top, is up the stage: +Y.
+    # A point above the center, row 0 at the top, is up the stage: +Y.
     scope.motion.start_center_on(0.8, 0.35).result()
     assert _xy(scope.motion) == pytest.approx(
         (60_000.0 + 0.3 * field.width_um, 40_000.0 + 0.15 * field.height_um), abs=0.01
@@ -174,7 +174,7 @@ _HOLD_WAIT_S = 10.0
 
 
 @pytest.mark.parametrize('moving', [('X', 'Y'), ('X',)])
-def test_a_point_asked_while_x_or_y_moves_is_centred_from_where_the_board_has_the_stage(
+def test_a_point_asked_while_x_or_y_moves_is_centered_from_where_the_board_has_the_stage(
     turret_session, moving
 ):
     """Mid-move, the point is measured from where the board has the stage, and the move under way is replaced.
@@ -198,10 +198,10 @@ def test_a_point_asked_while_x_or_y_moves_is_centred_from_where_the_board_has_th
     # from 40 000 to 55 000 or not moving.
     held = (70_000.0, 47_500.0 if y_um is not None else 40_000.0)
     try:
-        centred = motion.start_center_on(0.9, 0.9)
+        centered = motion.start_center_on(0.9, 0.9)
     finally:
         simulation.clear()
-    centred.result(timeout=_HOLD_WAIT_S)
+    centered.result(timeout=_HOLD_WAIT_S)
 
     with pytest.raises(MoveSupersededError) as replaced:
         move.result(timeout=_HOLD_WAIT_S)
@@ -245,10 +245,10 @@ def test_a_fraction_outside_the_frame_or_not_a_number_is_refused_and_moves_nothi
     assert _xy(motion) == before
 
 
-def test_centering_on_a_point_of_the_api_s_frame_brings_what_was_there_to_the_centre():
+def test_centering_on_a_point_of_the_api_s_frame_brings_what_was_there_to_the_center():
     """Against the simulator's rendering of the stage: the content at (0.7, 0.6)
     of ``capture_still().image`` moves by a fifth of the width and a tenth of
-    the height toward lower column and row, to the frame's centre."""
+    the height toward lower column and row, to the frame's center."""
     with _session('LS850', homed=True) as session:
         scope = session.scope
         session.select_objective('10x Oly')
@@ -307,7 +307,7 @@ def test_a_point_reads_a_plate_position_after_a_binning_change_before_a_new_fram
     assert isinstance(scope.runtime_state.frame_point_plate(0.99, 0.01).location, PlateLocation)
 
 
-def test_the_point_at_the_frame_centre_is_where_the_stage_is(turret_session):
+def test_the_point_at_the_frame_center_is_where_the_stage_is(turret_session):
     scope = turret_session.scope
     stage = scope.motion.axis_positions
 
@@ -416,11 +416,11 @@ def test_a_right_click_hands_the_api_the_point_and_the_api_s_refusal_reaches_the
     assert refused.value.reason == 'slot_unassigned'
 
 
-def test_a_right_click_past_the_travel_submits_a_centre_that_takes_the_stage_to_the_end(
+def test_a_right_click_past_the_travel_submits_a_center_that_takes_the_stage_to_the_end(
     turret_session, monkeypatch
 ):
     """The GUI's path, which REST's cannot show: a click near the stage's edge
-    hands the reporter a centre that raises nothing, so no dialog is shown."""
+    hands the reporter a center that raises nothing, so no dialog is shown."""
     scope = turret_session.scope
     y_max = scope.motion.axis_limits('Y').max_um
     # Y half the clicked point's distance short of the end it would move past.
@@ -437,7 +437,7 @@ def test_a_right_click_past_the_travel_submits_a_centre_that_takes_the_stage_to_
     monkeypatch.setattr(ui_helpers, 'xy_gestures_offered', lambda: True)
     monkeypatch.setattr(ui_helpers, 'submit_move', submit_move)
     display = SimpleNamespace(norm_image_size=(100.0, 100.0), center_x=50.0, center_y=50.0)
-    # Near the top of the shown image, centred across it: up the stage, past Y's end.
+    # Near the top of the shown image, centered across it: up the stage, past Y's end.
     event = SimpleNamespace(is_touch=True, device='mouse', button='right', pos=(50.0, 95.0))
 
     ScopeDisplay.touch(display, None, event)

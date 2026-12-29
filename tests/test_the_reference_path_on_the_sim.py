@@ -44,13 +44,13 @@ def run_holds_the_scope(session):
 
 class TestWhileARunHoldsTheScope:
     def test_pressing_another_slot_is_one_microscope_busy_warning(
-        self, stand, session, run_holds_the_scope, caplog, centre_posts
+        self, stand, session, run_holds_the_scope, caplog, center_posts
     ):
         home_sim_scope(session.scope)
         with caplog.at_level(logging.DEBUG):
             stand.turret_select(2)
 
-        assert [(n.severity, n.title) for n in centre_posts] == [
+        assert [(n.severity, n.title) for n in center_posts] == [
             (Severity.WARNING, 'Microscope Busy')
         ]
         assert _records(caplog) == [(NOTIFICATIONS, logging.WARNING, False)]
@@ -60,28 +60,28 @@ class TestWhileARunHoldsTheScope:
 
 
 def test_resetting_an_unknown_slot_is_one_objective_unknown_warning(
-    stand, session, caplog, centre_posts
+    stand, session, caplog, center_posts
 ):
     with caplog.at_level(logging.DEBUG):
         stand.reset_turret_objective()
 
-    assert [(n.severity, n.title) for n in centre_posts] == [
+    assert [(n.severity, n.title) for n in center_posts] == [
         (Severity.WARNING, 'Objective Unknown')
     ]
-    assert 'home the scope' in centre_posts[0].detail
+    assert 'home the scope' in center_posts[0].detail
     assert _records(caplog) == [(NOTIFICATIONS, logging.WARNING, False)]
     assert stand.popups == []
 
 
 def test_a_refused_answer_is_shown_and_the_startup_question_still_resolves(
-    stand, session, run_holds_the_scope, centre_posts
+    stand, session, run_holds_the_scope, center_posts
 ):
     home_sim_scope(session.scope)
     resolved = []
     stand._resolve_objective = lambda on_resolved: resolved.append(on_resolved)
     vc.VerticalControl._apply_objective_answer(stand, '4x Oly', 1, on_resolved='startup')
 
-    assert [n.title for n in centre_posts] == ['Microscope Busy']
+    assert [n.title for n in center_posts] == ['Microscope Busy']
     assert resolved == ['startup']
     assert stand.popups == []
 
@@ -109,7 +109,7 @@ def _jog_from_the_gui(session, monkeypatch, axis):
 
 @pytest.mark.parametrize('axis', ['Z', 'X'])
 def test_a_jog_with_the_objective_unknown_is_one_objective_unknown_warning(
-    session, monkeypatch, axis, centre_posts
+    session, monkeypatch, axis, center_posts
 ):
     # Slot 3 has no objective assigned, so the step cannot be sized.
     home_sim_scope(session.scope)
@@ -119,15 +119,15 @@ def test_a_jog_with_the_objective_unknown_is_one_objective_unknown_warning(
     _jog_from_the_gui(session, monkeypatch, axis)
 
     assert session.scope.motion.target_positions == before
-    assert [(n.severity, n.title) for n in centre_posts] == [
+    assert [(n.severity, n.title) for n in center_posts] == [
         (Severity.WARNING, 'Objective Unknown')
     ]
-    assert 'turret slot 3 has no objective assigned' in centre_posts[0].detail
+    assert 'turret slot 3 has no objective assigned' in center_posts[0].detail
 
 
 @pytest.mark.parametrize('axis', ['Z', 'X'])
 def test_a_jog_on_an_unhomed_scope_is_one_scope_not_homed_warning(
-    session, monkeypatch, axis, centre_posts
+    session, monkeypatch, axis, center_posts
 ):
     """The turret has no slot either, but the gate answers: a home is what helps."""
     before = session.scope.motion.target_positions
@@ -135,4 +135,4 @@ def test_a_jog_on_an_unhomed_scope_is_one_scope_not_homed_warning(
     _jog_from_the_gui(session, monkeypatch, axis)
 
     assert session.scope.motion.target_positions == before
-    assert [(n.severity, n.title) for n in centre_posts] == [(Severity.WARNING, 'Scope Not Homed')]
+    assert [(n.severity, n.title) for n in center_posts] == [(Severity.WARNING, 'Scope Not Homed')]

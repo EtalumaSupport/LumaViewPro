@@ -281,7 +281,7 @@ def _settle(motion) -> None:
     assert done, 'the startup motion did not settle'
 
 
-def test_startup_tells_a_restart_waiting_once_a_session(monkeypatch, centre_posts):
+def test_startup_tells_a_restart_waiting_once_a_session(monkeypatch, center_posts):
     reader = _Reader(monkeypatch, _facts(restart_waiting=True))
     session = ScopeSession.create(complete_settings(microscope='LS850T'), simulate=True)
     try:
@@ -291,14 +291,14 @@ def test_startup_tells_a_restart_waiting_once_a_session(monkeypatch, centre_post
     finally:
         session.shutdown()
 
-    told = [p for p in centre_posts if p.title == TITLE]
+    told = [p for p in center_posts if p.title == TITLE]
     assert reader.reads == 1
     assert len(told) == 1 and told[0].shown and RESTART in told[0].detail
     assert told[0].category == 'Host'
 
 
 def test_a_read_windows_refuses_at_startup_is_reported_and_the_host_reading_stands(
-    monkeypatch, centre_posts
+    monkeypatch, center_posts
 ):
     _Reader(monkeypatch, refuse=OSError('Windows refused the NetworkListManager read'))
     session = ScopeSession.create(complete_settings(microscope='LS850T'), simulate=True)
@@ -309,9 +309,9 @@ def test_a_read_windows_refuses_at_startup_is_reported_and_the_host_reading_stan
     finally:
         session.shutdown()
 
-    refused = [p for p in centre_posts if p.category == 'Host' and p.title != TITLE]
+    refused = [p for p in center_posts if p.category == 'Host' and p.title != TITLE]
     assert len(refused) == 1 and refused[0].shown and not refused[0].solicited
-    assert [p for p in centre_posts if p.title == TITLE] == []
+    assert [p for p in center_posts if p.title == TITLE] == []
 
 
 _PERIOD = datetime.timedelta(seconds=1.0)
@@ -340,21 +340,21 @@ def _run(runner, tmp_path, start_name='start_protocol'):
 
 @pytest.mark.slow
 def test_a_full_protocol_run_is_told_at_its_start_as_an_answer_to_it(
-    tmp_path, monkeypatch, centre_posts
+    tmp_path, monkeypatch, center_posts
 ):
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
         reader = _Reader(monkeypatch, _facts(restart_waiting=True))
         assert _run(runner, tmp_path).status == 'completed'
         _drained(session)
 
-    told = [p for p in centre_posts if p.title == TITLE]
+    told = [p for p in center_posts if p.title == TITLE]
     assert reader.reads == 1
     # Solicited, asserted on the post: the lane can settle after the run
     # has closed its scope, where an unsolicited one would show as well.
     assert len(told) == 1 and told[0].solicited and told[0].category == 'Protocol'
 
 
-def test_a_run_that_is_not_a_full_protocol_reads_nothing(tmp_path, monkeypatch, centre_posts):
+def test_a_run_that_is_not_a_full_protocol_reads_nothing(tmp_path, monkeypatch, center_posts):
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
         reader = _Reader(monkeypatch, _facts(internet=True, network=True))
         assert _run(runner, tmp_path, 'start_single_scan').status == 'completed'
@@ -363,7 +363,7 @@ def test_a_run_that_is_not_a_full_protocol_reads_nothing(tmp_path, monkeypatch, 
     assert reader.reads == 0
 
 
-def test_a_run_refused_at_its_start_reads_nothing(tmp_path, monkeypatch, centre_posts):
+def test_a_run_refused_at_its_start_reads_nothing(tmp_path, monkeypatch, center_posts):
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
         reader = _Reader(monkeypatch, _facts(internet=True, network=True))
         free_space_is(monkeypatch, 0)

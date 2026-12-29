@@ -44,7 +44,7 @@ STALL_WINDOW_S = 2.0
 MOVE_TIMEOUT_S = 5.0
 SPAN_UM = 20000.0
 # Where the home left X and Y; every move stays within SPAN_UM of it.
-CENTRE: dict[str, float] = {}
+CENTER: dict[str, float] = {}
 SETTLE_READ_S = 2.0
 
 
@@ -113,8 +113,8 @@ def _progress_holds(session, reads):
     for axis in ('X', 'Y'):
         if motion.axis_limits(axis) is None:
             continue
-        centre = CENTRE[axis]
-        for target in (centre - SPAN_UM, centre + SPAN_UM, centre):
+        center = CENTER[axis]
+        for target in (center - SPAN_UM, center + SPAN_UM, center):
             hold, took, n = _hold_while_moving(motion, reads, axis, target)
             figure(
                 f'{axis} to {target:.0f}: longest hold s / move s / reads',
@@ -147,7 +147,7 @@ def _progress_holds(session, reads):
 def _stop_mid_move(session):
     motion = session.scope.motion
     driver = motion._driver
-    low, target = CENTRE['X'] - SPAN_UM, CENTRE['X'] + SPAN_UM
+    low, target = CENTER['X'] - SPAN_UM, CENTER['X'] + SPAN_UM
     _refuse_unless_z_is_down(motion, 'X')
     _arrive(motion, motion.start_move_xy(x_um=low))
     part_way = low + 0.3 * (target - low)
@@ -211,8 +211,8 @@ def main():
         motion = session.scope.motion
         _arrive(motion, motion.start_move_z(0.0), timeout_s=30.0)
         check('Z is at 0 before any X or Y move', abs(motion.get_current_position('Z')) < 1.0)
-        CENTRE.update({a: motion.get_current_position(a) for a in ('X', 'Y')})
-        figure('X, Y where the home left them um', (round(CENTRE['X']), round(CENTRE['Y'])))
+        CENTER.update({a: motion.get_current_position(a) for a in ('X', 'Y')})
+        figure('X, Y where the home left them um', (round(CENTER['X']), round(CENTER['Y'])))
         with _actual_reads(session.scope.motion._driver) as reads:
             _progress_holds(session, reads)
         _stop_mid_move(session)

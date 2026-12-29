@@ -312,7 +312,7 @@ class TestRejectedSettingRaisesAndKeepsCache:
     the camera streams at the old setting while the cache claims the
     new one -- the silent stale-settings shape."""
 
-    def test_rejected_gain_raises_and_keeps_cache(self, sim_camera, monkeypatch, centre_posts):
+    def test_rejected_gain_raises_and_keeps_cache(self, sim_camera, monkeypatch, center_posts):
         camera, cam = sim_camera
         camera.set_gain_db(2.0)  # establish a known cache value
         monkeypatch.setattr(cam, 'gain', _refused)
@@ -323,11 +323,11 @@ class TestRejectedSettingRaisesAndKeepsCache:
         with pytest.raises(CameraSettingFailedError):
             camera.set_gain_db(7.0)
 
-        captured = [n for n in centre_posts if n.severity == Severity.ERROR]
+        captured = [n for n in center_posts if n.severity == Severity.ERROR]
         assert not captured, 'A confirmed gain rejection is shown by its reporter, not the API'
         assert camera.gain_db == 2.0, 'A rejected gain write must not be recorded in the cache'
 
-    def test_rejected_exposure_raises_and_keeps_cache(self, sim_camera, monkeypatch, centre_posts):
+    def test_rejected_exposure_raises_and_keeps_cache(self, sim_camera, monkeypatch, center_posts):
         camera, cam = sim_camera
         camera.set_exposure_ms(20.0)  # establish a known cache value
         monkeypatch.setattr(cam, 'exposure_t', _refused)
@@ -337,7 +337,7 @@ class TestRejectedSettingRaisesAndKeepsCache:
         with pytest.raises(CameraSettingFailedError):
             camera.set_exposure_ms(50.0)
 
-        captured = [n for n in centre_posts if n.severity == Severity.ERROR]
+        captured = [n for n in center_posts if n.severity == Severity.ERROR]
         assert not captured, 'A confirmed exposure rejection is shown by its reporter, not the API'
         assert camera.exposure_ms == 20.0, (
             'A rejected exposure write must not be recorded in the cache'

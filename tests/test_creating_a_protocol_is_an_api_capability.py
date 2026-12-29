@@ -26,9 +26,9 @@ def _set_acquire(session, **acquire_by_layer):
 
 
 class TestTheSessionBuilds:
-    def test_no_acquiring_layer_is_refused_and_builds_nothing(self, session, centre_posts):
+    def test_no_acquiring_layer_is_refused_and_builds_nothing(self, session, center_posts):
         _set_acquire(session)
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             session.new_protocol()

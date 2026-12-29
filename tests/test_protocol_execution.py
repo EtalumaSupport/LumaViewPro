@@ -731,7 +731,7 @@ class TestARunsSlowVideoSaveIsToldAtItsEnd:
 
     @pytest.mark.slow
     def test_a_wait_past_the_bound_is_told_once_and_rides_the_outcome(
-        self, executor, scope, tmp_path, monkeypatch, centre_posts
+        self, executor, scope, tmp_path, monkeypatch, center_posts
     ):
         import _lumascope.modules.protocol_cleanup as protocol_cleanup
         from _lumascope.modules.protocol_image_writer import ProtocolImageWriter
@@ -773,7 +773,7 @@ class TestARunsSlowVideoSaveIsToldAtItsEnd:
         assert completed
         waited_s = ended['outcome'].video_save_wait_s
         assert waited_s is not None and waited_s > 0.2
-        (told,) = [n for n in centre_posts if n.title == 'Recording Saved Slowly']
+        (told,) = [n for n in center_posts if n.title == 'Recording Saved Slowly']
         assert told.detail.startswith(
             f'Every frame was kept, but the run waited {waited_s:.0f} s at its end'
         )
@@ -787,7 +787,7 @@ class TestARunsLostVideoFramesAreToldOnceAtItsEnd:
 
     @pytest.mark.slow
     def test_two_steps_writes_that_failed_are_told_once_in_the_runs_words(
-        self, executor, scope, tmp_path, monkeypatch, centre_posts
+        self, executor, scope, tmp_path, monkeypatch, center_posts
     ):
         import _lumascope.modules.protocol_recording as protocol_recording
 
@@ -827,7 +827,7 @@ class TestARunsLostVideoFramesAreToldOnceAtItsEnd:
         assert len(manifests) == 2
         assert all(m['write_failures'] > 0 for m in manifests), 'each step must lose a frame'
         selected = sum(m['frames_selected'] for m in manifests)
-        told = [n for n in centre_posts if n.shown and n.title == 'Video Frames Dropped']
+        told = [n for n in center_posts if n.shown and n.title == 'Video Frames Dropped']
         assert len(told) == 1, f'expected one report at the run end, shown: {told}'
         assert told[0].detail.startswith(
             f"{writes['failed']} of {selected} frame(s) in the run's video steps "
@@ -1970,7 +1970,7 @@ class TestDiskSpaceCheck:
     """
 
     def test_low_disk_aborts_image_protocol(
-        self, executor, scope, tmp_path, centre_posts, monkeypatch
+        self, executor, scope, tmp_path, center_posts, monkeypatch
     ):
         """With very low disk space, image capture should abort without hanging,
         ending failed at the disk floor and shown once under its title."""
@@ -1983,7 +1983,7 @@ class TestDiskSpaceCheck:
         assert completed, 'Protocol did not abort within timeout when disk space is low'
         outcome = ended['outcome']
         assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical'), outcome
-        fatal = [(n.category, n.title) for n in centre_posts if n.shown and n.fatal]
+        fatal = [(n.category, n.title) for n in center_posts if n.shown and n.fatal]
         assert fatal == [('Protocol', 'Disk Space Critical')], fatal
 
     def test_disk_check_exception_does_not_crash(self, executor, scope, tmp_path, monkeypatch):
@@ -2354,7 +2354,7 @@ class TestRunReturnValueContract:
         assert executor.run_started_by() is None
 
     def test_dir_setup_failure_fails_at_start_and_recovers(
-        self, executor, scope, tmp_path, monkeypatch, centre_posts
+        self, executor, scope, tmp_path, monkeypatch, center_posts
     ):
         """A run-directory setup failure is a failed-at-start run, not a
         wedge: exactly one user notification, the terminal run_ended
@@ -2364,7 +2364,7 @@ class TestRunReturnValueContract:
 
         protocol = _make_single_step_protocol(color='BF')
 
-        start = len(centre_posts)
+        start = len(center_posts)
         monkeypatch.setattr(
             executor,
             '_create_run_dir',
@@ -2378,7 +2378,7 @@ class TestRunReturnValueContract:
             events=RunEvents(run_ended=lambda ended: completions.append(ended.outcome)),
         )
         executor.start(plan)
-        notified = [n for n in centre_posts[start:] if n.severity == Severity.ERROR]
+        notified = [n for n in center_posts[start:] if n.severity == Severity.ERROR]
         assert len(notified) == 1, (
             'A run that fails at directory setup must notify the user exactly '
             f'once; got {len(notified)}: {notified}'

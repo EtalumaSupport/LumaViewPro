@@ -37,14 +37,14 @@ def _raises(exc):
 
 
 def test_a_homing_fault_is_shown_once_and_the_turret_is_not_moved(
-    session, centre_posts, monkeypatch
+    session, center_posts, monkeypatch
 ):
     turret = []
     fault = HomingFaultError('ALL', 'driver_failed', ('X', 'Y', 'Z', 'T'))
     stand_in_startup_motion(monkeypatch, session, home=_raises(fault), turret=turret.append)
     session.startup_motion()
 
-    assert [(n.severity, n.title, n.detail) for n in centre_posts] == [
+    assert [(n.severity, n.title, n.detail) for n in center_posts] == [
         (
             Severity.ERROR,
             'Motor Command Failed',
@@ -55,17 +55,17 @@ def test_a_homing_fault_is_shown_once_and_the_turret_is_not_moved(
     assert turret == []
 
 
-def test_no_motor_controller_is_shown_once_as_not_connected(session, centre_posts, monkeypatch):
+def test_no_motor_controller_is_shown_once_as_not_connected(session, center_posts, monkeypatch):
     turret = []
     refusal = HardwareCommandRefusedError('not_connected', 'home', missing=MissingPart(Part.MOTOR))
     stand_in_startup_motion(monkeypatch, session, home=_raises(refusal), turret=turret.append)
     session.startup_motion()
 
-    assert [(n.severity, n.title) for n in centre_posts] == [(Severity.WARNING, 'Not Connected')]
+    assert [(n.severity, n.title) for n in center_posts] == [(Severity.WARNING, 'Not Connected')]
     assert turret == []
 
 
-def test_a_busy_refusal_reaches_the_caller(session, centre_posts, monkeypatch):
+def test_a_busy_refusal_reaches_the_caller(session, center_posts, monkeypatch):
     refusal = HardwareCommandRefusedError('scope_held', 'home', 'protocol')
     stand_in_startup_motion(monkeypatch, session, home=_raises(refusal), turret=lambda slot: None)
 

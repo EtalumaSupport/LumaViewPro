@@ -79,7 +79,7 @@ def test_a_board_lost_during_the_wait_raises_board_lost(session, monkeypatch):
     assert motion.get_axis_state('Z') == AxisState.UNKNOWN
 
 
-def test_the_executor_shows_the_failure_in_its_own_words(centre_posts):
+def test_the_executor_shows_the_failure_in_its_own_words(center_posts):
     """Off an executor worker the user reads the error's message, not the
     generic 'did not complete' line that names no axis and no remedy."""
     from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
@@ -96,7 +96,7 @@ def test_the_executor_shows_the_failure_in_its_own_words(centre_posts):
     result, exception = task.run()
     executor._on_task_done(task, result, exception)
 
-    assert [n.detail for n in centre_posts] == [str(MoveFaultError('T', 'faulted'))]
+    assert [n.detail for n in center_posts] == [str(MoveFaultError('T', 'faulted'))]
 
 
 def test_another_axis_timing_out_does_not_fail_an_arrived_move(session, monkeypatch):

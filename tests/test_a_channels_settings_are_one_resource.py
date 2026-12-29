@@ -103,30 +103,30 @@ def test_a_refused_field_is_named_as_the_caller_passed_it(session):
     assert str(not_carried.value).startswith("BF's stim_frequency_hz was not changed: ")
 
 
-def _clamp_notices(centre_posts):
-    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
+def _clamp_notices(center_posts):
+    return [post.detail for post in center_posts if post.reason == ValueClampedNotice.reason]
 
 
-def test_a_sum_above_100_frames_is_stored_at_100_and_told(session, centre_posts):
+def test_a_sum_above_100_frames_is_stored_at_100_and_told(session, center_posts):
     before = session.settings[LED0]['frames_summed']
 
     assert session.set_channel_settings(LED0, frames_summed=150).frames_summed == 100
 
     assert session.settings[LED0]['frames_summed'] == 100
-    (told,) = _clamp_notices(centre_posts)
+    (told,) = _clamp_notices(center_posts)
     assert '405 nm Excitation: frames summed 150 was set to 100' in told
     session.set_channel_settings(LED0, frames_summed=before)
 
 
 def test_an_illumination_above_the_led_board_is_stored_at_its_maximum_and_told(
-    session, centre_posts
+    session, center_posts
 ):
     board_max = session.scope.capabilities.max_led_ma
 
     answered = session.set_channel_settings('BF', gain_db=4.0, illumination_ma=board_max + 1)
 
     assert (answered.gain_db, answered.illumination_ma) == (4.0, board_max)
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(
             ValueClampedNotice(
                 [('BF', 'illumination_ma', board_max + 1.0, float(board_max))], stock_unit()
@@ -135,13 +135,13 @@ def test_an_illumination_above_the_led_board_is_stored_at_its_maximum_and_told(
     ]
 
 
-def test_a_stimulation_current_above_the_led_board_is_stored_at_its_maximum(session, centre_posts):
+def test_a_stimulation_current_above_the_led_board_is_stored_at_its_maximum(session, center_posts):
     board_max = session.scope.capabilities.max_led_ma
 
     session.set_channel_stimulation(STIM_CHANNEL, stim_illumination_ma=board_max + 1)
 
     assert session.channel_settings(STIM_CHANNEL).stim_illumination_ma == board_max
-    (told,) = _clamp_notices(centre_posts)
+    (told,) = _clamp_notices(center_posts)
     assert (
         f'405 nm Excitation: stimulation LED current {board_max + 1} mA '
         f'was set to {board_max} mA' in told
@@ -149,7 +149,7 @@ def test_a_stimulation_current_above_the_led_board_is_stored_at_its_maximum(sess
 
 
 def test_a_gain_and_exposure_past_the_camera_are_stored_and_run_at_its_limits_told_once(
-    session, centre_posts
+    session, center_posts
 ):
     channel = session.shown_channel.channel
     limits = session.scope.camera.setting_limits
@@ -164,7 +164,7 @@ def test_a_gain_and_exposure_past_the_camera_are_stored_and_run_at_its_limits_to
     assert (camera.read_gain_db(), camera.read_exposure_ms()) == pytest.approx(
         (gain_max, exposure_max)
     )
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(
             ValueClampedNotice(
                 [

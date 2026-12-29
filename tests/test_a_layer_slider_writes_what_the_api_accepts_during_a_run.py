@@ -97,7 +97,7 @@ def test_a_display_of_a_step_during_a_run_writes_no_setting(monkeypatch):
     assert writes == []
 
 
-def test_a_refused_slider_write_shows_the_stored_value_again(monkeypatch, centre_posts):
+def test_a_refused_slider_write_shows_the_stored_value_again(monkeypatch, center_posts):
     def _refuse(path, value):
         raise ControlSessionRefusedError('control_session_held', control_session_name='a client')
 
@@ -125,4 +125,4 @@ def test_a_refused_slider_write_shows_the_stored_value_again(monkeypatch, centre
         for slider, text, key, _, _ in _HANDLERS
     }
     assert shown == {key: (value, str(value)) for key, value in _STORED.items()}
-    assert [post.title for post in centre_posts] == [UNDER_CONTROL_TITLE] * len(_HANDLERS)
+    assert [post.title for post in center_posts] == [UNDER_CONTROL_TITLE] * len(_HANDLERS)

@@ -41,12 +41,12 @@ def test_the_z_module_is_the_one_the_microsteps_name_and_none_without_a_z():
     assert set(unit['Axis Offset']) == {'T'}
 
 
-def test_an_image_centre_written_1050_too_high_is_corrected_and_an_unmeasured_one_left_out():
+def test_an_image_center_written_1050_too_high_is_corrected_and_an_unmeasured_one_left_out():
     stated = {(1089, 1069): (39, 19), (46, -31): (46, -31), (1050, 1050): None, (37, -42): None}
     made = {}
     for x, y in stated:
-        centre = _made(ImageCenter={'X': x, 'Y': y}).unit.get('ImageCenter')
-        made[x, y] = centre and (centre['X'], centre['Y'])
+        center = _made(ImageCenter={'X': x, 'Y': y}).unit.get('ImageCenter')
+        made[x, y] = center and (center['X'], center['Y'])
     assert made == stated
 
 

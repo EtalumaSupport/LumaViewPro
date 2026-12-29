@@ -5,7 +5,7 @@ Pins ``qt.panels.capture.StopSign``'s drawing against Kivy's
 (``ui/lumaviewpro.kv``, the STOP's ``canvas.before``): an 8-sided fill
 over its 40 px square with its vertices on the inscribed circle from 22.5
 degrees, so its flat top is 1.5 px below the square's top and its
-diagonal sides 18.5 px from the centre, where a circle reaches 20; the
+diagonal sides 18.5 px from the center, where a circle reaches 20; the
 fill is Kivy's red, its darker red while pressed, its grey while there is
 nothing to stop; a white octagon 2 px inside it. Read from the drawn
 pixels where an octagon and a circle differ. No session: the offscreen
@@ -24,12 +24,12 @@ GREY = QColor('#737373')
 WHITE = QColor('#ffffff')
 
 # Outside the octagon, inside a circle over the same square: the top
-# centre, and a point on the 45-degree line 19.1 px from the centre.
+# center, and a point on the 45-degree line 19.1 px from the center.
 OUTSIDE_THE_SIGN = ((20, 0), (33, 6))
 CORNERS = ((0, 0), (39, 0), (0, 39), (39, 39))
 # Inside the white edge, clear of the text: above it and below it.
 INSIDE = ((20, 8), (20, 32))
-# The white edge's flat top: 16.6 px above the centre.
+# The white edge's flat top: 16.6 px above the center.
 ON_THE_EDGE = ((20, 3),)
 
 

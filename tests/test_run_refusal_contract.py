@@ -296,7 +296,7 @@ def _a_closed_batch_still_writing(*, stuck_write=None):
 
 
 class _WarningsAndErrors:
-    """The warnings and errors the centre posts from the moment this is made, read when asked."""
+    """The warnings and errors the center posts from the moment this is made, read when asked."""
 
     def __init__(self, posts):
         self._posts = posts
@@ -321,9 +321,9 @@ class _WarningsAndErrors:
         return repr(self._seen())
 
 
-def _capture_notifications(centre_posts):
-    """The warnings and errors posted from now on, seen through ``centre_posts``."""
-    return _WarningsAndErrors(centre_posts)
+def _capture_notifications(center_posts):
+    """The warnings and errors posted from now on, seen through ``center_posts``."""
+    return _WarningsAndErrors(center_posts)
 
 
 # ---------------------------------------------------------------------------
@@ -409,13 +409,13 @@ class TestHeadlessRefusalDoesNotHang:
 
 class TestLateFailurePreservesNothingAndLeavesNoOrphan:
     def test_run_dir_init_failure_fails_at_start_no_orphan_dir(
-        self, executor, tmp_path, monkeypatch, centre_posts
+        self, executor, tmp_path, monkeypatch, center_posts
     ):
         _run_to_completion(executor, _make_single_step_protocol(), tmp_path)
         output_dir = tmp_path / 'output'
         listing_after_first = sorted(p.name for p in output_dir.iterdir())
 
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
 
         def _boom():
             raise OSError('protocol file write failed')
@@ -457,12 +457,12 @@ class TestLateFailurePreservesNothingAndLeavesNoOrphan:
         _run_to_completion(executor, _make_single_step_protocol(), tmp_path)
 
     def test_a_run_whose_protocol_copy_cannot_be_written_fails_at_start(
-        self, executor, tmp_path, centre_posts, monkeypatch
+        self, executor, tmp_path, center_posts, monkeypatch
     ):
         """The run's folder holds the protocol it ran; without it the images
         cannot be traced to the steps that took them, so the run does not
         begin. The file system refuses the copy."""
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
         completions = []
         plan = _prepare(
             executor,
@@ -589,9 +589,9 @@ class TestTheCompositeChannelFloor:
         ids=['no_channel', 'one_channel'],
     )
     def test_fewer_than_two_channels_is_refused_and_posts_nothing(
-        self, executor, tmp_path, protocol_factory, centre_posts
+        self, executor, tmp_path, protocol_factory, center_posts
     ):
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             self._prepare_composite(executor, protocol_factory(), tmp_path)
         assert excinfo.value.reason == 'composite_needs_two_channels'
@@ -599,7 +599,7 @@ class TestTheCompositeChannelFloor:
         assert not executor.run_in_progress()
 
     def test_two_transmitted_channels_are_refused_before_any_capture(
-        self, executor, tmp_path, centre_posts
+        self, executor, tmp_path, center_posts
     ):
         # A composite takes one transmitted plane; with BF and PC both set
         # to capture, the run would take both and its composite be refused.
@@ -607,7 +607,7 @@ class TestTheCompositeChannelFloor:
             _make_single_step_protocol(c).step_row(step_index=0).to_dict()
             for c in ('BF', 'PC', LED2)
         ]
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             self._prepare_composite(executor, _build_real_protocol(steps), tmp_path)
         assert excinfo.value.reason == 'composite_two_transmitted_channels'
@@ -952,7 +952,7 @@ class TestTheRefusalFunnel:
 
     @pytest.mark.slow
     def test_each_refusal_reason_is_raised_with_its_reason_and_posts_nothing(
-        self, executor, scope, tmp_path, monkeypatch, centre_posts
+        self, executor, scope, tmp_path, monkeypatch, center_posts
     ):
         scenarios = self._scenarios(executor, scope)
         assert {reason for reason, _ in scenarios} == {
@@ -962,7 +962,7 @@ class TestTheRefusalFunnel:
         }, 'the scenario list and RUNNER_REFUSAL_COVERAGE drifted apart'
         for reason, setup in scenarios:
             with monkeypatch.context() as mp:
-                captured = _capture_notifications(centre_posts)
+                captured = _capture_notifications(center_posts)
                 protocol = setup(mp)
                 try:
                     with pytest.raises(ProtocolRunRefusedError) as excinfo:
@@ -981,7 +981,7 @@ class TestTheRefusalFunnel:
                 )
 
     def test_start_refused_while_recording_holds_activity_claim(
-        self, executor, tmp_path, centre_posts
+        self, executor, tmp_path, center_posts
     ):
         """start()-tier twin of the loop above.
 
@@ -991,7 +991,7 @@ class TestTheRefusalFunnel:
         must not disturb the recording's claim, and the runner must stay
         fully usable once the recording releases it.
         """
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
         plan = _prepare(executor, _make_single_step_protocol(), tmp_path)
         recording = executor._activity_claim.try_claim('recording')
         assert recording
@@ -1019,11 +1019,11 @@ class TestTheRefusalFunnel:
         _run_to_completion(executor, _make_single_step_protocol(), tmp_path)
 
     def test_start_refused_while_a_diagnostic_holds_activity_claim(
-        self, executor, tmp_path, centre_posts
+        self, executor, tmp_path, center_posts
     ):
         """A diagnostic holds the scope the way a run does, so a run start
         during one is refused, names it, and leaves its claim alone."""
-        captured = _capture_notifications(centre_posts)
+        captured = _capture_notifications(center_posts)
         plan = _prepare(executor, _make_single_step_protocol(), tmp_path)
         diagnostic = executor._activity_claim.try_claim('diagnostic')
         assert diagnostic

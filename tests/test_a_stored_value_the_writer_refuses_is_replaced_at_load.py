@@ -127,7 +127,7 @@ def test_a_stored_ceiling_in_range_is_kept(tmp_path):
 
 @pytest.mark.slow
 def test_every_value_one_load_replaced_is_in_one_notice(tmp_path):
-    """The centre shows one notice of a kind at a time: a notice per value
+    """The center shows one notice of a kind at a time: a notice per value
     showed the first and hid the rest. The session the load is handed to
     tells them, once it has a listener."""
     from _lumascope.modules.scope_session import ScopeSession

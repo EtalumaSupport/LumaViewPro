@@ -50,7 +50,7 @@ def session(tmp_path):
 
 
 @pytest.fixture
-def held(session, monkeypatch, centre_posts):
+def held(session, monkeypatch, center_posts):
     """A client holds the scope; every write the window makes would be refused and shown."""
     session.take_control('client')
     stored = []
@@ -76,7 +76,7 @@ def held(session, monkeypatch, centre_posts):
             stage=SimpleNamespace(full_redraw=lambda: redrawn.append('stage')),
         ),
     )
-    yield SimpleNamespace(stored=stored, dispatched=dispatched, posts=centre_posts)
+    yield SimpleNamespace(stored=stored, dispatched=dispatched, posts=center_posts)
     session.remove_settings_listener(stored.append)
 
 

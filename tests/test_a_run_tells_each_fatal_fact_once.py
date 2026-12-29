@@ -44,8 +44,8 @@ def _fatal(reason: str) -> RunEnding:
     return RunEnding('failed', reason, f'the {reason} fact', axes_without_position=lost)
 
 
-def _failed_posts(centre_posts):
-    return [(n.title, n.shown) for n in centre_posts if n.reason in ENDING_TITLES]
+def _failed_posts(center_posts):
+    return [(n.title, n.shown) for n in center_posts if n.reason in ENDING_TITLES]
 
 
 def _logged(caplog, reason):
@@ -145,7 +145,7 @@ def _failed(reason: str, message: str) -> RunEnding:
 
 class TestTheFunnelTellsAsTheLatchSays:
     def test_a_floor_met_by_four_queued_writes_is_shown_once_and_logged_once(
-        self, centre_posts, caplog
+        self, center_posts, caplog
     ):
         writer, _latch, _fatal, force_off = _writer()
 
@@ -153,21 +153,21 @@ class TestTheFunnelTellsAsTheLatchSays:
             for _ in range(4):
                 writer._abort_run_fatal(_failed('disk_space_critical', 'Only 1 MB free.'), 'FileIO')
 
-        assert _failed_posts(centre_posts) == [('Disk Space Critical', True)]
+        assert _failed_posts(center_posts) == [('Disk Space Critical', True)]
         assert len(_logged(caplog, 'disk_space_critical')) == 1
         assert force_off.call_count == 4, 'every entry before the run settles darkens'
 
-    def test_a_stop_then_a_fault_shows_the_fault_once_and_darkens(self, centre_posts):
+    def test_a_stop_then_a_fault_shows_the_fault_once_and_darkens(self, center_posts):
         writer, latch, fatal, force_off = _writer()
         latch.set_if_unset(STOPPED)
 
         writer._abort_run_fatal(_failed('video_writer_died', 'the writer died'), 'Recording')
 
-        assert _failed_posts(centre_posts) == [(ENDING_TITLES['video_writer_died'], True)]
+        assert _failed_posts(center_posts) == [(ENDING_TITLES['video_writer_died'], True)]
         assert fatal.is_set() and force_off.call_count == 1
         assert latch.get() is STOPPED
 
-    def test_two_faults_show_the_first_and_log_the_second_once(self, centre_posts, caplog):
+    def test_two_faults_show_the_first_and_log_the_second_once(self, center_posts, caplog):
         writer, _latch, _fatal, _force_off = _writer()
 
         with caplog.at_level(logging.ERROR, logger=OUTCOMES):
@@ -175,17 +175,17 @@ class TestTheFunnelTellsAsTheLatchSays:
             writer._abort_run_fatal(_failed('disk_space_critical', 'Only 1 MB free.'), 'FileIO')
             writer._abort_run_fatal(_failed('disk_space_critical', 'Only 1 MB free.'), 'FileIO')
 
-        assert _failed_posts(centre_posts) == [(ENDING_TITLES['run_loop_crashed'], True)]
+        assert _failed_posts(center_posts) == [(ENDING_TITLES['run_loop_crashed'], True)]
         assert len(_logged(caplog, 'disk_space_critical')) == 1
 
-    def test_a_fault_after_the_run_settled_is_neither_told_nor_darkened(self, centre_posts, caplog):
+    def test_a_fault_after_the_run_settled_is_neither_told_nor_darkened(self, center_posts, caplog):
         writer, latch, _fatal, force_off = _writer()
         latch.close(RunEnding('completed', 'completed', 'done'))
 
         with caplog.at_level(logging.ERROR, logger=OUTCOMES):
             writer._abort_run_fatal(_failed('disk_space_critical', 'Only 1 MB free.'), 'FileIO')
 
-        assert _failed_posts(centre_posts) == []
+        assert _failed_posts(center_posts) == []
         assert _logged(caplog, 'disk_space_critical') == []
         assert force_off.call_count == 0, 'the run let go of the scope; its LEDs are not its'
 
@@ -194,7 +194,7 @@ class TestTheFunnelTellsAsTheLatchSays:
 
 
 def test_a_floor_met_after_the_run_settled_is_told_once_as_lost_images(
-    tmp_path, monkeypatch, centre_posts, caplog
+    tmp_path, monkeypatch, center_posts, caplog
 ):
     """The disk answers slowly, as a dying disk's might: the run queues its
     writes and settles 'completed' before the first one meets the floor.
@@ -225,7 +225,7 @@ def test_a_floor_met_after_the_run_settled_is_told_once_as_lost_images(
         monkeypatch.setattr(
             common_utils, 'check_disk_space_ok', the_first_readings_find_room(2, slow_floor)
         )
-        start = len(centre_posts)
+        start = len(center_posts)
         steps = [_step(f'C{i}', i, x=20.0 + 5 * i, gain=1.0) for i in range(3)]
         run = runner.start_single_scan(protocol=_protocol(steps), parent_dir=str(tmp_path / 'runs'))
         outcome = run.result(timeout=WAIT_S)
@@ -236,7 +236,7 @@ def test_a_floor_met_after_the_run_settled_is_told_once_as_lost_images(
         # what is read is the run's, up to its last fact.
         told_at = time.monotonic()
 
-    posts = [(n.title, n.shown) for n in centre_posts[start:]]
+    posts = [(n.title, n.shown) for n in center_posts[start:]]
     assert (outcome.status, outcome.reason) == ('completed', 'completed'), outcome
     assert files.status == 'incomplete' and files.not_written_reason == 'write_batch_disk_full'
     assert posts.count((RunImagesNotSavedError.title, True)) == 1, posts
@@ -248,7 +248,7 @@ def test_a_floor_met_after_the_run_settled_is_told_once_as_lost_images(
     )
 
 
-def test_a_crashed_run_loop_is_shown_once(tmp_path, monkeypatch, centre_posts):
+def test_a_crashed_run_loop_is_shown_once(tmp_path, monkeypatch, center_posts):
     """It was latched and logged, and shown to nobody."""
     import _lumascope.modules.protocol_run_loop as prl
 
@@ -258,7 +258,7 @@ def test_a_crashed_run_loop_is_shown_once(tmp_path, monkeypatch, centre_posts):
     # A stand-in by design: no simulated fault escapes the loop's own handlers.
     monkeypatch.setattr(prl.ProtocolRunLoop, '_run_loop_inner', crashes)
     with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
-        start = len(centre_posts)
+        start = len(center_posts)
         run = runner.start_single_scan(
             protocol=_protocol([_step('C1', 0, x=20.0, gain=1.0)]),
             parent_dir=str(tmp_path / 'runs'),
@@ -267,7 +267,7 @@ def test_a_crashed_run_loop_is_shown_once(tmp_path, monkeypatch, centre_posts):
         run.files.result(timeout=WAIT_S)
 
     assert (outcome.status, outcome.reason) == ('failed', 'run_loop_crashed'), outcome
-    shown = [n.title for n in centre_posts[start:] if n.shown and n.fatal]
+    shown = [n.title for n in center_posts[start:] if n.shown and n.fatal]
     assert shown == [ENDING_TITLES['run_loop_crashed']], shown
 
 
@@ -297,7 +297,7 @@ def test_a_cleanup_that_raised_before_its_read_settles_the_fault_not_the_callers
     assert (settled.status, settled.reason) == ('failed', 'disk_space_critical')
 
 
-def test_files_lost_to_a_fault_shown_behind_a_stop_are_not_shown_again(centre_posts):
+def test_files_lost_to_a_fault_shown_behind_a_stop_are_not_shown_again(center_posts):
     """The files report said "already told" only when the run's ending was
     the fault; behind a Stop it was shown a second time."""
     from tests.guards.test_run_ending import _cleanup_stub
@@ -317,4 +317,4 @@ def test_files_lost_to_a_fault_shown_behind_a_stop_are_not_shown_again(centre_po
     )
     batch.when_complete(files_written)
 
-    assert [n.title for n in centre_posts if n.shown] == []
+    assert [n.title for n in center_posts if n.shown] == []

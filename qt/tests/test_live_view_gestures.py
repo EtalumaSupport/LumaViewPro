@@ -75,9 +75,9 @@ def test_one_to_one_shows_one_camera_pixel_on_one_screen_pixel(report):
     assert one['shown_device_w'] == pytest.approx(one['image_w'], rel=1e-6)
 
 
-def test_a_zoom_keys_step_keeps_the_views_centre_and_out_ends_fitted(report):
-    """A zoom key steps as one wheel notch, about the view's centre: the image point there stays
-    there, in and out; zoomed out as far as it goes, the image is fitted, centred."""
+def test_a_zoom_keys_step_keeps_the_views_center_and_out_ends_fitted(report):
+    """A zoom key steps as one wheel notch, about the view's center: the image point there stays
+    there, in and out; zoomed out as far as it goes, the image is fitted, centered."""
     steps = report['zoom_steps']
     zooms = [zoom for zoom, _at in steps]
     assert zooms[:4] == pytest.approx([1.1, 1.21, 1.331, 1.0648])

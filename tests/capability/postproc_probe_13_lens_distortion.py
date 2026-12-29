@@ -14,7 +14,7 @@ along X and along Y in any order.
 
 The report has, for each objective:
 
-* what each set measures: k, the centre with a tilt term and without, how
+* what each set measures: k, the center with a tilt term and without, how
   well they are known, the um per pixel, and whether the set may judge;
 * every value against every set it was not measured from, by the bend it
   leaves along that set's seams;
@@ -121,7 +121,7 @@ def _tile_sets(session, folder):
 
 
 def _lens_words(correction, frame):
-    """k and the centre as a person finds it in the frame: from its top left corner."""
+    """k and the center as a person finds it in the frame: from its top left corner."""
     x, y = correction.cx + (frame[0] - 1) / 2, correction.cy + (frame[1] - 1) / 2
     return f'{correction.k:+.5f} ({x:.0f}, {y:.0f})'
 
@@ -149,12 +149,12 @@ def _measure_set(tiles, args, lines):
     none = li.bend_left(li.UNCORRECTED, seams, tiles.frame)
     facts |= {
         'k': fit.correction.k,
-        'centre_from_middle_px': (fit.correction.cx, fit.correction.cy),
+        'center_from_middle_px': (fit.correction.cx, fit.correction.cy),
         'sd': dataclasses.astuple(fit.sd),
         'own_error_px': measured.own_error_px,
         'with_tilt': {
             'k': tilted.correction.k,
-            'centre_from_middle_px': (tilted.correction.cx, tilted.correction.cy),
+            'center_from_middle_px': (tilted.correction.cx, tilted.correction.cy),
             'tilt_per_half_width': tuple(map(float, tilted.tilt)),
             'bend_from_the_fit_without_px': li.bend_between(
                 tilted.correction, fit.correction, measured.whole_seams, tiles.frame
@@ -221,7 +221,7 @@ def _ruling_value(number, lines_per_mm, stills, args, lines):
         f'\n#### {name}: {objective}, {lines_per_mm:g} lines/mm'
         + ('' if both else ' (one direction of line only)'),
         '',
-        '| fit | k (centre) | um per pixel, each still | file | rotation, deg | residual, px | straight lines, px |',
+        '| fit | k (center) | um per pixel, each still | file | rotation, deg | residual, px | straight lines, px |',
         '|---|---|---|---|---|---|---|',
     ]
     for label, fit in fits.items():
@@ -325,7 +325,7 @@ def main():
             truth, loaded = _synthetic_sets()
 
         header = [
-            '| set | layer | seams / patches | k (centre) | k per mm2, image plane | with a tilt term | own fit known to, px | may judge | left uncorrected, rms / 95 % | left by its own fit | um per pixel by the stage |',
+            '| set | layer | seams / patches | k (center) | k per mm2, image plane | with a tilt term | own fit known to, px | may judge | left uncorrected, rms / 95 % | left by its own fit | um per pixel by the stage |',
             '|' + '---|' * 11,
         ]
         rows, by_objective, names = {}, {}, set()

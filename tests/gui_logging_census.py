@@ -53,7 +53,7 @@ PERSON_EVENTS = (
     # CommitInput's: raised only by a person's edit or Enter, never by a
     # write to the box (ui/ui_helpers.py).
     'on_commit',
-    # A touch on the widget: the live view's click-to-centre binds one.
+    # A touch on the widget: the live view's click-to-center binds one.
     'on_touch_down',
     'on_touch_move',
     'on_touch_up',

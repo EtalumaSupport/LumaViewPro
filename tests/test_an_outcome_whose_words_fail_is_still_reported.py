@@ -39,43 +39,43 @@ class _QuietError(Quiet, Exception):
 FALLBACK = '(its message could not be written: RuntimeError)'
 
 
-def _shown(centre_posts):
+def _shown(center_posts):
     told = {Severity.ERROR, Severity.WARNING}
-    return [(n.severity.name.lower(), n.detail) for n in centre_posts if n.severity in told]
+    return [(n.severity.name.lower(), n.detail) for n in center_posts if n.severity in told]
 
 
 def _logged(caplog):
     return [r.getMessage() for r in caplog.records if r.name == 'LVP.outcomes']
 
 
-def test_a_fault_is_logged_in_words_naming_its_type_and_shown(caplog, centre_posts):
+def test_a_fault_is_logged_in_words_naming_its_type_and_shown(caplog, center_posts):
     with caplog.at_level(logging.DEBUG, logger='LVP.outcomes'):
         notifications.report_outcome(_FaultError(), solicited=True, category='probe')
 
     assert any(f'_FaultError {FALLBACK}' in line for line in _logged(caplog))
-    assert [method for method, _ in _shown(centre_posts)] == ['error']
+    assert [method for method, _ in _shown(center_posts)] == ['error']
 
 
-def test_a_refusal_is_shown_in_words_naming_its_type(caplog, centre_posts):
+def test_a_refusal_is_shown_in_words_naming_its_type(caplog, center_posts):
     with caplog.at_level(logging.DEBUG, logger='LVP.outcomes'):
         notifications.report_outcome(_RefusedError(), solicited=True, category='probe')
 
-    assert _shown(centre_posts) == [('warning', f'_RefusedError {FALLBACK}')]
+    assert _shown(center_posts) == [('warning', f'_RefusedError {FALLBACK}')]
 
 
-def test_a_quiet_outcome_is_logged_in_words_naming_its_type(caplog, centre_posts):
+def test_a_quiet_outcome_is_logged_in_words_naming_its_type(caplog, center_posts):
     with caplog.at_level(logging.DEBUG, logger='LVP.outcomes'):
         notifications.report_outcome(_QuietError(), solicited=True, category='probe')
 
     assert any(f'_QuietError {FALLBACK}' in line for line in _logged(caplog))
-    assert _shown(centre_posts) == []
+    assert _shown(center_posts) == []
 
 
-def test_a_refusal_that_is_only_logged_is_logged_in_words_naming_its_type(caplog, centre_posts):
+def test_a_refusal_that_is_only_logged_is_logged_in_words_naming_its_type(caplog, center_posts):
     with caplog.at_level(logging.DEBUG, logger='LVP.outcomes'):
         notifications.report_outcome(
             _RefusedError(), solicited=True, category='probe', log_only=True
         )
 
     assert any(f'_RefusedError {FALLBACK}' in line for line in _logged(caplog))
-    assert _shown(centre_posts) == []
+    assert _shown(center_posts) == []

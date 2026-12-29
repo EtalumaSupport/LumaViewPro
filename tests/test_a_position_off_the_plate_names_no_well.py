@@ -6,7 +6,7 @@ position, however far off the plate, was named after an edge well: a
 still taken half a plate away was saved as "H12". Within the grid a
 position still names its nearest well, judged by the spacing and not the
 well's diameter; a position more than half a pitch beyond the outer well
-centres is off the grid and names none.
+centers is off the grid and names none.
 """
 
 import pytest
@@ -20,12 +20,12 @@ def plate():
     return WellPlateLoader().get_plate('96 well microplate')
 
 
-def _centre(plate, i, j):
+def _center(plate, i, j):
     return plate.well_position(i, j)
 
 
 def test_a_well_index_off_the_plate_is_refused_as_no_well(plate):
-    # A centre computed past the grid was a position for a well that does not
+    # A center computed past the grid was a position for a well that does not
     # exist; it is refused naming the plate, and every edge well is taken.
     blank = WellPlateLoader().get_plate('Blank')
     wrong = []
@@ -57,7 +57,7 @@ def test_a_position_off_the_plate_is_labelled_as_no_well(plate):
 
 
 def test_the_index_is_plain_ints(plate):
-    i, j = plate.well_index(*_centre(plate, 3, 2))
+    i, j = plate.well_index(*_center(plate, 3, 2))
     assert (type(i), type(j)) == (int, int)
     assert (i, j) == (3, 2)
 
@@ -65,14 +65,14 @@ def test_the_index_is_plain_ints(plate):
 @pytest.mark.parametrize('fraction', [0.0, 0.25, 0.49])
 def test_within_half_a_pitch_of_an_edge_well_names_it(plate, fraction):
     columns = plate.columns
-    x, y = _centre(plate, columns - 1, 0)
+    x, y = _center(plate, columns - 1, 0)
     x += fraction * plate.spacing_x_mm
     assert plate.well_index(x, y) == (columns - 1, 0)
 
 
 @pytest.mark.parametrize('axis', ['x', 'y'])
-def test_more_than_half_a_pitch_beyond_the_outer_centres_names_none(plate, axis):
-    x, y = _centre(plate, 0, 0)
+def test_more_than_half_a_pitch_beyond_the_outer_centers_names_none(plate, axis):
+    x, y = _center(plate, 0, 0)
     pitch = plate.spacing_x_mm if axis == 'x' else plate.spacing_y_mm
     if axis == 'x':
         x -= 0.51 * pitch

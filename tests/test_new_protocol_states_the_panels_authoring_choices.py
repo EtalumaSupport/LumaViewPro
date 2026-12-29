@@ -124,7 +124,7 @@ def test_add_states_the_panels_zstack_choice(monkeypatch):
     assert _drive_add(monkeypatch, use_zstacking=False)['use_zstacking'] is False
 
 
-def test_an_unknown_objective_is_shown_not_raised(monkeypatch, tmp_path, caplog, centre_posts):
+def test_an_unknown_objective_is_shown_not_raised(monkeypatch, tmp_path, caplog, center_posts):
     """The config carries the active objective, which is unknown on an
     unassigned slot and during every turret move. The panel shows the
     Session's reason as a refusal -- a warning, not an error dialog or an
@@ -148,14 +148,14 @@ def test_an_unknown_objective_is_shown_not_raised(monkeypatch, tmp_path, caplog,
     try:
         home_sim_scope(session.scope)
         session.scope.motion.move_turret(2)
-        start = len(centre_posts)
+        start = len(center_posts)
         monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope=session.scope, session=session))
 
         with caplog.at_level(logging.WARNING):
             _Panel('1x1', False).new_protocol()
 
         shown = [
-            (n.title, n.detail) for n in centre_posts[start:] if n.severity == Severity.WARNING
+            (n.title, n.detail) for n in center_posts[start:] if n.severity == Severity.WARNING
         ]
         assert len(shown) == 1, shown
         assert 'slot 2 has no objective assigned' in shown[0][1], shown

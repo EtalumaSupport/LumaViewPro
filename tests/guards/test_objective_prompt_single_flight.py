@@ -371,7 +371,7 @@ class TestTheStartupStepRunsWhenTheObjectiveSettles:
         assert 'startup' in stand.settled
 
     def test_a_box_that_cannot_be_shown_is_reported_and_runs_it_once(
-        self, monkeypatch, popups, session, centre_posts
+        self, monkeypatch, popups, session, center_posts
     ):
         """A fault while the box is built is one reported outcome, the step
         still runs, and the next question still opens a box."""
@@ -386,7 +386,7 @@ class TestTheStartupStepRunsWhenTheObjectiveSettles:
         monkeypatch.setattr(session.scope, 'objective', fails)
         stand = _started(monkeypatch, session)
         assert popups == []
-        assert len(centre_posts) == 1
+        assert len(center_posts) == 1
         assert stand.settled == ['startup']
 
         monkeypatch.setattr(session.scope, 'objective', catalogue)
@@ -395,7 +395,7 @@ class TestTheStartupStepRunsWhenTheObjectiveSettles:
         assert len(popups) == 1
 
     def test_a_raise_applying_the_answer_is_reported_and_the_next_question_opens_a_box(
-        self, monkeypatch, popups, session, centre_posts
+        self, monkeypatch, popups, session, center_posts
     ):
         """The answer is applied after the dismiss, and a failure applying it
         is shown, not raised: it cannot leave the app unable to ask again."""
@@ -407,7 +407,7 @@ class TestTheStartupStepRunsWhenTheObjectiveSettles:
         stand = _started(monkeypatch, session)
         monkeypatch.setattr(session, 'confirm_objective', _boom)
         confirm(popups[0], '10x Oly')
-        assert [(n.severity, n.title) for n in centre_posts] == [
+        assert [(n.severity, n.title) for n in center_posts] == [
             (Severity.ERROR, BoardNoReplyError.title)
         ]
         assert stand.settled == ['startup']

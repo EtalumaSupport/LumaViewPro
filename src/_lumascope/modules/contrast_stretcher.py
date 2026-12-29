@@ -63,7 +63,7 @@ class ContrastStretcher:
         black = float(np.average(self._data['min']))
         span = float(np.average(self._data['range']))
         if span < _MIN_RANGE:
-            # Capped: the window sits on the frame's centre, held inside
+            # Capped: the window sits on the frame's center, held inside
             # full scale, so a dark frame stays dark and a saturated one bright.
             center = black + span / 2
             black = min(max(center - _MIN_RANGE / 2, 0.0), 1.0 - _MIN_RANGE)

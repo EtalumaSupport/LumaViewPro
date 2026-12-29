@@ -220,8 +220,8 @@ _GRID_UM = 128.0
 # One cell per 16000 um^2: the field's density when it was drawn in sensor
 # pixels at the nominal scale, one cell per 4000 pixels.
 _CELLS_PER_GRID = _GRID_UM**2 / 16000.0
-# A cell's radii, and the farthest it reaches past its centre: the largest
-# radius with its membrane, so a cell centred outside a tile still draws
+# A cell's radii, and the farthest it reaches past its center: the largest
+# radius with its membrane, so a cell centered outside a tile still draws
 # the part of it inside.
 _RADIUS_UM = (20.0, 52.0)
 _REACH_UM = 60.0
@@ -438,7 +438,7 @@ class Specimen:
 
         def fixed(xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
             # Stage points as this canvas's fixed-point pixels, cv2's pixel
-            # centres being at whole numbers.
+            # centers being at whole numbers.
             return np.stack(
                 [
                     np.rint((xs / scale - left - 0.5) * _ONE),

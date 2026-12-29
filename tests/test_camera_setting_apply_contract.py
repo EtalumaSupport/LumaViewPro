@@ -93,9 +93,9 @@ def apply_driver(active: bool = True) -> ApplyDriver:
     return ApplyDriver({name: [value] for name, value in GOOD_ROUND.items()}, active=active)
 
 
-def _posted(centre_posts, severity):
+def _posted(center_posts, severity):
     """The (category, title, message) of each post at ``severity``."""
-    return [(n.category, n.title, n.message) for n in centre_posts if n.severity == severity]
+    return [(n.category, n.title, n.message) for n in center_posts if n.severity == severity]
 
 
 def _refused(*_args, **_kwargs):
@@ -103,11 +103,11 @@ def _refused(*_args, **_kwargs):
     raise CameraWriteFailedError('the camera refused the write')
 
 
-def _assert_carries_its_words(rejected, title, in_sentence, centre_posts):
+def _assert_carries_its_words(rejected, title, in_sentence, center_posts):
     """The rejection is shown once, by its reporter, in its own words: the
     setter shows nothing, and the exception carries the title and the
     person's sentence the reporter shows."""
-    shown = _posted(centre_posts, Severity.ERROR) + _posted(centre_posts, Severity.WARNING)
+    shown = _posted(center_posts, Severity.ERROR) + _posted(center_posts, Severity.WARNING)
     assert shown == [], 'the setter must not show the rejection itself; the reporter shows it once'
     assert (rejected.reason, rejected.title) == ('camera_rejected', title)
     assert in_sentence in str(rejected), str(rejected)
@@ -116,7 +116,7 @@ def _assert_carries_its_words(rejected, title, in_sentence, centre_posts):
 # --- A. Rejection is loud ----------------------------------------------------
 
 
-def test_set_frame_size_rejection_raises_and_preserves_cache(centre_posts):
+def test_set_frame_size_rejection_raises_and_preserves_cache(center_posts):
     driver = apply_driver()
     camera = _build_camera(driver)  # populate caches 1936x1216
     driver.apply_frame_size = _refused
@@ -127,14 +127,14 @@ def test_set_frame_size_rejection_raises_and_preserves_cache(centre_posts):
     assert excinfo.value.setting == 'frame_size'
     assert excinfo.value.requested == {'width': 1900, 'height': 1900}
     _assert_carries_its_words(
-        excinfo.value, 'Camera Setting Not Applied', '1900x1900', centre_posts
+        excinfo.value, 'Camera Setting Not Applied', '1900x1900', center_posts
     )
     assert camera.frame_size.to_dict() == {'width': 1936, 'height': 1216}, (
         'a rejected resize must leave the cache at the geometry the hardware still holds'
     )
 
 
-def test_set_binning_rejection_raises_and_preserves_cache(centre_posts):
+def test_set_binning_rejection_raises_and_preserves_cache(center_posts):
     driver = apply_driver()
     camera = _build_camera(driver)  # populate caches binning 2
     driver.apply_binning = _refused
@@ -144,14 +144,14 @@ def test_set_binning_rejection_raises_and_preserves_cache(centre_posts):
 
     assert excinfo.value.setting == 'binning'
     assert excinfo.value.requested == 4
-    _assert_carries_its_words(excinfo.value, 'Camera Setting Not Applied', '4x4', centre_posts)
+    _assert_carries_its_words(excinfo.value, 'Camera Setting Not Applied', '4x4', center_posts)
     assert camera.binning == 2, (
         'a rejected binning must not commit the requested factor -- '
         'scale-bar / FOV math reads this value'
     )
 
 
-def test_set_pixel_format_rejection_raises_and_preserves_cache(centre_posts):
+def test_set_pixel_format_rejection_raises_and_preserves_cache(center_posts):
     driver = apply_driver()
     camera = _build_camera(driver)  # populate caches 'Mono12'
     driver.apply_pixel_format = _refused
@@ -161,11 +161,11 @@ def test_set_pixel_format_rejection_raises_and_preserves_cache(centre_posts):
 
     assert excinfo.value.setting == 'pixel_format'
     assert excinfo.value.requested == 'Mono8'
-    _assert_carries_its_words(excinfo.value, 'Camera Setting Not Applied', 'Mono8', centre_posts)
+    _assert_carries_its_words(excinfo.value, 'Camera Setting Not Applied', 'Mono8', center_posts)
     assert camera.pixel_format == 'Mono12'
 
 
-def test_a_reported_rejection_is_shown_once_in_its_own_words(centre_posts):
+def test_a_reported_rejection_is_shown_once_in_its_own_words(center_posts):
     # The end of the flight: the reporter shows the setter's rejection once,
     # as a fault under the setter's title and in its sentence -- not the
     # generic sentence an untyped fault gets -- and nothing else shows it.
@@ -177,23 +177,23 @@ def test_a_reported_rejection_is_shown_once_in_its_own_words(centre_posts):
     with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_binning', 4)
 
-    centre = NotificationCenter(dedup_window_s=10.0)
+    center = NotificationCenter(dedup_window_s=10.0)
     shown = []
-    centre.add_listener(shown.append, min_severity=Severity.INFO)
-    centre.report_outcome(excinfo.value, solicited=True, category='BINNING')
-    centre.report_outcome(excinfo.value, solicited=True, category='BINNING')
+    center.add_listener(shown.append, min_severity=Severity.INFO)
+    center.report_outcome(excinfo.value, solicited=True, category='BINNING')
+    center.report_outcome(excinfo.value, solicited=True, category='BINNING')
 
     assert [(n.severity, n.title, n.detail) for n in shown] == [
         (Severity.ERROR, 'Camera Setting Not Applied', str(excinfo.value))
     ]
     assert '4x4' in shown[0].detail
-    assert _posted(centre_posts, Severity.ERROR) == [], 'the setter showed it as well'
+    assert _posted(center_posts, Severity.ERROR) == [], 'the setter showed it as well'
 
 
 # --- B. Delivered geometry returned -------------------------------------------
 
 
-def test_set_frame_size_returns_delivered_geometry_and_caches_it(centre_posts):
+def test_set_frame_size_returns_delivered_geometry_and_caches_it(center_posts):
     # The driver clamps/snaps the request to its legal grid; the caller
     # receives the geometry actually in effect, and the cache matches it.
     driver = apply_driver()
@@ -204,13 +204,13 @@ def test_set_frame_size_returns_delivered_geometry_and_caches_it(centre_posts):
 
     assert delivered == {'width': 1896, 'height': 1900}
     assert camera.frame_size.to_dict() == {'width': 1896, 'height': 1900}
-    assert _posted(centre_posts, Severity.ERROR) == []
+    assert _posted(center_posts, Severity.ERROR) == []
 
 
 # --- C. Driver-raise paths -----------------------------------------------------
 
 
-def test_set_binning_driver_raise_becomes_typed_rejection(centre_posts):
+def test_set_binning_driver_raise_becomes_typed_rejection(center_posts):
     driver = apply_driver()
     camera = _build_camera(driver)
 
@@ -229,12 +229,12 @@ def test_set_binning_driver_raise_becomes_typed_rejection(centre_posts):
     # which the reporter's log line carries.
     assert str(excinfo.value.__cause__) == 'SDK sulked'
     _assert_carries_its_words(
-        excinfo.value, 'Camera Setting Not Applied', 'did not accept', centre_posts
+        excinfo.value, 'Camera Setting Not Applied', 'did not accept', center_posts
     )
     assert camera.binning == 2  # prior factor intact
 
 
-def test_set_pixel_format_driver_raise_becomes_typed_rejection(centre_posts):
+def test_set_pixel_format_driver_raise_becomes_typed_rejection(center_posts):
     driver = apply_driver()
     camera = _build_camera(driver)
 
@@ -248,7 +248,7 @@ def test_set_pixel_format_driver_raise_becomes_typed_rejection(centre_posts):
 
     assert str(excinfo.value.__cause__) == 'SDK sulked'
     _assert_carries_its_words(
-        excinfo.value, 'Camera Setting Not Applied', 'did not accept', centre_posts
+        excinfo.value, 'Camera Setting Not Applied', 'did not accept', center_posts
     )
     assert camera.pixel_format == 'Mono12'
 
@@ -262,7 +262,7 @@ def _refused_for_the_camera(apply) -> None:
     assert exc.value.missing == MissingPart(Part.CAMERA)
 
 
-def test_absent_camera_setters_are_refused_and_post_nothing(centre_posts):
+def test_absent_camera_setters_are_refused_and_post_nothing(center_posts):
     camera = _build_camera(None)
 
     _refused_for_the_camera(lambda: _apply(camera, 'set_frame_size', 1900, 1900))
@@ -270,14 +270,14 @@ def test_absent_camera_setters_are_refused_and_post_nothing(centre_posts):
     _refused_for_the_camera(lambda: _apply(camera, 'set_pixel_format', 'Mono8'))
 
     # Reporting the refusal is the caller's: the API posts nothing.
-    assert _posted(centre_posts, Severity.WARNING) == []
+    assert _posted(center_posts, Severity.WARNING) == []
     # Nothing recorded in the cache: every entry still holds its seed.
     assert camera.frame_size is None
     assert camera.binning is None
     assert camera.pixel_format is None
 
 
-def test_inactive_driver_setters_are_refused_without_reaching_driver(centre_posts):
+def test_inactive_driver_setters_are_refused_without_reaching_driver(center_posts):
     # The presence question reads driver.active too: an inactive driver used
     # to fall through to the driver's own False (and set_binning then
     # treated it as a live rejection).
@@ -292,7 +292,7 @@ def test_inactive_driver_setters_are_refused_without_reaching_driver(centre_post
     _refused_for_the_camera(lambda: _apply(camera, 'set_binning', 2))
     _refused_for_the_camera(lambda: _apply(camera, 'set_pixel_format', 'Mono8'))
     assert reached == [], 'an inactive driver must never receive the apply'
-    assert _posted(centre_posts, Severity.WARNING) == []
+    assert _posted(center_posts, Severity.WARNING) == []
 
 
 # --- F. initialize persisted-binning reconciliation ------------------------------
@@ -402,22 +402,22 @@ def test_initialize_refits_persisted_frame_at_reconciled_binning(monkeypatch):
     assert frames == [(3840, 2160)], frames
 
 
-def test_initialize_reconciliation_fires_exactly_one_user_warning(monkeypatch, centre_posts):
+def test_initialize_reconciliation_fires_exactly_one_user_warning(monkeypatch, center_posts):
     # The reconciliation is user-visible, not just a log line: the saved
     # binning silently coming up different needs a popup naming the fix
     # (pick a binning in Microscope Settings to update the saved value).
     from _lumascope.modules.exceptions import BinningSubstitutedNotice
 
     _drive_initialize(_init_config(8), monkeypatch)
-    substituted = [n for n in centre_posts if n.reason == BinningSubstitutedNotice.reason]
-    assert len(substituted) == 1, centre_posts
+    substituted = [n for n in center_posts if n.reason == BinningSubstitutedNotice.reason]
+    assert len(substituted) == 1, center_posts
 
 
-def test_initialize_supported_binning_fires_no_reconciliation_warning(monkeypatch, centre_posts):
+def test_initialize_supported_binning_fires_no_reconciliation_warning(monkeypatch, center_posts):
     from _lumascope.modules.exceptions import BinningSubstitutedNotice
 
     _drive_initialize(_init_config(2), monkeypatch)
-    assert not any(n.reason == BinningSubstitutedNotice.reason for n in centre_posts), centre_posts
+    assert not any(n.reason == BinningSubstitutedNotice.reason for n in center_posts), center_posts
 
 
 def test_initialize_without_camera_skips_reconciliation_quietly(monkeypatch):

@@ -59,7 +59,7 @@ def _write_set(folder: pathlib.Path, pictures: dict[str, np.ndarray]) -> str:
 
 
 def _covering(picture: np.ndarray, h: int, w: int) -> np.ndarray:
-    """``picture`` as it covers an ``h`` x ``w`` frame: its centre cut to the frame's shape, then scaled."""
+    """``picture`` as it covers an ``h`` x ``w`` frame: its center cut to the frame's shape, then scaled."""
     ph, pw = picture.shape
     if pw / ph > w / h:
         keep = round(ph * w / h)

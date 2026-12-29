@@ -336,8 +336,8 @@ class AutofocusRunner:
 
     def _calculate_params(self, objective_id: str, center: float, from_the_floor: bool):
         # Where the run found the stage, which a sweep that chooses no focus
-        # puts it back to. Not the centre: a z-stack sweeps from its first
-        # slice, centred on its reference slice.
+        # puts it back to. Not the center: a z-stack sweeps from its first
+        # slice, centered on its reference slice.
         found_z = self._scope.motion.get_current_position('Z')
 
         numbers = (
@@ -1217,7 +1217,7 @@ class AutofocusRunner:
             self._best_focus_position = float(best_focus_position)
             return
 
-        # The next window is centred on the highest usable score so far, a
+        # The next window is centered on the highest usable score so far, a
         # tie going to the earliest point swept. A pass that ends with no
         # usable score anywhere has nothing to aim the next one with.
         usable = [d for d in self._af_data_full if _is_usable(d['score'])]

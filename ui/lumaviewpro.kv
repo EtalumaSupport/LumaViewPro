@@ -8,7 +8,7 @@
 #:import STIM_PULSE_COUNT_RANGE _lumascope.modules.settings_paths.STIM_PULSE_COUNT_RANGE
 #:import COMPOSITE_THRESHOLD_RANGE _lumascope.modules.settings_paths.COMPOSITE_THRESHOLD_RANGE
 #:import SUM_COUNT_RANGE _lumascope.modules.finite_number.SUM_COUNT_RANGE
-# The share of its row that a button or box alone in that row takes, centred.
+# The share of its row that a button or box alone in that row takes, centered.
 #:set NARROW_WIDTH 0.6
 # The label column of a channel slider row (illumination, stimulation, camera, video).
 #:set SLIDER_LABEL_WIDTH '70dp'
@@ -50,7 +50,7 @@
 # GLOBAL WIDGET STYLES
 # -----------------------
 # Rounded button -- use in place of Button for text buttons. Kivy draws a
-# label's texture at its full width, centred, with no clipping, so a text
+# label's texture at its full width, centered, with no clipping, so a text
 # wider than its button runs over the edges; text_size wraps it inside the
 # button instead, and halign must be stated because a given text_size
 # otherwise renders flush left. The same for the toggle below.
@@ -161,14 +161,14 @@
     background_color: 0, 0, 0, 0
     # The arrow below is painted into the widget's own right edge, so the text
     # has to be kept out of that gutter -- Kivy draws a Label's texture at full
-    # texture_size centred on the widget, with no clipping, so an over-wide
+    # texture_size centered on the widget, with no clipping, so an over-wide
     # selection otherwise spills past both edges and straight over the arrow.
     # All four properties are load-bearing together: text_size alone wraps onto
     # a second line in a single-line-high box; shorten does nothing unless
     # text_size[0] is set; and halign must be stated because once text_size is
     # given the texture is that wide and the default 'auto' renders flush left,
     # which would shift every short selection ('TIFF', 'mp4', '1x1') sideways.
-    # The reserve is twice the dp(20) gutter because the texture is centred.
+    # The reserve is twice the dp(20) gutter because the texture is centered.
     text_size: self.width - dp(44), None
     shorten: True
     shorten_from: 'right'
@@ -263,7 +263,7 @@
                 size: self.size
 
     # Says a home holds the scope, over the middle of the window; hidden
-    # otherwise. pos_hint, not center: the layout re-centres it whenever its
+    # otherwise. pos_hint, not center: the layout re-centers it whenever its
     # size changes, where a bound center is applied once, before the label
     # has measured its text, and the box then grows from that left edge.
     HomingBanner:
@@ -400,7 +400,7 @@
         # The red STOP: halts the stage and ends whatever is driving it,
         # through the API's one stop. The last of the camera row, an icon's
         # width (40 dp) past the others, so it reads apart from them and a
-        # press meant for 1:1 lands on nothing. The row is centred and sized
+        # press meant for 1:1 lands on nothing. The row is centered and sized
         # to its buttons (445 dp); in a window too narrow for that between
         # the two side panels, its ends draw over the panels' edges, since it
         # is declared after them. Declared after the homing banner too, so
@@ -844,7 +844,7 @@
 				disabled: (not self.visible) or app.lock.controls_locked
 				visible: True
 				spacing: '5dp'
-				# A horizontal row ignores center_x, so its padding centres the button.
+				# A horizontal row ignores center_x, so its padding centers the button.
 				padding: [self.width * (1 - NARROW_WIDTH) / 2, 0]
 				RoundedButton:
 					id: reset_turret_objective_btn
@@ -1015,7 +1015,7 @@
 				size_hint_y: None
 				height: '30dp'
 				spacing: '5dp'
-				# A horizontal row ignores center_x, so its padding centres the button.
+				# A horizontal row ignores center_x, so its padding centers the button.
 				padding: [self.width * (1 - NARROW_WIDTH) / 2, 0]
 
 				# HOME STAGE

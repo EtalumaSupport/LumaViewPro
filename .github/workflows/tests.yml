@@ -18,7 +18,7 @@
 # nightly run them on each Python from 3.12 to 3.14: `nightly.yml` on main
 # calls this file once per live line with its ref, because GitHub schedules
 # only from the default branch. A slow, shared runner is where timing races
-# show (a z-stack's autofocus centred on the floor, 2026-11-02, was found only
+# show (a z-stack's autofocus centered on the floor, 2026-11-02, was found only
 # here). A failed run emails the pusher.
 #
 # FIRST-RUN RISK, named in advance so a red first run is diagnosed rather than

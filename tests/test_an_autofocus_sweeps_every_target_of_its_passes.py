@@ -86,7 +86,7 @@ def swept(tmp_path_factory):
 
     The scope reads a copy of the shipped data with the equal-steps
     objective added, as bring-up reads an installation's. The score is a
-    stand-in by design: a Gaussian in Z centred just off the start, wide
+    stand-in by design: a Gaussian in Z centered just off the start, wide
     enough that every pass's peak sits inside its window, so no pass
     extends and the points counted are the targets the pass asked for.
     """
@@ -112,14 +112,14 @@ def swept(tmp_path_factory):
         with pytest.MonkeyPatch.context() as mp:
             for numbers, objective in by_numbers.items():
                 half_range, _step_max, step_min = numbers
-                centre = START_Z_UM + 0.37 * step_min
+                center = START_Z_UM + 0.37 * step_min
                 width = half_range / 4
                 zs = []
 
-                def score(image, centre=centre, width=width, zs=zs):
+                def score(image, center=center, width=width, zs=zs):
                     z = scope.motion.get_current_position('Z')
                     zs.append(z)
-                    return 1e7 * math.exp(-(((z - centre) / width) ** 2) / 2)
+                    return 1e7 * math.exp(-(((z - center) / width) ** 2) / 2)
 
                 mp.setattr('_lumascope.modules.autofocus_functions.autofocus_score', score)
                 park_z(scope, START_Z_UM)

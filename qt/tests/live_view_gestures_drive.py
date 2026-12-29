@@ -168,7 +168,7 @@ def main() -> None:
             'image_w': live_view.image_size[0],
             'shown_device_w': fitted_w * live_view.zoom * live_view.devicePixelRatioF(),
         }
-        # A zoom key's step: about the view's centre, the image point there staying there.
+        # A zoom key's step: about the view's center, the image point there staying there.
         live_view.fit()
         corner = QPointF(live_view.width() * 0.8, live_view.height() * 0.3)
         QApplication.sendEvent(

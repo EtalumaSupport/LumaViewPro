@@ -146,7 +146,7 @@ def test_a_defect_in_a_step_leaves_as_itself():
 
 
 @pytest.mark.slow
-def test_an_fx2_step_not_taken_is_named_and_the_scope_comes_up(monkeypatch, centre_posts):
+def test_an_fx2_step_not_taken_is_named_and_the_scope_comes_up(monkeypatch, center_posts):
     """A start-up gain write the FX2 camera did not take used to raise out of
     connect(), so the LS620 came up with no camera; now the exposure step
     still runs, the gain alone is named, and bring-up tells it once."""
@@ -173,22 +173,22 @@ def test_an_fx2_step_not_taken_is_named_and_the_scope_comes_up(monkeypatch, cent
         assert isinstance(cam, FX2Camera)
         assert s.scope.camera_connected
         assert cam.config_not_applied == ('gain 0 dB',)
-        notices = [n for n in centre_posts if n.reason == 'camera_config_not_applied']
-        assert len(notices) == 1, centre_posts
+        notices = [n for n in center_posts if n.reason == 'camera_config_not_applied']
+        assert len(notices) == 1, center_posts
         assert 'gain 0 dB' in notices[0].detail
     finally:
         s.shutdown()
 
 
-def test_bring_up_reports_the_steps_not_taken_once(monkeypatch, tmp_path, centre_posts):
+def test_bring_up_reports_the_steps_not_taken_once(monkeypatch, tmp_path, center_posts):
     # A stand-in by design: the simulated camera's connect-time configuration
     # cannot be made to fail (a simulator gap), so its account is set.
     monkeypatch.setattr(SimulatedCamera, 'config_not_applied', ('gain 0 dB',))
 
     s = _bring_up(monkeypatch, tmp_path, microscope='LS850T')
     try:
-        notices = [n for n in centre_posts if n.reason == 'camera_config_not_applied']
-        assert len(notices) == 1, centre_posts
+        notices = [n for n in center_posts if n.reason == 'camera_config_not_applied']
+        assert len(notices) == 1, center_posts
         assert notices[0].title == 'Camera Configuration Incomplete'
         assert 'gain 0 dB' in notices[0].detail
     finally:

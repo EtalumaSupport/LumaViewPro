@@ -24,11 +24,11 @@ from _lumascope.modules.lumascope_api.camera import CameraSettingsInEffect
 from tests.scope_fakes import set_camera_limits, stock_unit
 
 
-def _clamp_notices(centre_posts):
-    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
+def _clamp_notices(center_posts):
+    return [post.detail for post in center_posts if post.reason == ValueClampedNotice.reason]
 
 
-def test_a_gain_above_the_maximum_is_set_at_it_and_told(sim_camera, centre_posts):
+def test_a_gain_above_the_maximum_is_set_at_it_and_told(sim_camera, center_posts):
     camera, cam = sim_camera
     maximum = camera.setting_limits.max_gain_db
 
@@ -36,13 +36,13 @@ def test_a_gain_above_the_maximum_is_set_at_it_and_told(sim_camera, centre_posts
 
     assert cam.get_gain() == pytest.approx(maximum)
     assert camera.gain_db == pytest.approx(maximum)
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(ValueClampedNotice([('camera', 'gain_db', maximum + 5.0, maximum)], stock_unit()))
     ]
 
 
 def test_a_gain_below_a_declared_floor_is_raised_to_it_and_told(
-    sim_camera, centre_posts, monkeypatch
+    sim_camera, center_posts, monkeypatch
 ):
     camera, cam = sim_camera
     set_camera_limits(monkeypatch, camera._scope, min_gain_db=2.0)
@@ -50,24 +50,24 @@ def test_a_gain_below_a_declared_floor_is_raised_to_it_and_told(
     assert camera.set_gain_db(1.0) == pytest.approx(2.0)
 
     assert cam.get_gain() == pytest.approx(2.0)
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(ValueClampedNotice([('camera', 'gain_db', 1.0, 2.0)], stock_unit()))
     ]
 
 
-def test_an_exposure_above_the_maximum_is_set_at_it_and_told(sim_camera, centre_posts):
+def test_an_exposure_above_the_maximum_is_set_at_it_and_told(sim_camera, center_posts):
     camera, cam = sim_camera
     maximum = camera.setting_limits.max_exposure_ms
 
     assert camera.set_exposure_ms(maximum * 3) == pytest.approx(maximum)
 
     assert cam.get_exposure_t() == pytest.approx(maximum)
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(ValueClampedNotice([('camera', 'exposure_ms', maximum * 3, maximum)], stock_unit()))
     ]
 
 
-def test_an_exposure_under_the_floor_is_raised_to_it_and_told(sim_camera, centre_posts):
+def test_an_exposure_under_the_floor_is_raised_to_it_and_told(sim_camera, center_posts):
     camera, cam = sim_camera
     floor = camera.setting_limits.min_exposure_ms
     assert floor is not None and floor > 0.001, 'the test needs a camera with a floor'
@@ -75,12 +75,12 @@ def test_an_exposure_under_the_floor_is_raised_to_it_and_told(sim_camera, centre
     assert camera.set_exposure_ms(0.001) == pytest.approx(floor)
 
     assert cam.get_exposure_t() == pytest.approx(floor)
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(ValueClampedNotice([('camera', 'exposure_ms', 0.001, floor)], stock_unit()))
     ]
 
 
-def test_an_undeclared_floor_narrows_nothing(sim_camera, centre_posts, monkeypatch):
+def test_an_undeclared_floor_narrows_nothing(sim_camera, center_posts, monkeypatch):
     """A camera that declares no floor: the camera takes what it is given,
     and nothing is told."""
     camera, cam = sim_camera
@@ -90,19 +90,19 @@ def test_an_undeclared_floor_narrows_nothing(sim_camera, centre_posts, monkeypat
     camera.set_exposure_ms(0.001)
 
     assert cam.get_exposure_t() == 0.001
-    assert _clamp_notices(centre_posts) == []
+    assert _clamp_notices(center_posts) == []
 
 
-def test_a_value_in_range_is_applied_and_nothing_is_told(sim_camera, centre_posts):
+def test_a_value_in_range_is_applied_and_nothing_is_told(sim_camera, center_posts):
     camera, _cam = sim_camera
     maximum = camera.setting_limits.max_gain_db
 
     assert camera.set_gain_db(maximum) == pytest.approx(maximum)
 
-    assert _clamp_notices(centre_posts) == []
+    assert _clamp_notices(center_posts) == []
 
 
-def test_the_layer_apply_clamps_both_values_in_one_notice(sim_scope, centre_posts):
+def test_the_layer_apply_clamps_both_values_in_one_notice(sim_scope, center_posts):
     """``apply`` is a public door to the same gain and exposure, so it holds
     them to the same range, answers the values in effect as its record, and
     tells both in the one notice of its call."""
@@ -115,7 +115,7 @@ def test_the_layer_apply_clamps_both_values_in_one_notice(sim_scope, centre_post
         gain_db=pytest.approx(limits.max_gain_db),
         exposure_ms=pytest.approx(limits.max_exposure_ms),
     )
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(
             ValueClampedNotice(
                 [
@@ -128,20 +128,20 @@ def test_the_layer_apply_clamps_both_values_in_one_notice(sim_scope, centre_post
     ]
 
 
-def test_a_black_level_above_the_range_is_set_at_it_and_told(sim_scope, centre_posts):
+def test_a_black_level_above_the_range_is_set_at_it_and_told(sim_scope, center_posts):
     camera = sim_scope.camera
     high = camera.read_black_level_range().max
 
     assert camera.set_black_level(high + 10.0) == high
 
     assert camera.read_black_level() == high
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(ValueClampedNotice([('camera', 'black_level', high + 10.0, high)], stock_unit()))
     ]
 
 
 def test_a_value_no_range_makes_sense_of_is_refused_and_nothing_is_sent(
-    sim_scope, centre_posts, monkeypatch
+    sim_scope, center_posts, monkeypatch
 ):
     """Each raw door refuses a value that is not a finite number, an exposure
     of zero or below, and a gain or black level below zero, before the
@@ -174,7 +174,7 @@ def test_a_value_no_range_makes_sense_of_is_refused_and_nothing_is_sent(
 
     assert wrong == []
     assert sent == [], 'a refused value reaches no camera'
-    assert _clamp_notices(centre_posts) == []
+    assert _clamp_notices(center_posts) == []
 
 
 @pytest.mark.parametrize(
@@ -183,7 +183,7 @@ def test_a_value_no_range_makes_sense_of_is_refused_and_nothing_is_sent(
     ids=['gain', 'exposure'],
 )
 def test_a_clamped_value_the_camera_took_but_could_not_read_back_is_told(
-    sim_scope, centre_posts, node, setter, past
+    sim_scope, center_posts, node, setter, past
 ):
     # parametrize-justified: each fault is armed on its own camera node.
     # The write lands and answers nothing, and the read after it fails, so
@@ -198,6 +198,6 @@ def test_a_clamped_value_the_camera_took_but_could_not_read_back_is_told(
     assert getattr(camera, setter)(asked) is None
 
     setting = 'gain_db' if node == 'gain' else 'exposure_ms'
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(ValueClampedNotice([('camera', setting, asked, maximum)], stock_unit()))
     ]

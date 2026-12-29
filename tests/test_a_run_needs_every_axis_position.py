@@ -62,10 +62,10 @@ def session_factory(tmp_path):
         session.shutdown()
 
 
-def _notices(centre_posts):
+def _notices(center_posts):
     """Every notification posted at a level the user is told at, as (title, message)."""
     told = {Severity.INFO, Severity.WARNING, Severity.ERROR, Severity.CRITICAL}
-    return [(n.title, n.detail) for n in centre_posts if n.severity in told]
+    return [(n.title, n.detail) for n in center_posts if n.severity in told]
 
 
 def _drop_board_writes(session, prefix, which):
@@ -167,7 +167,7 @@ def test_only_a_position_refusal_names_axes():
 
 class TestARunCannotStartWithoutEveryPosition:
     def test_an_unhomed_scope_is_refused_naming_its_axes_and_nothing_moves(
-        self, session_factory, tmp_path, centre_posts
+        self, session_factory, tmp_path, center_posts
     ):
         session = session_factory()
         moves = _record_moves(session)
@@ -180,7 +180,7 @@ class TestARunCannotStartWithoutEveryPosition:
         assert 'The X, Y and Z positions are unknown' in excinfo.value.message
         assert 'Please home the scope' in excinfo.value.message
         assert moves == [], 'a refused run must not move the stage'
-        assert _notices(centre_posts) == [], "raised for the caller's boundary to report"
+        assert _notices(center_posts) == [], "raised for the caller's boundary to report"
 
     def test_an_unknown_turret_slot_is_refused_naming_t(self, session_factory, tmp_path):
         session = session_factory(
@@ -231,7 +231,7 @@ class TestARunCannotStartWithoutEveryPosition:
 
 class TestALostPositionEndsTheRunOnce:
     def test_a_move_the_board_never_answered_ends_the_run_naming_the_axis(
-        self, session_factory, tmp_path, centre_posts
+        self, session_factory, tmp_path, center_posts
     ):
         session = session_factory()
         home_sim_scope(session.scope)
@@ -243,15 +243,15 @@ class TestALostPositionEndsTheRunOnce:
         assert outcome.axes_without_position == {'X': AxisState.UNKNOWN}
         assert 'the X position is unknown' in outcome.message
         assert 'Please home the scope' in outcome.message
-        endings = [title for title, _ in _notices(centre_posts) if title == outcome.title]
+        endings = [title for title, _ in _notices(center_posts) if title == outcome.title]
         assert endings == [outcome.title], 'the ending is shown once'
-        assert not any('USB' in message for _, message in _notices(centre_posts)), (
+        assert not any('USB' in message for _, message in _notices(center_posts)), (
             'a lost position is not a cable fault'
         )
 
     @pytest.mark.parametrize('which', [3, 6])
     def test_a_z_lost_during_autofocus_saves_no_image(
-        self, session_factory, tmp_path, centre_posts, which
+        self, session_factory, tmp_path, center_posts, which
     ):
         session = session_factory(BF={'autofocus': True})
         home_sim_scope(session.scope)
@@ -269,7 +269,7 @@ class TestALostPositionEndsTheRunOnce:
         # The ending sends the user to home; a restore notice on the lost Z
         # would only tell the loss again.
         assert 'Please home the scope' in outcome.message
-        titles = [title for title, _ in _notices(centre_posts)]
+        titles = [title for title, _ in _notices(center_posts)]
         assert 'Z Position Not Restored' not in titles, titles
 
     def test_a_position_lost_between_scans_ends_the_run_before_the_period(

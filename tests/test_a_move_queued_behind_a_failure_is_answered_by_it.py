@@ -57,16 +57,16 @@ def _from_a_window(scope, call, label):
     return gui_request.submit_reported(call, None, label, lane=scope.motion_lane())
 
 
-def _shown(centre_posts):
+def _shown(center_posts):
     """Every post the person is shown, by its request's label and severity."""
-    return [(n.category, n.severity) for n in centre_posts]
+    return [(n.category, n.severity) for n in center_posts]
 
 
 def _move_z_from_a_window(scope, z_um):
     return _from_a_window(scope, lambda: scope.motion.start_move_z(z_um), 'MOVE_Z')
 
 
-def test_requests_queued_behind_the_persons_failed_move_are_answered_by_it(scope, centre_posts):
+def test_requests_queued_behind_the_persons_failed_move_are_answered_by_it(scope, center_posts):
     release = _hold_lane(scope)
     _drop_z_target(scope, _Z_FAILED_UM)
     failed = _move_z_from_a_window(scope, _Z_FAILED_UM)
@@ -87,10 +87,10 @@ def test_requests_queued_behind_the_persons_failed_move_are_answered_by_it(scope
         (True, 'behind_a_failure'),
         (True, 'behind_a_failure'),
     ]
-    assert _shown(centre_posts) == [('UI:MOVE_Z', Severity.ERROR)]
+    assert _shown(center_posts) == [('UI:MOVE_Z', Severity.ERROR)]
 
 
-def test_a_request_asked_after_the_failure_is_refused_and_shown(scope, centre_posts):
+def test_a_request_asked_after_the_failure_is_refused_and_shown(scope, center_posts):
     _drop_z_target(scope, _Z_FAILED_UM)
     assert isinstance(
         _move_z_from_a_window(scope, _Z_FAILED_UM).exception(timeout=_WAIT_S), MoveFaultError
@@ -99,13 +99,13 @@ def test_a_request_asked_after_the_failure_is_refused_and_shown(scope, centre_po
     after = _move_z_from_a_window(scope, _Z_FAILED_UM + 200.0).exception(timeout=_WAIT_S)
 
     assert after.reason == 'position_unknown'
-    assert _shown(centre_posts) == [
+    assert _shown(center_posts) == [
         ('UI:MOVE_Z', Severity.ERROR),
         ('UI:MOVE_Z', Severity.WARNING),
     ]
 
 
-def test_a_request_queued_behind_an_in_process_failure_is_refused_and_shown(scope, centre_posts):
+def test_a_request_queued_behind_an_in_process_failure_is_refused_and_shown(scope, center_posts):
     release = _hold_lane(scope)
     _drop_z_target(scope, _Z_FAILED_UM)
     script_failed = []
@@ -124,4 +124,4 @@ def test_a_request_queued_behind_an_in_process_failure_is_refused_and_shown(scop
 
     assert len(script_failed) == 1
     assert answer.reason == 'position_unknown'
-    assert _shown(centre_posts) == [('UI:MOVE_Z', Severity.WARNING)]
+    assert _shown(center_posts) == [('UI:MOVE_Z', Severity.WARNING)]

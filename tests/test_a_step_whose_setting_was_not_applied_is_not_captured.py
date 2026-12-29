@@ -44,8 +44,8 @@ def _auto_gain(step: dict) -> dict:
     return {**step, 'Auto_Gain': True}
 
 
-def _errors(centre_posts):
-    return [(n.title, n.detail) for n in centre_posts if n.severity is Severity.ERROR]
+def _errors(center_posts):
+    return [(n.title, n.detail) for n in center_posts if n.severity is Severity.ERROR]
 
 
 def test_a_manual_step_whose_exposure_was_not_taken_is_not_captured(tmp_path):
@@ -108,13 +108,13 @@ def test_an_auto_gain_step_whose_arm_was_refused_is_not_captured(tmp_path):
     assert outcome.captures.captured == 1
 
 
-def test_an_auto_gain_step_whose_starting_gain_was_refused_still_captures(tmp_path, centre_posts):
+def test_an_auto_gain_step_whose_starting_gain_was_refused_still_captures(tmp_path, center_posts):
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
         session.scope.simulation.refuse_camera_write('gain', 'raise')
         outcome = _run(runner, tmp_path / 'runs', [_auto_gain(_step('C0', 0, x=20.0, gain=1.0))])
 
     assert (outcome.status, outcome.captures.captured) == ('completed', 1), outcome
-    assert [title for title, _ in _errors(centre_posts)] == ['Camera Setting Not Applied']
+    assert [title for title, _ in _errors(center_posts)] == ['Camera Setting Not Applied']
 
 
 @pytest.mark.slow
@@ -152,7 +152,7 @@ def test_three_steps_in_a_row_end_the_run_naming_the_last(tmp_path):
     assert _images(tmp_path / 'runs') == []
 
 
-def test_a_run_that_saves_no_images_reports_the_setting_instead(tmp_path, centre_posts):
+def test_a_run_that_saves_no_images_reports_the_setting_instead(tmp_path, center_posts):
     # Nothing is captured to fail, so the refusal is told, once.
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
         session.scope.simulation.refuse_camera_write('exposure', 'raise')
@@ -164,4 +164,4 @@ def test_a_run_that_saves_no_images_reports_the_setting_instead(tmp_path, centre
         outcome = pending.result(timeout=60.0)
 
     assert (outcome.status, outcome.captures.failed) == ('completed', ()), outcome
-    assert [title for title, _ in _errors(centre_posts)] == ['Camera Setting Not Applied']
+    assert [title for title, _ in _errors(center_posts)] == ['Camera Setting Not Applied']

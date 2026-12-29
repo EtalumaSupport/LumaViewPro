@@ -198,7 +198,7 @@ class TestBoardOptics:
         assert config.antibacklash_um('Z') == 7, 'the rest of the config merges'
 
 
-# What a board's ``ImageCenter`` states against the centre the unit has. The
+# What a board's ``ImageCenter`` states against the center the unit has. The
 # 1050 is an error six units' files carry on both axes; 37/-42 and 1050/1050
 # are what a file holds where nobody measured.
 STATED_CENTERS = [

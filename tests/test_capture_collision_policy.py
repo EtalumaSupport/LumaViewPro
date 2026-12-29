@@ -129,7 +129,7 @@ def test_validate_for_run_allows_image_and_video_step_sharing_name():
 # ---------------------------------------------------------------------------
 
 
-def test_load_warns_same_base_in_same_tile_group_and_still_loads(tmp_path, centre_posts):
+def test_load_warns_same_base_in_same_tile_group_and_still_loads(tmp_path, center_posts):
     # Two steps on DIFFERENT wells renamed to one label render the same
     # base. The load must NOT reject -- a load-time rejection would block
     # the in-app rename that is the remedy -- it warns once, and the run
@@ -144,7 +144,7 @@ def test_load_warns_same_base_in_same_tile_group_and_still_loads(tmp_path, centr
         file_path=tsv,
     )
     assert proto.num_steps == 2, 'the file must load so the user can rename the steps'
-    captured = [n.detail for n in centre_posts]
+    captured = [n.detail for n in center_posts]
     assert len(captured) == 1, captured
     assert 'rename them before running the protocol' in captured[0]
 
@@ -761,7 +761,7 @@ def test_load_sanitizes_labels_loudly(tmp_path, caplog):
     assert any('removed unsupported characters' in w for w in warnings), warnings
 
 
-def test_labels_differing_only_in_stripped_chars_collide(tmp_path, centre_posts):
+def test_labels_differing_only_in_stripped_chars_collide(tmp_path, center_posts):
     # 'A.1' and 'A1' sanitize to one label; on different wells they render
     # one capture base, so the load warns and the run is refused at start.
     tsv = tmp_path / 'stripped_collision.tsv'
@@ -774,7 +774,7 @@ def test_labels_differing_only_in_stripped_chars_collide(tmp_path, centre_posts)
         file_path=tsv,
     )
     assert list(proto.steps()['Label']) == ['A1', 'A1']
-    notified = [n.detail for n in centre_posts]
+    notified = [n.detail for n in center_posts]
     assert len(notified) == 1, notified
     assert 'rename them before running the protocol' in notified[0]
 
@@ -791,7 +791,7 @@ def test_labels_differing_only_in_stripped_chars_collide(tmp_path, centre_posts)
 # ---------------------------------------------------------------------------
 
 
-def test_same_base_different_objective_is_not_a_collision(tmp_path, centre_posts):
+def test_same_base_different_objective_is_not_a_collision(tmp_path, center_posts):
     # Load leg: same rendered base, different Objective -> no warning.
     rows = ''
     rows += _step_row('A1_BF', 'A1', '', -1, 0, 46.5, 34.6, 4972.9).replace('20x Oly', '4x Oly')
@@ -802,7 +802,7 @@ def test_same_base_different_objective_is_not_a_collision(tmp_path, centre_posts
         file_path=tsv,
     )
     assert proto.num_steps == 2
-    assert centre_posts == [], centre_posts
+    assert center_posts == [], center_posts
 
     # Run leg: no collision errors either.
     p = _make_protocol(

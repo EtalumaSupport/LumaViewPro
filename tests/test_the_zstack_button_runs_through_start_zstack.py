@@ -60,7 +60,7 @@ def held():
 
 
 @pytest.fixture
-def clicked(gui_ctx, monkeypatch, held, centre_posts):
+def clicked(gui_ctx, monkeypatch, held, center_posts):
     """The GUI over an unhomed simulated session on the shipped template, whose
     stack has no range; the pool runs each request at once, and each start the
     member is asked for is recorded with who asked, then made."""
@@ -99,7 +99,7 @@ def clicked(gui_ctx, monkeypatch, held, centre_posts):
         pool=pool,
         asked=asked,
         started=started,
-        posts=centre_posts,
+        posts=center_posts,
         starter=_Starter(),
         saving_box=switch.box,
     )

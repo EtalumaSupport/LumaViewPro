@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """An unattended run's autofocus shows nothing, by the run's mute alone.
 
-The run opens the notification centre's run scope at start and closes it
+The run opens the notification center's run scope at start and closes it
 first thing in cleanup; an unattended scope is the one owner of "an
 unattended run shows no popups". Autofocus once carried its own skip for
 runs started by the protocol panel on top of it. These pin that the mute covers both
@@ -16,7 +16,7 @@ diagnostic runs under its own claim:
   AutofocusAborted, which notifies nothing.
 
 Real simulated scope, real executors, a real AutofocusRunner on a real
-AutofocusThread, listening on the real notification centre the runners
+AutofocusThread, listening on the real notification center the runners
 report to.
 
 The one-position autofocus that takes the scope itself is attended, whoever
@@ -48,7 +48,7 @@ UNATTENDED_AUTOFOCUS = [
 
 @pytest.fixture
 def shown():
-    """What the real centre delivers to a listener, i.e. what a person sees."""
+    """What the real center delivers to a listener, i.e. what a person sees."""
     delivered: list = []
 
     def heard(n):

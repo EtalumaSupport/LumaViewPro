@@ -18,8 +18,8 @@ from tests.scope_fakes import stock_unit
 from tests.stock_channels import LED0
 
 
-def _clamp_notices(centre_posts):
-    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
+def _clamp_notices(center_posts):
+    return [post.detail for post in center_posts if post.reason == ValueClampedNotice.reason]
 
 
 def _lit_ma(scope, address):
@@ -27,14 +27,14 @@ def _lit_ma(scope, address):
     return reading.illumination_ma
 
 
-def test_a_channel_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, centre_posts):
+def test_a_channel_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, center_posts):
     illumination = sim_scope.illumination
     maximum = sim_scope.capabilities.max_led_ma
 
     assert illumination.led_on(LED0, maximum + 500) == pytest.approx(maximum)
 
     assert _lit_ma(sim_scope, illumination.led_address_of(LED0)) == pytest.approx(maximum)
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(
             ValueClampedNotice(
                 [(LED0, 'illumination_ma', float(maximum + 500), float(maximum))], stock_unit()
@@ -44,7 +44,7 @@ def test_a_channel_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, centre
     illumination.led_off(LED0)
 
 
-def test_an_address_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, centre_posts):
+def test_an_address_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, center_posts):
     illumination = sim_scope.illumination
     maximum = sim_scope.capabilities.max_led_ma
     address = illumination.led_address_of(LED0)
@@ -52,7 +52,7 @@ def test_an_address_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, centr
     assert illumination.led_on_by_address(address, maximum + 1) == pytest.approx(maximum)
 
     assert _lit_ma(sim_scope, address) == pytest.approx(maximum)
-    assert _clamp_notices(centre_posts) == [
+    assert _clamp_notices(center_posts) == [
         str(
             ValueClampedNotice(
                 [(f'LED address {address}', 'illumination_ma', float(maximum + 1), float(maximum))],
@@ -63,11 +63,11 @@ def test_an_address_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, centr
     illumination.led_off(LED0)
 
 
-def test_a_light_at_the_maximum_is_told_nothing(sim_scope, centre_posts):
+def test_a_light_at_the_maximum_is_told_nothing(sim_scope, center_posts):
     illumination = sim_scope.illumination
     maximum = sim_scope.capabilities.max_led_ma
 
     assert illumination.led_on(LED0, maximum) == pytest.approx(maximum)
 
-    assert _clamp_notices(centre_posts) == []
+    assert _clamp_notices(center_posts) == []
     illumination.led_off(LED0)

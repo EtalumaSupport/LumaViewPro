@@ -449,7 +449,7 @@ class ScopeDisplay(Image):
         if event.is_touch and (event.device == 'mouse') and (event.button == 'right'):
             from ui.ui_helpers import xy_gestures_offered
 
-            # Not offered without an XY stage to centre, or while the
+            # Not offered without an XY stage to center, or while the
             # controls are locked.
             if not xy_gestures_offered():
                 gui_logger.button(

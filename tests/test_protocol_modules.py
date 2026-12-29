@@ -638,10 +638,10 @@ class TestRunCleanupWhenTheLaneCloses:
         return helper._make_cleanup_args(**overrides)
 
     @staticmethod
-    def _cleanup_reports(centre_posts):
-        return [n for n in centre_posts if n.title == 'Run Cleanup Failed']
+    def _cleanup_reports(center_posts):
+        return [n for n in center_posts if n.title == 'Run Cleanup Failed']
 
-    def test_an_led_restore_left_unrun_is_a_cleanup_failure(self, centre_posts):
+    def test_an_led_restore_left_unrun_is_a_cleanup_failure(self, center_posts):
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
         from _lumascope.modules.protocol_cleanup import run_cleanup
 
@@ -650,10 +650,10 @@ class TestRunCleanupWhenTheLaneCloses:
 
         args, _ = self._args(apply_led_transition_fn=closed_apply)
         run_cleanup(**args)
-        [report] = self._cleanup_reports(centre_posts)
+        [report] = self._cleanup_reports(center_posts)
         assert 'Restore LED states: HardwareCommandRefusedError' in report.detail
 
-    def test_a_return_move_left_unrun_is_a_cleanup_failure(self, centre_posts):
+    def test_a_return_move_left_unrun_is_a_cleanup_failure(self, center_posts):
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
         from _lumascope.modules.protocol_cleanup import run_cleanup
 
@@ -665,7 +665,7 @@ class TestRunCleanupWhenTheLaneCloses:
             default_move_fn=closed_move,
         )
         run_cleanup(**args)
-        [report] = self._cleanup_reports(centre_posts)
+        [report] = self._cleanup_reports(center_posts)
         assert 'Return to position: HardwareCommandRefusedError' in report.detail
 
 

@@ -96,7 +96,7 @@ def test_handler_exception_does_not_count_toward_budget():
     imaging._remove_wrapper.assert_not_called()
 
 
-def test_a_handler_removed_for_raising_names_its_first_error(centre_posts):
+def test_a_handler_removed_for_raising_names_its_first_error(center_posts):
     """The removal says what the handler raised first, never "it is in the log"."""
     # a stand-in by design: the subject is the wrapper; the imaging API is its
     # interchangeable collaborator, whose removal hook is only observed.
@@ -113,7 +113,7 @@ def test_a_handler_removed_for_raising_names_its_first_error(centre_posts):
         w(None)
 
     imaging._remove_wrapper.assert_called_once_with(w)
-    (removed,) = [n for n in centre_posts if n.reason == 'handler_raised']
+    (removed,) = [n for n in center_posts if n.reason == 'handler_raised']
     assert '(the first: ValueError: the first frame was 12-bit)' in removed.detail, removed.detail
     assert 'log' not in removed.detail, removed.detail
 

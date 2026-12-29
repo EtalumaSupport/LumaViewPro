@@ -121,7 +121,7 @@ def test_dead_acquiring_thread_does_not_strand_a_live_holder(scope):
 # ---------------------------------------------------------------------------
 
 
-def test_refused_af_acquire_aborts_the_af_run(scope, monkeypatch, centre_posts):
+def test_refused_af_acquire_aborts_the_af_run(scope, monkeypatch, center_posts):
     """Autofocus that cannot take the LED lease from a LIVE holder must abort
     its own run: AutofocusAborted raised, no focus sweep, no Z walk, camera
     state restored, in-progress flags cleared, nothing posted -- and the
@@ -189,7 +189,7 @@ def test_refused_af_acquire_aborts_the_af_run(scope, monkeypatch, centre_posts):
     # so this autofocus belongs to no live run: it stops as an abort and
     # tells no one. The run's own end is the report; a post here told a
     # person who had pressed Stop that "another operation" held the LEDs.
-    assert [n.title for n in centre_posts if n.category == 'Autofocus'] == [], (
+    assert [n.title for n in center_posts if n.category == 'Autofocus'] == [], (
         'an autofocus whose run had ended posted to the user'
     )
     # The live holder is undisturbed: lease held, channel still lit, and the
@@ -205,7 +205,7 @@ def test_refused_af_acquire_aborts_the_af_run(scope, monkeypatch, centre_posts):
     holder.release(leave_on=False)
 
 
-def test_af_under_a_live_run_whose_leds_another_holds_is_refused_and_says_so(scope, centre_posts):
+def test_af_under_a_live_run_whose_leds_another_holds_is_refused_and_says_so(scope, center_posts):
     """The run is live, but a lease left on top of its own holds the LEDs.
 
     Not an abort the run's end reports: the run goes on and captures at its
@@ -245,4 +245,4 @@ def test_af_under_a_live_run_whose_leds_another_holds_is_refused_and_says_so(sco
         'leds_held',
     )
     assert iterations == [], 'no focus iteration may run without the LED lease'
-    assert [n.title for n in centre_posts if n.category == 'Autofocus'] == [outcome.title]
+    assert [n.title for n in center_posts if n.category == 'Autofocus'] == [outcome.title]

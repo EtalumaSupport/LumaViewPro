@@ -22,7 +22,7 @@ def _wait_until(predicate, timeout=3.0, interval=0.02):
     return predicate()
 
 
-def test_disconnect_mid_move_faults_axis_and_notifies(centre_posts):
+def test_disconnect_mid_move_faults_axis_and_notifies(center_posts):
     from _lumascope.modules.axes import AxisState
     from _lumascope.modules.notification_center import Severity
 
@@ -43,6 +43,6 @@ def test_disconnect_mid_move_faults_axis_and_notifies(centre_posts):
     )
     assert motion._axis_state['Z'] == AxisState.UNKNOWN
     assert motion._arrival_events['Z'].is_set()
-    errors = [n for n in centre_posts if n.severity == Severity.ERROR]
+    errors = [n for n in center_posts if n.severity == Severity.ERROR]
     assert len(errors) == 1, f'exactly one disconnect notification expected, got {errors}'
     assert 'Motor' in errors[0].title

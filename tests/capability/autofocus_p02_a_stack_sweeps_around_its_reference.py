@@ -1,14 +1,14 @@
-"""Autofocus P02: Autofocus All Steps on a centre stack focuses it once, around its reference slice.
+"""Autofocus P02: Autofocus All Steps on a center stack focuses it once, around its reference slice.
 
 #829's bench check. A z-stack layer with autofocus focuses once per stack
-group: the sweep is centred on the stack's reference slice (the middle slice
-of a centre stack, the slice built at the user's focus), and the found focus
+group: the sweep is centered on the stack's reference slice (the middle slice
+of a center stack, the slice built at the user's focus), and the found focus
 lands on that slice, with every other slice at its built distance from it.
 The field case put the focus on the bottom slice.
 
 One step at the given position is stacked through ``ScopeSession.apply_zstacking``
-(3 slices, centre), then ``ProtocolRunner.start_autofocus_all_steps`` runs it.
-The sweep's centre and its found focus are read from the autofocus log's
+(3 slices, center), then ``ProtocolRunner.start_autofocus_all_steps`` runs it.
+The sweep's center and its found focus are read from the autofocus log's
 ``AF START`` and ``AF DONE`` lines; the ladder is the slices' Z the run wrote
 back into the protocol.
 
@@ -33,8 +33,8 @@ from harness import HARDWARE, check, figure, hardware_session, headless_session,
 from _lumascope.modules.scope_parts import Board
 
 RUN_TIMEOUT_S = 600.0
-# The AF log prints the centre to 0.1 um and the best to 0.01 um.
-CENTRE_TOLERANCE_UM = 0.06
+# The AF log prints the center to 0.1 um and the best to 0.01 um.
+CENTER_TOLERANCE_UM = 0.06
 LADDER_TOLERANCE_UM = 0.01
 SIM_STACK_Z_UM = 5010.0
 
@@ -60,17 +60,17 @@ def _arguments():
 
 
 class _AutofocusLines(logging.Handler):
-    """The AF START centres and AF DONE bests, in the order the run logged them."""
+    """The AF START centers and AF DONE bests, in the order the run logged them."""
 
     def __init__(self):
         super().__init__(logging.INFO)
-        self.centres = []
+        self.centers = []
         self.bests = []
 
     def emit(self, record):
         text = record.getMessage()
         if m := _START.search(text):
-            self.centres.append(float(m.group(1)))
+            self.centers.append(float(m.group(1)))
         if m := _DONE.search(text):
             self.bests.append(float(m.group(1)))
 
@@ -100,7 +100,7 @@ def main():
             if z is None:
                 # The simulated sample is in focus at Z 5000 um (its bring-up
                 # log says so); the stack is built a little off it, so the
-                # sweep has a focus to find that is not its own centre.
+                # sweep has a focus to find that is not its own center.
                 z = SIM_STACK_Z_UM
             at = PlateLocation(
                 x_mm=live.x_mm if args.x is None else args.x,
@@ -132,19 +132,19 @@ def main():
 
             after = [z for _, z in _ladder(protocol)]
             figure('slices after, um', after)
-            figure('AF START centres, um', lines.centres)
+            figure('AF START centers, um', lines.centers)
             figure('AF DONE bests, um', lines.bests)
-            if not check('one sweep for the stack', len(lines.bests) == 1 == len(lines.centres)):
+            if not check('one sweep for the stack', len(lines.bests) == 1 == len(lines.centers)):
                 return
-            centre, best = lines.centres[0], lines.bests[0]
+            center, best = lines.centers[0], lines.bests[0]
             check(
-                'the sweep was centred on the reference slice',
-                abs(centre - reference_before) <= CENTRE_TOLERANCE_UM,
-                f'centre {centre} vs reference {reference_before}',
+                'the sweep was centered on the reference slice',
+                abs(center - reference_before) <= CENTER_TOLERANCE_UM,
+                f'center {center} vs reference {reference_before}',
             )
-            # Plan section 8's carried item: the field sweep's centre against
+            # Plan section 8's carried item: the field sweep's center against
             # the file's slice 0.
-            figure('sweep centre - slice 0 Z before, um', round(centre - before[0][1], 2))
+            figure('sweep center - slice 0 Z before, um', round(center - before[0][1], 2))
 
             figure('expected, um', [round(best - args.step, 2), best, round(best + args.step, 2)])
             check(

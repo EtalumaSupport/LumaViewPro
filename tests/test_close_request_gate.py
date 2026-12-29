@@ -102,7 +102,7 @@ def test_the_close_watch_stops_itself():
     )
 
 
-def test_the_close_watch_stops_the_app_when_the_popups_dismiss_raises(centre_posts):
+def test_the_close_watch_stops_the_app_when_the_popups_dismiss_raises(center_posts):
     """Once the close's request has settled, the app stops whatever the dismiss does.
 
     The watch is scheduled through ``schedule_ui_interval``, where a tick
@@ -137,7 +137,7 @@ def test_the_close_watch_stops_the_app_when_the_popups_dismiss_raises(centre_pos
 
     assert stopped == [True]
     assert answered is False
-    assert [post.category for post in centre_posts] == ['UI:CLOSE_POPUP_DISMISS']
+    assert [post.category for post in center_posts] == ['UI:CLOSE_POPUP_DISMISS']
 
 
 def test_close_request_refuses_re_entry_while_a_close_is_in_flight():

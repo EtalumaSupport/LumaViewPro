@@ -55,7 +55,7 @@ def test_a_converted_stage_position_is_moved_to_as_it_is_answered(session):
     assert motion.target_positions['Y'] == pytest.approx(stage.y_um)
 
 
-def test_a_move_to_a_well_lands_on_its_centre_and_an_unknown_label_is_refused(session):
+def test_a_move_to_a_well_lands_on_its_center_and_an_unknown_label_is_refused(session):
     motion = session.scope.motion
     x_mm, y_mm = session.scope.runtime_state.get_labware().well_position(11, 7)
 

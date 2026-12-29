@@ -3,7 +3,7 @@
 
 The base ``<Spinner>:`` rule paints the dropdown arrow into the widget's own
 right edge (a Triangle from ``self.right - dp(20)`` to ``self.right -
-dp(10)``). Kivy draws a Label's texture at its full ``texture_size`` centred on
+dp(10)``). Kivy draws a Label's texture at its full ``texture_size`` centered on
 the widget center, in a plain canvas with no stencil, so a string wider than
 the box spills past BOTH edges and over the arrow instead of clipping. Every
 spinner in the app inherits that rule, so the guard belongs on the rule rather
@@ -21,12 +21,12 @@ against Kivy 2.3.1 rather than by reading:
   single-line-high widget, which is worse than the overflow it replaces.
 - ``shorten`` only applies when ``text_size[0]`` is set (Kivy's own contract,
   ``kivy/uix/label.py``), so neither works without the other.
-- ``halign: 'center'`` is REQUIRED once ``text_size`` is set. Today's centring
+- ``halign: 'center'`` is REQUIRED once ``text_size`` is set. Today's centering
   is an accident of ``texture_size`` equalling the glyph width; once a wrap
   width is given the texture becomes that wide and Kivy's default ``halign:
   'auto'`` renders flush left, which would visibly shift every short-text
   spinner ('TIFF', 'mp4', '1x1').
-- The reserve must be at least twice the arrow gutter. The texture is centred,
+- The reserve must be at least twice the arrow gutter. The texture is centered,
   so a reserve of N leaves only N/2 of clearance on the right, and the arrow
   begins dp(20) in from the right edge.
 
@@ -43,7 +43,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 KV = REPO / 'ui' / 'lumaviewpro.kv'
 
 # The arrow occupies the rightmost dp(20) of the widget, so the text needs
-# dp(20) of clearance on the right; the texture is centred, so the total
+# dp(20) of clearance on the right; the texture is centered, so the total
 # reserve must be at least twice that.
 _ARROW_GUTTER_DP = 20
 _MIN_RESERVE_DP = 2 * _ARROW_GUTTER_DP
@@ -79,7 +79,7 @@ def test_spinner_rule_constrains_text_width():
     reserve = int(match.group(1))
     assert reserve >= _MIN_RESERVE_DP, (
         f'a reserve of dp({reserve}) leaves only dp({reserve // 2}) of clearance '
-        f'on each side because the texture is centred, but the arrow starts '
+        f'on each side because the texture is centered, but the arrow starts '
         f'dp({_ARROW_GUTTER_DP}) in from the right edge'
     )
 
@@ -93,7 +93,7 @@ def test_spinner_rule_shortens_rather_than_wrapping():
     )
 
 
-def test_spinner_rule_keeps_text_centred():
+def test_spinner_rule_keeps_text_centered():
     """halign is mandatory once text_size is set, or every spinner shifts left."""
     body = _spinner_rule_body()
     assert re.search(r"halign:\s*'center'", body), (

@@ -126,7 +126,7 @@ def test_the_progress_popup_is_as_tall_as_its_words_at_its_share_of_the_window()
     the window's height; wrapped prose gets exactly its lines' height, the
     case that tells a height read at the popup's width from one read at its
     preferred width (``adjustSize``'s); shorter words shrink it about its
-    centre; a word that cannot wrap widens it to show the word whole, and
+    center; a word that cannot wrap widens it to show the word whole, and
     the popup is its share again once the word goes.
     """
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
@@ -153,12 +153,12 @@ def test_the_progress_popup_is_as_tall_as_its_words_at_its_share_of_the_window()
         assert needed() > words.fontMetrics().lineSpacing()
         assert words.height() == needed()
         assert popup.width() == share
-        centre = popup.geometry().center()
+        center = popup.geometry().center()
 
         popup.say('Collecting logs')
         app.processEvents()
         assert popup.height() == one_line
-        assert abs(popup.geometry().center().y() - centre.y()) <= 1
+        assert abs(popup.geometry().center().y() - center.y()) <= 1
 
         popup.say(_PATH)
         app.processEvents()

@@ -6,7 +6,7 @@ Each of ``zhome``, ``home`` and ``thome`` returns on a reply saying the
 home is done (``thome`` also on one saying the board has no turret), and
 raises HardwareError on no reply or a reply naming a failure.
 
-The field firmware answers HOME and then drives X, Y and Z to the centre
+The field firmware answers HOME and then drives X, Y and Z to the center
 of travel, and answers THOME and then drives Z back to where it was,
 without waiting for either move. What the driver returns after a home is
 therefore where the stage IS only if the driver waits: those tests run the

@@ -17,7 +17,7 @@ from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor
 
-# The notification centre also writes an INFO forensic line of what the
+# The notification center also writes an INFO forensic line of what the
 # user was shown; it records the popup, not the refusal.
 FORENSIC_LOGGER = 'LVP.gui_interactions'
 
@@ -38,10 +38,10 @@ def _run_on_the_lane():
     executor._on_task_done(task, result, exception)
 
 
-def test_is_shown_once_as_a_warning_titled_objective_unknown(centre_posts):
+def test_is_shown_once_as_a_warning_titled_objective_unknown(center_posts):
     _run_on_the_lane()
 
-    assert [(n.severity, n.title, n.detail) for n in centre_posts] == [
+    assert [(n.severity, n.title, n.detail) for n in center_posts] == [
         (
             Severity.WARNING,
             'Objective Unknown',

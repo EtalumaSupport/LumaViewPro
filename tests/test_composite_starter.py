@@ -147,20 +147,20 @@ def test_the_button_hands_the_press_to_the_engine_and_decides_nothing(homed):
     assert 'engineering_mode' not in kwargs, "the mode is the session's; the button states none"
 
 
-def test_a_refused_start_is_shown_once_and_the_button_draws_idle(app_ctx, rival, centre_posts):
+def test_a_refused_start_is_shown_once_and_the_button_draws_idle(app_ctx, rival, center_posts):
     # The button changed nothing ahead of the engine's answer, so there is
     # nothing to undo: the redraw asks the engine, which has no live run.
     starter = _Starter()
 
     _click(starter)
 
-    assert [n.title for n in centre_posts] == ['Already Running']
+    assert [n.title for n in center_posts] == ['Already Running']
     assert starter.button.state == 'normal'
     assert starter.composite_pending is False, 'the button must come back for the next press'
 
 
 def test_an_unexpected_failure_is_one_fault_and_the_button_draws_idle(
-    app_ctx, centre_posts, monkeypatch
+    app_ctx, center_posts, monkeypatch
 ):
     def _fails(self, **kwargs):
         raise TypeError('bad call')
@@ -171,7 +171,7 @@ def test_an_unexpected_failure_is_one_fault_and_the_button_draws_idle(
 
     _click(starter)
 
-    assert len(centre_posts) == 1
+    assert len(center_posts) == 1
     assert starter.button.state == 'normal'
     assert starter.composite_pending is False
 

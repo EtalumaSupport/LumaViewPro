@@ -148,7 +148,7 @@ class TestTheStepLimit:
 class TestAFaultAfterTheStepWasTaken:
     @pytest.mark.slow
     def test_a_boundary_light_refused_after_the_frame_is_told_and_the_step_stands(
-        self, tmp_path, centre_posts
+        self, tmp_path, center_posts
     ):
         """The fault of the run that found this defect: the light's write at
         a step's boundary, after its frame was taken."""
@@ -171,7 +171,7 @@ class TestAFaultAfterTheStepWasTaken:
         assert len(files) == STEPS, files
         told = [
             n
-            for n in centre_posts
+            for n in center_posts
             if n.title == BoardPortFailedError.title and n.category == 'Protocol'
         ]
-        assert len(told) == 1, f'the fault after the step is told once: {centre_posts}'
+        assert len(told) == 1, f'the fault after the step is told once: {center_posts}'

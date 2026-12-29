@@ -76,27 +76,27 @@ def _an_ended_run(executor, tmp_path):
     return run
 
 
-def _notified_since(centre_posts, start):
-    """The warnings and errors the centre posted after ``start``."""
+def _notified_since(center_posts, start):
+    """The warnings and errors the center posted after ``start``."""
     from _lumascope.modules.notification_center import Severity
 
-    return [n for n in centre_posts[start:] if n.severity in (Severity.WARNING, Severity.ERROR)]
+    return [n for n in center_posts[start:] if n.severity in (Severity.WARNING, Severity.ERROR)]
 
 
 class TestTeardownAuthority:
     def test_a_stale_stop_does_nothing_and_the_live_run_survives(
-        self, executor, scope, tmp_path, centre_posts
+        self, executor, scope, tmp_path, center_posts
     ):
         """The reproduced defect: a stop naming an old run must not destroy
         the run that is live now."""
         stale = _an_ended_run(executor, tmp_path)
-        start = len(centre_posts)
+        start = len(center_posts)
         done = threading.Event()
         live = _start_run(executor, tmp_path, done)
 
         assert stale.stop() is None
 
-        notified = _notified_since(centre_posts, start)
+        notified = _notified_since(center_posts, start)
         assert notified == [], f'a stale stop notified: {notified}'
         # The point of the whole slice: the live run is still running.
         assert executor.run_in_progress(), 'a stale stop still killed the run'
@@ -118,15 +118,15 @@ class TestTeardownAuthority:
             'stopped',
         )
 
-    def test_a_stop_with_no_run_live_does_nothing(self, executor, scope, tmp_path, centre_posts):
+    def test_a_stop_with_no_run_live_does_nothing(self, executor, scope, tmp_path, center_posts):
         """A stop that arrives after its run ended raises nothing, and nobody
         is notified: the run finished before the stop arrived."""
         stale = _an_ended_run(executor, tmp_path)
-        start = len(centre_posts)
+        start = len(center_posts)
 
         assert stale.stop() is None
 
-        notified = _notified_since(centre_posts, start)
+        notified = _notified_since(center_posts, start)
         assert notified == [], f'a stop after the run ended notified: {notified}'
 
     def test_force_reset_overrides_ownership(self, executor, scope, tmp_path):

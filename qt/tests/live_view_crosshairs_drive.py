@@ -7,7 +7,7 @@ platform's own windows. Argument: the installation's root.
 
 A black frame is held in an 800 x 600 view, so the image fills the view
 and everything drawn bright is the crosshairs. With them on, the drive
-reads the framebuffer along a ray from the image's centre, from where it
+reads the framebuffer along a ray from the image's center, from where it
 has left both lines, at zoom 1 and one zoom step in, and reports where the ray is
 bright and whether the two lines are drawn; with them off, how many pixels
 are bright at all.

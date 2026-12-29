@@ -27,7 +27,7 @@ from tests.test_a_command_for_absent_motion_hardware_is_refused import (
 
 
 @pytest.mark.slow
-def test_an_fx2_pulled_mid_run_is_told_by_the_abort_alone(tmp_path, centre_posts):
+def test_an_fx2_pulled_mid_run_is_told_by_the_abort_alone(tmp_path, center_posts):
     session = _session(tmp_path, 'LS620')
     # Two BF steps, so step 0's light is still on when step 1 begins.
     rows = [
@@ -40,7 +40,7 @@ def test_an_fx2_pulled_mid_run_is_told_by_the_abort_alone(tmp_path, centre_posts
             session.scope.simulation.remove_camera()
 
     try:
-        centre_posts.clear()
+        center_posts.clear()
         run = session.protocol_runner.start_protocol(
             protocol=_protocol(rows=rows, n_scans=3),
             parent_dir=str(tmp_path / 'run'),
@@ -50,7 +50,7 @@ def test_an_fx2_pulled_mid_run_is_told_by_the_abort_alone(tmp_path, centre_posts
         outcome = run.result(timeout=_RUN_WAIT_S)
         run.files.result(timeout=_RUN_WAIT_S)
 
-        shown = [(n.title, n.severity) for n in centre_posts if n.shown]
+        shown = [(n.title, n.severity) for n in center_posts if n.shown]
         assert (outcome.status, outcome.reason) == ('failed', 'hardware_disconnected')
         assert shown == [('Run Failed', Severity.CRITICAL)]
         assert 'Restore LED states' in outcome.cleanup_failures, outcome.cleanup_failures

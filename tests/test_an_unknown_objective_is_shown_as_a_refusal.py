@@ -36,10 +36,10 @@ def popups(monkeypatch):
     return opened
 
 
-def _assert_shown_once_as_a_refusal(centre_posts, popups, caplog, error):
+def _assert_shown_once_as_a_refusal(center_posts, popups, caplog, error):
     from _lumascope.modules.notification_center import REFUSAL_OPERATION_KEY, Severity
 
-    shown = [n for n in centre_posts if n.severity in (Severity.WARNING, Severity.ERROR)]
+    shown = [n for n in center_posts if n.severity in (Severity.WARNING, Severity.ERROR)]
     assert [(n.severity.name.lower(), n.detail) for n in shown] == [('warning', str(error))]
     assert shown[0].solicited is True
     assert shown[0].operation_key == REFUSAL_OPERATION_KEY
@@ -73,11 +73,11 @@ class TestNewProtocol:
         return ps.ProtocolSettings._new_protocol, stand, refused.value
 
     def test_an_unknown_objective_is_shown_once_as_a_refusal(
-        self, panel, centre_posts, popups, caplog
+        self, panel, center_posts, popups, caplog
     ):
         new_protocol, stand, error = panel
 
         with caplog.at_level(logging.WARNING):
             new_protocol(stand)
 
-        _assert_shown_once_as_a_refusal(centre_posts, popups, caplog, error)
+        _assert_shown_once_as_a_refusal(center_posts, popups, caplog, error)

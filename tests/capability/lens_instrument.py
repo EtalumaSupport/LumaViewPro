@@ -5,7 +5,7 @@ it. One radial term describes the bend: a pixel ``p`` really lies at
 
     u = c + (p - c) (1 + k |p - c|^2 / R^2)
 
-``c`` the lens's centre and ``R`` half the frame's width; ``k`` below zero is
+``c`` the lens's center and ``R`` half the frame's width; ``k`` below zero is
 pincushion. This module measures ``k`` and ``c`` two ways, from the overlaps
 of a tiled set and from stills of a ruling, and judges any value against a
 set by the bend it leaves along that set's seams.
@@ -67,14 +67,14 @@ MARK_PX = 1.0
 
 @dataclasses.dataclass(frozen=True)
 class Correction:
-    """One lens's bend: ``k``, and its centre from the frame's middle."""
+    """One lens's bend: ``k``, and its center from the frame's middle."""
 
     k: float
     cx: float = 0.0
     cy: float = 0.0
 
     @property
-    def centre(self) -> np.ndarray:
+    def center(self) -> np.ndarray:
         return np.array([self.cx, self.cy])
 
 
@@ -117,7 +117,7 @@ class Fit:
     """The correction a set's seams ask for, with where each tile then lies."""
 
     correction: Correction
-    # One standard deviation of k and the centre, as the matches' own noise puts it.
+    # One standard deviation of k and the center, as the matches' own noise puts it.
     sd: Correction
     tilt: np.ndarray
     places_px: np.ndarray
@@ -154,8 +154,8 @@ def true_positions(
     p: np.ndarray, correction: Correction, radius: float, tilt: np.ndarray | None = None
 ) -> np.ndarray:
     """Where pixels really lie; ``tilt`` is the scale's slope across the frame, per half width."""
-    d = p - correction.centre
-    out = correction.centre + d * (1 + correction.k * (d * d).sum(-1, keepdims=True) / radius**2)
+    d = p - correction.center
+    out = correction.center + d * (1 + correction.k * (d * d).sum(-1, keepdims=True) / radius**2)
     if tilt is not None:
         out = out + p * (p @ tilt)[..., None] / radius
     return out
@@ -164,15 +164,15 @@ def true_positions(
 def _slopes(
     p: np.ndarray, correction: Correction, radius: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """How a true position moves with k, with the centre (two columns) and with the tilt (two)."""
-    d = p - correction.centre
+    """How a true position moves with k, with the center (two columns) and with the tilt (two)."""
+    d = p - correction.center
     r2 = (d * d).sum(-1) / radius**2
     by_k = d * r2[:, None]
-    by_centre = -correction.k * (
+    by_center = -correction.k * (
         r2[:, None, None] * np.eye(2) + 2 * d[:, :, None] * d[:, None, :] / radius**2
     )
     by_tilt = p[:, :, None] * p[:, None, :] / radius
-    return by_k, by_centre, by_tilt
+    return by_k, by_center, by_tilt
 
 
 def image_plane_k(k: float, frame_width_px: float, pitch_um: float) -> float:
@@ -234,7 +234,7 @@ def _coarse_shift(a: np.ndarray, b: np.ndarray, shift: np.ndarray) -> np.ndarray
 
 
 def _starts(low: int, high: int, step: int) -> np.ndarray:
-    """Patch starts between two edges, centred on what is left over."""
+    """Patch starts between two edges, centered on what is left over."""
     room = high - low - PATCH_PX
     return (
         np.arange(low, high - PATCH_PX + 1, step) + (room % step) // 2
@@ -316,7 +316,7 @@ def whole_seams(stage_px: np.ndarray, frame: tuple[int, int], across: int = 12) 
 _SHARED_UNITS = np.array([1e-3, 10.0, 10.0, 1e-3, 1e-3])
 _TILE_UNITS = np.array([1.0, 1.0, 1e-3, 1e-3])
 # Wide enough to leave a measured value alone, and what holds an unknown no
-# match reaches: the centre when there is no bend, a tile nothing matched.
+# match reaches: the center when there is no bend, a tile nothing matched.
 _SHARED_SD = np.array([1.0, 500.0, 500.0, 0.05, 0.05])
 _SHIFT_SD_PX = 1000.0
 
@@ -336,7 +336,7 @@ def _huber(squares: np.ndarray, priors: int) -> np.ndarray:
 def fit_seams(
     seams: list[Seam], stage_px: np.ndarray, frame: tuple[int, int], *, with_tilt: bool = False
 ) -> Fit:
-    """One robust fit of k, the centre and every tile's place, small yaw and small magnification.
+    """One robust fit of k, the center and every tile's place, small yaw and small magnification.
 
     ``with_tilt`` adds a slide tilted under a fixed focus: the scale slopes
     across each frame, and by the same slope from tile to tile.
@@ -387,9 +387,9 @@ def fit_seams(
         lens = unpack(x)[0]
         jac = np.zeros((len(p), 2, len(x)))
         for points, tile, sign in ((p, first, 1.0), (q, second, -1.0)):
-            by_k, by_centre, by_tilt = _slopes(points, lens, radius)
+            by_k, by_center, by_tilt = _slopes(points, lens, radius)
             jac[:, :, 0] += sign * by_k
-            jac[:, :, 1:3] += sign * by_centre
+            jac[:, :, 1:3] += sign * by_center
             _, u, turned = place(points, tile, x)
             jac[:, :, 3:5] += sign * (by_tilt + u[:, :, None] * from_middle[tile, None, :])
             column = 5 + 4 * tile
@@ -401,7 +401,7 @@ def fit_seams(
         return np.vstack([jac.reshape(2 * len(p), -1) / MATCH_SD_PX, np.diag(prior)])
 
     start = np.zeros(5 + 4 * n)
-    # At no bend the centre moves nothing, so the search starts off it.
+    # At no bend the center moves nothing, so the search starts off it.
     start[0] = -1.0
     solved = least_squares(
         residuals,
@@ -546,7 +546,7 @@ def thinned(seams: list[Seam], how: str, *, seed: int = 0) -> list[Seam]:
 
 
 def stage_scale(tiles: TileSet, measured: Measurement) -> dict | None:
-    """The um per pixel at the lens's centre, by the stage's recorded moves.
+    """The um per pixel at the lens's center, by the stage's recorded moves.
 
     None when the files state no scale, or the matched seams do not join
     every tile to the others.
@@ -683,7 +683,7 @@ def fit_ruling(stills: list[RulingEdges], *, with_tilt: bool = False) -> RulingF
 
     ``with_tilt`` lets each still's scale slope across the frame, as a tilted
     plate's does. One direction of line alone cannot tell that slope from a
-    moved centre; the two directions together can.
+    moved center; the two directions together can.
     """
     radius = stills[0].frame[0] / 2
     points = [
@@ -817,7 +817,7 @@ def synthetic_ruling(
     noise: float = 2.0,
     seed: int = 0,
 ) -> np.ndarray:
-    """One still of a ruling through a known lens; ``period`` is in px at the lens's centre."""
+    """One still of a ruling through a known lens; ``period`` is in px at the lens's center."""
     v = np.arange(frame) - (frame - 1) / 2
     p = np.stack(np.meshgrid(v, v), -1).reshape(-1, 2)
     u = true_positions(p, lens, frame / 2, np.array(tilt))

@@ -26,7 +26,7 @@ from qt.style import FOLD_HEADER_NAME, KIVY_LAYOUT_PX, TOOL_HEADERS, triangle
 
 # Kivy's section headings (Adjust Focus, Turret Selection, Acquire Z Stack): in its cyan, one size over its 16 sp.
 _HEADING_STYLE = 'color: rgb(51, 181, 229); font-size: 17px;'
-# A framed section: a light frame, the heading's words centred on its top
+# A framed section: a light frame, the heading's words centered on its top
 # edge (the cyan heading everywhere, a box per section), its rows padded off
 # the frame as a section's are off the panel's edge.
 _SECTION_BOX_STYLE = (
@@ -55,7 +55,7 @@ def heading(text: str, tooltip: str = '') -> QLabel:
 
 
 def section_box(text: str) -> QGroupBox:
-    """A framed section, its title the section heading's words, centred on the frame's top edge."""
+    """A framed section, its title the section heading's words, centered on the frame's top edge."""
     box = QGroupBox(text)
     box.setStyleSheet(_SECTION_BOX_STYLE)
     return box

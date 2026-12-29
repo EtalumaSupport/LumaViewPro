@@ -158,13 +158,13 @@ def test_with_its_camera_every_command_and_read_answers_as_before(make_session, 
 
 @pytest.mark.parametrize('model', MODELS)
 def test_a_scope_with_no_camera_comes_up_and_says_so_once(
-    make_session, monkeypatch, centre_posts, model
+    make_session, monkeypatch, center_posts, model
 ):
     _camera_less(make_session, model)
 
     # Told by the camera's own notice, or, on a Classic whose FX2 is gone
     # and so nothing came up, inside the one no-hardware notice.
-    reports = _camera_posts(centre_posts) + [n for n in centre_posts if n.reason == 'no_hardware']
+    reports = _camera_posts(center_posts) + [n for n in center_posts if n.reason == 'no_hardware']
     assert len(reports) == 1, [(n.title, n.message) for n in reports]
 
 
@@ -201,15 +201,15 @@ def _not_named_as_the_camera(commands: dict, target) -> dict:
 
 @pytest.mark.parametrize('model', ('LS850', 'LS620'))
 def test_with_no_camera_every_command_is_refused_naming_it(
-    make_session, monkeypatch, centre_posts, model
+    make_session, monkeypatch, center_posts, model
 ):
     session = _camera_less(make_session, model)
     before = _camera_store(session)
-    centre_posts.clear()
+    center_posts.clear()
 
     assert _not_named_as_the_camera(REFUSED, session.scope) == {}
     assert _camera_store(session) == before
-    assert _camera_posts(centre_posts) == []
+    assert _camera_posts(center_posts) == []
 
 
 def test_with_no_camera_every_diagnostic_runner_is_refused_naming_it(make_session, monkeypatch):
@@ -265,12 +265,12 @@ def test_with_no_camera_a_binning_preview_is_refused_naming_it(make_session, mon
 
 @pytest.mark.parametrize('model', ('LS850', 'LS620'))
 def test_with_no_camera_every_off_is_satisfied_with_its_own_answer(
-    make_session, monkeypatch, centre_posts, model
+    make_session, monkeypatch, center_posts, model
 ):
     scope = make_session(model).scope
     with_camera = {name: off(scope) for name, off in SATISFIED.items()}
     session = _camera_less(make_session, model)
-    centre_posts.clear()
+    center_posts.clear()
 
     # A setter answers its read, as its PUT does over REST: with no camera
     # the held read is None, where the camera's answered its mode.
@@ -279,7 +279,7 @@ def test_with_no_camera_every_off_is_satisfied_with_its_own_answer(
         'set_auto_exposure_off': session.scope.camera.auto_exposure,
     }
     assert session.scope.camera.auto_exposure is None
-    assert _camera_posts(centre_posts) == []
+    assert _camera_posts(center_posts) == []
 
 
 def test_with_no_camera_a_restore_of_a_cameraless_snapshot_is_satisfied_and_any_other_refused(
@@ -403,7 +403,7 @@ def test_with_no_camera_a_session_camera_toggle_is_refused_naming_it(
 # one removed mid-session, each reaching the skip by its own route.
 @pytest.mark.parametrize('camera', ('absent_at_bring_up', 'removed_mid_session'))
 def test_with_no_camera_showing_a_channel_shows_it_and_reports_nothing(
-    make_session, monkeypatch, centre_posts, camera
+    make_session, monkeypatch, center_posts, camera
 ):
     """The GUI's channel press asks show_channel: with no camera the channel
     is shown, its LED lit as the shown channel was, and no popup is raised
@@ -415,14 +415,14 @@ def test_with_no_camera_showing_a_channel_shows_it_and_reports_nothing(
         session.scope.simulation.remove_camera()
     session.light_shown_channel(True)
     before = _camera_store(session)
-    centre_posts.clear()
+    center_posts.clear()
 
     assert session.show_channel(LED1) == ShownChannel(LED1, lit=True)
 
     lit = {r.channel for r in session.scope.illumination.led_states if r.state is LedState.LIT}
     assert lit == {LED1}
     assert _camera_store(session) == before
-    assert [(n.title, n.message) for n in centre_posts] == []
+    assert [(n.title, n.message) for n in center_posts] == []
 
 
 @pytest.mark.parametrize('model', ('LS850', 'LS620'))
@@ -603,7 +603,7 @@ REMOVED_DURING = {
 }
 
 
-def test_a_camera_removed_during_the_write_is_refused_as_an_absent_one(make_session, centre_posts):
+def test_a_camera_removed_during_the_write_is_refused_as_an_absent_one(make_session, center_posts):
     """A camera that leaves the bus during the write is refused as one gone
     before it: naming the camera, nothing stored, nothing posted by the API.
     Not a rejection of the value, and not a None a caller reads as applied."""
@@ -612,7 +612,7 @@ def test_a_camera_removed_during_the_write_is_refused_as_an_absent_one(make_sess
         session = make_session('LS850')
         before = _camera_store(session)
         session.scope.simulation.refuse_camera_write(node, 'removed')
-        centre_posts.clear()
+        center_posts.clear()
         try:
             {**REFUSED, **IMAGE_MODE}[name](session.scope)
         except HardwareCommandRefusedError as refusal:
@@ -624,8 +624,8 @@ def test_a_camera_removed_during_the_write_is_refused_as_an_absent_one(make_sess
             answered[name] = 'no raise'
         if _camera_store(session) != before:
             answered[f'{name} store'] = 'changed'
-        if _camera_posts(centre_posts):
-            answered[f'{name} posts'] = [n.title for n in _camera_posts(centre_posts)]
+        if _camera_posts(center_posts):
+            answered[f'{name} posts'] = [n.title for n in _camera_posts(center_posts)]
     assert not answered, answered
 
 
@@ -699,7 +699,7 @@ def test_a_camera_removed_as_the_run_takes_the_auto_gain_arm_ends_the_run_camera
 
 
 def test_a_camera_removed_as_live_view_re_arms_auto_gain_keeps_the_frame_and_tells_nothing(
-    make_session, monkeypatch, centre_posts
+    make_session, monkeypatch, center_posts
 ):
     """The frame was grabbed before the camera left, so it is returned; the
     re-arm after it has no arm to resume on a camera that went, as an off is
@@ -721,17 +721,17 @@ def test_a_camera_removed_as_live_view_re_arms_auto_gain_keeps_the_frame_and_tel
         return real_auto_gain(state, **kwargs)
 
     monkeypatch.setattr(driver, 'auto_gain', leaves_on_the_re_arm)
-    centre_posts.clear()
+    center_posts.clear()
 
     image = im.capture_still().image
 
     assert image is not None
     assert session.scope.camera.camera_removed
-    assert _camera_posts(centre_posts) == []
+    assert _camera_posts(center_posts) == []
 
 
 def test_a_camera_removed_during_bring_up_is_reported_once_and_the_scope_comes_up(
-    make_session, monkeypatch, centre_posts
+    make_session, monkeypatch, center_posts
 ):
     """Bring-up's first camera write finds the camera gone: the camera's
     settings stop there, reported once, and the session comes up."""
@@ -749,7 +749,7 @@ def test_a_camera_removed_during_bring_up_is_reported_once_and_the_scope_comes_u
     session = make_session('LS850')
 
     assert session.scope.camera.camera_removed
-    assert [n.detail for n in _camera_posts(centre_posts)] == [MissingPart(Part.CAMERA).sentence]
+    assert [n.detail for n in _camera_posts(center_posts)] == [MissingPart(Part.CAMERA).sentence]
 
 
 class _CameraControls:

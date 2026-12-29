@@ -1,13 +1,13 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The notices, run endings and autofocus faults reach a subscriber typed.
 
-Before, each was a direct post to the notification centre: a subscriber got
+Before, each was a direct post to the notification center: a subscriber got
 it as ``unclassified``, with no reason code, a level the poster chose, and
 -- for the two run endings that must reach an unattended user -- a ``fatal``
 flag passed by hand. Now each is an exception type reported once through
 ``report_outcome``, which reads its kind, title, words, reason and fatality
 from the type. The guard that no direct post remains is
-``tests/guards/test_only_the_reporter_posts_to_the_centre.py``.
+``tests/guards/test_only_the_reporter_posts_to_the_center.py``.
 """
 
 from __future__ import annotations
@@ -94,30 +94,30 @@ _FAULTS = [
 
 @pytest.mark.parametrize(('notice', 'reason'), _NOTICES, ids=lambda v: type(v).__name__)
 def test_a_notice_arrives_as_a_notice_with_its_reason_and_is_shown_once(
-    centre_posts, notice, reason
+    center_posts, notice, reason
 ):
     notifications.report_outcome(notice, solicited=False, category='Test')
     notifications.report_outcome(notice, solicited=False, category='Test')
 
-    assert [(n.kind, n.severity, n.title, n.detail, n.reason, n.shown) for n in centre_posts] == [
+    assert [(n.kind, n.severity, n.title, n.detail, n.reason, n.shown) for n in center_posts] == [
         (OutcomeKind.NOTICE, Severity.NOTICE, notice.title, str(notice), reason, True)
     ]
 
 
 @pytest.mark.parametrize(('fault', 'reason', 'fatal'), _FAULTS, ids=lambda v: type(v).__name__)
 def test_a_fault_arrives_as_a_fault_in_its_own_words_with_its_reason(
-    centre_posts, fault, reason, fatal
+    center_posts, fault, reason, fatal
 ):
     notifications.report_outcome(fault, solicited=False, category='Test')
 
-    assert [(n.kind, n.title, n.detail, n.reason, n.fatal) for n in centre_posts] == [
+    assert [(n.kind, n.title, n.detail, n.reason, n.fatal) for n in center_posts] == [
         (OutcomeKind.FAULT, fault.title, str(fault), reason, fatal)
     ]
-    assert centre_posts[0].severity is (Severity.CRITICAL if fatal else Severity.ERROR)
+    assert center_posts[0].severity is (Severity.CRITICAL if fatal else Severity.ERROR)
 
 
 def test_a_failed_run_is_shown_through_an_unattended_runs_mute_and_a_failed_start_is_not(
-    centre_posts, unattended_run
+    center_posts, unattended_run
 ):
     notifications.report_outcome(
         exc.RunFailedError(reason='disk_space_critical', message='m'),
@@ -130,7 +130,7 @@ def test_a_failed_run_is_shown_through_an_unattended_runs_mute_and_a_failed_star
         category='Protocol',
     )
 
-    assert [(n.title, n.shown) for n in centre_posts] == [
+    assert [(n.title, n.shown) for n in center_posts] == [
         ('Disk Space Critical', True),
         ('Run Failed to Start', False),
     ]
@@ -200,7 +200,7 @@ class TestTheAutoGainLimitsAreShown:
         assert heard == []
 
 
-def test_a_fault_a_refusal_a_warning_an_offer_and_an_unclassified_post_interrupt(centre_posts):
+def test_a_fault_a_refusal_a_warning_an_offer_and_an_unclassified_post_interrupt(center_posts):
     """Whether a display holds the window until the notification is read is
     the API's answer, read from what the post is: a fault, a refusal, a
     WARNING notice, an offer and an unclassified post hold it; a CAUTION or
@@ -227,7 +227,7 @@ def test_a_fault_a_refusal_a_warning_an_offer_and_an_unclassified_post_interrupt
     notifications.warning('Test', 'A direct warning', 'm')
     notifications.info('Test', 'A direct note', 'm')
 
-    assert [(n.kind, n.notice_level, n.solicited, n.interrupts) for n in centre_posts] == [
+    assert [(n.kind, n.notice_level, n.solicited, n.interrupts) for n in center_posts] == [
         (OutcomeKind.FAULT, None, False, True),
         (OutcomeKind.REFUSAL, None, True, True),
         (OutcomeKind.REFUSAL, None, False, True),
@@ -250,7 +250,7 @@ def test_an_exposure_exactly_at_the_floor_is_not_called_below_it():
     assert 'auto-exposure is at its 1 ms minimum' in words
 
 
-def test_a_notice_is_headed_by_its_level_under_its_types_title(centre_posts):
+def test_a_notice_is_headed_by_its_level_under_its_types_title(center_posts):
     """The level is read from the notice's type; the heading puts it before
     the title, and the title stays the type's, so every record that names a
     title reads the same string. A refusal has no level."""
@@ -262,7 +262,7 @@ def test_a_notice_is_headed_by_its_level_under_its_types_title(centre_posts):
     ):
         notifications.report_outcome(outcome, solicited=True, category='Test')
 
-    assert [(n.title, n.notice_level, n.heading) for n in centre_posts] == [
+    assert [(n.title, n.notice_level, n.heading) for n in center_posts] == [
         ('Windows Can Stop a Run', NoticeLevel.WARNING, 'Warning: Windows Can Stop a Run'),
         ('Exposure at the Maximum', NoticeLevel.CAUTION, 'Caution: Exposure at the Maximum'),
         ('Saving Hyperstacks', NoticeLevel.NONE, 'Saving Hyperstacks'),

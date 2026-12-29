@@ -2,12 +2,12 @@
 """Every outcome no caller waits on reaches any client, from the Session.
 
 Before, the one listener was the GUI's popup bridge, registered on a module
-global, and the centre decided whether a post was shown before any listener
+global, and the center decided whether a post was shown before any listener
 heard it: a script or a REST client could reach the outcomes only by
 importing past the Session, and a fault muted during an unattended run
 reached nobody but the log. Now a client subscribes on the Session (at
 ``create``, to hear bring-up), hears every outcome with its kind, and reads
-``shown`` -- the centre's display decision -- off the record.
+``shown`` -- the center's display decision -- off the record.
 """
 
 from __future__ import annotations
@@ -333,7 +333,7 @@ class TestWhatASubscriberHears:
         notifications.report_outcome(
             _StreamStoppedError('stopped'), solicited=False, category='Camera'
         )
-        notifications.warning('Camera', 'Raw', 'posted straight to the centre')
+        notifications.warning('Camera', 'Raw', 'posted straight to the center')
 
         assert [(n.title, n.kind) for n in heard] == [
             ('No Steps', OutcomeKind.REFUSAL),
@@ -406,7 +406,7 @@ class TestABrokenListenerIsLoud:
     def test_a_raising_subscriber_is_logged_with_its_traceback_and_the_next_is_still_told(
         self, caplog
     ):
-        # The centre's own listener guard, on a centre of its own.
+        # The center's own listener guard, on a center of its own.
         own = NotificationCenter()
 
         def _broken(n):
@@ -471,7 +471,7 @@ class TestABrokenListenerIsLoud:
 
 class TestTheGuiIsOneSubscriber:
     def test_the_app_gives_its_popup_bridge_to_the_factory_and_registers_nothing_else(self):
-        """The bridge registered on the centre as well would show every popup
+        """The bridge registered on the center as well would show every popup
         twice; not given to the factory, it would show none, bring-up's
         included."""
         import ast

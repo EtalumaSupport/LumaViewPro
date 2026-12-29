@@ -92,7 +92,7 @@ def _run_a_video_step(session, tmp_path, monkeypatch, frame_write_disk):
 
 @pytest.mark.slow
 def test_a_video_steps_disk_floor_ends_the_run_dark_and_told(
-    session, tmp_path, monkeypatch, centre_posts
+    session, tmp_path, monkeypatch, center_posts
 ):
     """The floor is met on the recording's writer thread, which acts for the run."""
     outcome = _run_a_video_step(
@@ -100,7 +100,7 @@ def test_a_video_steps_disk_floor_ends_the_run_dark_and_told(
     )
 
     assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical')
-    shown = [n.title for n in centre_posts if n.shown and n.fatal]
+    shown = [n.title for n in center_posts if n.shown and n.fatal]
     assert shown == ['Disk Space Critical'], shown
     assert _lit(session.scope) == []
 
@@ -111,7 +111,7 @@ class _LaneKiller(BaseException):
 
 @pytest.mark.slow
 def test_a_video_writers_death_ends_the_run_dark_and_told(
-    session, tmp_path, monkeypatch, centre_posts
+    session, tmp_path, monkeypatch, center_posts
 ):
     """The death is told from the step's finish thread, which acts for the run."""
 
@@ -121,6 +121,6 @@ def test_a_video_writers_death_ends_the_run_dark_and_told(
     outcome = _run_a_video_step(session, tmp_path, monkeypatch, dies)
 
     assert (outcome.status, outcome.reason) == ('failed', 'video_writer_died')
-    shown = [n for n in centre_posts if n.shown and n.fatal]
+    shown = [n for n in center_posts if n.shown and n.fatal]
     assert len(shown) == 1, [n.title for n in shown]
     assert _lit(session.scope) == []

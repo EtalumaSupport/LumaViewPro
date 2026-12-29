@@ -265,7 +265,7 @@ class _PluginPanel(QWidget):
         self._stop.clicked.connect(self._press_stop)
         self._result = WrappedText(selectable=True)
         column.addWidget(self._status)
-        # As wide as its words and centred, as every button of the panel is.
+        # As wide as its words and centered, as every button of the panel is.
         column.addWidget(self._stop, 0, Qt.AlignmentFlag.AlignHCenter)
         column.addWidget(self._result)
         return strip

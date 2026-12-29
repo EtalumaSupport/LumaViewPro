@@ -267,7 +267,7 @@ _ROSTER = {
         'QUICK_ENHANCE_ILLUMINATION_CORRECTION_ENABLED',
     ),
     'QuickEnhanceControls.sharpen_enabled': ('QUICK_ENHANCE_SHARPEN_ENABLED',),
-    # A touch on the live view: click-to-centre.
+    # A touch on the live view: click-to-center.
     'ShaderViewer.scope_display_id': ('SCOPE_CLICK_TO_CENTER',),
     # Each sets the stitching mode, then chooses the folder; RUN_STITCHER's
     # mode= records which of the two ran.
@@ -489,7 +489,7 @@ def test_a_handler_written_under_its_event_is_censused(monkeypatch):
 
 
 def test_a_touch_binding_is_censused(monkeypatch):
-    # A touch is a person's: the live view's click-to-centre binds one.
+    # A touch is a person's: the live view's click-to-center binds one.
     import tests.gui_logging_census as gui_census
 
     scratch = (

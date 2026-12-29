@@ -13,7 +13,7 @@ The suite stubs Kivy, and the claim is about Kivy's own Clock, so the real
 Kivy runs in a child process, once, under a handler that passes every
 raise as the application's does, and each test reads its case from that
 run. The reports are heard as a client hears them, by a listener on the
-notification centre.
+notification center.
 
 A window needs a display. CI runs the tests under a virtual display; a
 Linux host with no display skips them.

@@ -328,7 +328,7 @@ class SimulatedFX2Device:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         # The slide on the stage, imaged for the device's life, and the
-        # steps it is cut at, a frame each: the drift's circle, or the centre
+        # steps it is cut at, a frame each: the drift's circle, or the center
         # alone for a still slide.
         self._specimen = the_slide(slide)
         self._drift_steps = DRIFT_STEPS if drift else ((0, 0),)

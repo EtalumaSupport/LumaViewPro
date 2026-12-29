@@ -55,32 +55,32 @@ def _raise(exc):
 
 class TestWhoReports:
     def test_a_non_silent_fault_is_logged_and_shown_once_by_the_executor(
-        self, lane, centre_posts, caplog
+        self, lane, center_posts, caplog
     ):
         with caplog.at_level(logging.DEBUG):
             lane.put(IOTask(action=_raise, args=(RuntimeError('board gone'),)))
             _drain(lane)
 
-        assert [(n.severity, n.title) for n in centre_posts] == [
+        assert [(n.severity, n.title) for n in center_posts] == [
             (Severity.ERROR, 'Background operation failed')
         ]
         records = _outcome_records(caplog)
         assert [(r.levelno, bool(r.exc_info)) for r in records] == [(logging.ERROR, True)]
 
     def test_a_call_tasks_fault_reaches_its_caller_and_the_executor_reports_nothing(
-        self, lane, centre_posts, caplog
+        self, lane, center_posts, caplog
     ):
         boom = RuntimeError('board gone')
         with caplog.at_level(logging.DEBUG), pytest.raises(RuntimeError) as raised:
             lane.call(IOTask(action=_raise, args=(boom,)), 'move', timeout_s=_WAIT_S)
 
         assert raised.value is boom
-        assert centre_posts == []
+        assert center_posts == []
         assert _outcome_records(caplog) == []
 
     @pytest.mark.parametrize('with_callback', [True, False], ids=['callback', 'no_callback'])
     def test_a_silent_task_with_no_waiter_is_logged_and_not_shown(
-        self, lane, centre_posts, caplog, with_callback
+        self, lane, center_posts, caplog, with_callback
     ):
         # A GUI callback task, the composite Stop (no callback, no future) and
         # the image writer's retry all have this shape.
@@ -96,12 +96,12 @@ class TestWhoReports:
             )
             _drain(lane)
 
-        assert centre_posts == []
+        assert center_posts == []
         records = _outcome_records(caplog)
         assert [(r.levelno, bool(r.exc_info)) for r in records] == [(logging.ERROR, True)]
 
     def test_a_waiter_that_reports_what_the_executor_already_showed_adds_nothing(
-        self, lane, centre_posts, caplog
+        self, lane, center_posts, caplog
     ):
         refusal = HardwareCommandRefusedError('scope_held', 'move', 'protocol')
         with caplog.at_level(logging.DEBUG):
@@ -110,16 +110,16 @@ class TestWhoReports:
                 fut.result(timeout=_WAIT_S)
             sio.notifications.report_outcome(raised.value, solicited=True, category='UI:TEST')
 
-        assert [n.title for n in centre_posts] == ['Microscope Busy']
+        assert [n.title for n in center_posts] == ['Microscope Busy']
         assert _outcome_records(caplog) == []
 
-    def test_a_quiet_outcome_is_logged_at_info_and_never_shown(self, lane, centre_posts, caplog):
+    def test_a_quiet_outcome_is_logged_at_info_and_never_shown(self, lane, center_posts, caplog):
         with caplog.at_level(logging.DEBUG):
             expired = OperationWaitExpiredError(None, 5.0)
             lane.put(IOTask(action=_raise, args=(expired,)))
             _drain(lane)
 
-        assert centre_posts == []
+        assert center_posts == []
         assert [r.levelno for r in _outcome_records(caplog)] == [logging.INFO]
 
 
@@ -139,7 +139,7 @@ class TestATimedOutCall:
         assert 'may still finish' in str(raised.value)
         assert outcome_of(raised.value).kind == OutcomeKind.FAULT
 
-    def test_a_fault_after_the_waiter_left_is_logged_not_shown(self, lane, centre_posts, caplog):
+    def test_a_fault_after_the_waiter_left_is_logged_not_shown(self, lane, center_posts, caplog):
         release = threading.Event()
 
         def _slow_then_fail():
@@ -152,13 +152,13 @@ class TestATimedOutCall:
             release.set()
             _drain(lane)
 
-        assert centre_posts == []
+        assert center_posts == []
         records = _outcome_records(caplog)
         assert [(r.levelno, bool(r.exc_info)) for r in records] == [(logging.ERROR, True)]
         assert 'late fault' in records[0].getMessage()
 
     def test_a_submitted_tasks_fault_after_its_bound_is_logged_not_shown(
-        self, lane, centre_posts, caplog
+        self, lane, center_posts, caplog
     ):
         """``bounded`` tells its caller the task is still running, as ``call``
         does, and the fault that comes after is logged once, not shown."""
@@ -181,7 +181,7 @@ class TestATimedOutCall:
             _drain(lane)
 
         assert (raised.value.reason, raised.value.member) == ('call_overran', 'still')
-        assert centre_posts == []
+        assert center_posts == []
         records = _outcome_records(caplog)
         assert [(r.levelno, bool(r.exc_info)) for r in records] == [(logging.ERROR, True)]
         assert 'late fault' in records[0].getMessage()
@@ -194,7 +194,7 @@ class TestATimedOutCall:
         assert lane.bounded(waiter, 'still', _WAIT_S).result(timeout=_WAIT_S) == 7
 
     def test_an_outcome_claimed_before_the_waiter_left_is_the_callers(
-        self, lane, centre_posts, caplog, monkeypatch
+        self, lane, center_posts, caplog, monkeypatch
     ):
         # Hold the epilogue between claiming the waiter's registration and
         # completing its future, well past the caller's timeout: the caller
@@ -216,7 +216,7 @@ class TestATimedOutCall:
 
         assert claimed.is_set()
         assert raised.value is boom
-        assert centre_posts == []
+        assert center_posts == []
         assert _outcome_records(caplog) == []
 
 
@@ -239,7 +239,7 @@ class TestRefusalsDecidedWhereTheWaiterIsPopped:
 
     @pytest.mark.parametrize('waited', [True, False], ids=['waiter', 'no_waiter'])
     def test_a_silent_task_refused_while_queued(
-        self, claim, lane_and_key, centre_posts, caplog, waited
+        self, claim, lane_and_key, center_posts, caplog, waited
     ):
         held_lane, key = lane_and_key
         gate = threading.Event()
@@ -268,12 +268,12 @@ class TestRefusalsDecidedWhereTheWaiterIsPopped:
             finally:
                 held.release()
 
-        assert centre_posts == []
+        assert center_posts == []
         levels = [r.levelno for r in _outcome_records(caplog)]
         assert levels == ([] if waited else [logging.WARNING])
 
     @pytest.mark.parametrize('waited', [True, False], ids=['waiter', 'no_waiter'])
-    def test_a_silent_task_refused_at_submit(self, claim, held_lane, centre_posts, caplog, waited):
+    def test_a_silent_task_refused_at_submit(self, claim, held_lane, center_posts, caplog, waited):
         held = claim.try_claim('diagnostic')
         try:
             box = {}
@@ -290,12 +290,12 @@ class TestRefusalsDecidedWhereTheWaiterIsPopped:
         finally:
             held.release()
 
-        assert centre_posts == []
+        assert center_posts == []
         levels = [r.levelno for r in _outcome_records(caplog)]
         assert levels == ([] if waited else [logging.WARNING])
 
 
-def test_shutdown_completes_a_waiter_whose_task_is_still_running(centre_posts):
+def test_shutdown_completes_a_waiter_whose_task_is_still_running(center_posts):
     lane = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_IO')
     lane.start()
     release = threading.Event()

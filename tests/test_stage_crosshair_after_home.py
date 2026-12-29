@@ -3,7 +3,7 @@
 
 A home puts every axis in HOMING, and the map's redraw then hides the
 crosshair because the position is unknown. When the home ends where the
-crosshair was last drawn -- a Home pressed at the centre ends at the centre
+crosshair was last drawn -- a Home pressed at the center ends at the center
 -- the redraw that follows must still draw it: the crosshair it would skip
 redrawing is no longer on screen.
 
