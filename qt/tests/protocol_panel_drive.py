@@ -495,7 +495,10 @@ def main() -> None:
         report['apply_went_to_step'] = len(channel_panel_opens) > opens_before
         report['steps_after_zstacking'] = panel.protocol.num_steps
 
-        # Run Full Protocol, then its Stop.
+        # Run Full Protocol, then its Stop. The wait to the next scan is long, so
+        # a scan slowed by a loaded host still leaves a countdown to read; the
+        # Stop ends it early.
+        session.set_protocol_schedule(panel.protocol, period_s=30.0, duration_s=70.0)
         outcomes_before = len(report['outcomes'])
         panel.runs.press('protocol')
         status = panel.runs.protocol_status

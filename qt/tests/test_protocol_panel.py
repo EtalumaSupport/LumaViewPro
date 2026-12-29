@@ -222,8 +222,7 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         words, shown = report['protocol_status_while_live']
         assert words.startswith('2 scans remaining') and shown
         assert 'Next scan in' in report['protocol_status_between_scans']
-        # The countdown changes the words each second; the record names each wait once. A first
-        # scan slower than the 3 s period (a loaded host) ends in no wait, so a second is named.
+        # The countdown changes the words each second; the record names each wait once.
         assert report['countdown_words_shown'] >= 2
         lines = report['countdown_lines']
         waits = {line.split(',')[0] for line in lines}
