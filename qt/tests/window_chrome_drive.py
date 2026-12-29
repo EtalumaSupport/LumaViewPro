@@ -6,7 +6,9 @@ PYTHONPATH:
 
     python -m qt.tests.window_chrome_drive
 
-It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
+It starts the real host (``lumaviewpro_qt.main``) on the simulator, watching
+from before the window shows whether it can be seen when its splash is first
+drawn, and whether the system's window is made again, and, once
 the start has finished, reads whether the window is maximized, the
 bring-up view's splash, the window's icon, the color scheme the
 application asks of the system, and each menu entry with its
@@ -22,6 +24,7 @@ import json
 import sys
 
 import numpy as np
+from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QApplication, QLabel
 
 import lumaviewpro_qt
@@ -63,15 +66,36 @@ def _splash_is_kivys(window) -> bool:
     )
 
 
+class _OpeningWatch(QObject):
+    """The window's opacity as its splash is first drawn, and each native window it has had."""
+
+    def __init__(self, window) -> None:
+        super().__init__(window)
+        self._window = window
+        self.opacity_at_first_draw: float | None = None
+        self.native_windows: set[int] = set()
+        QApplication.instance().installEventFilter(self)
+
+    def eventFilter(self, receiver: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Paint and receiver is self._window.bring_up_view:
+            if self.opacity_at_first_draw is None:
+                self.opacity_at_first_draw = self._window.windowOpacity()
+            self.native_windows.add(int(self._window.winId()))
+        return False
+
+
 def _drive(host, arguments) -> None:
     from qt.tests.host_drive import Steps
 
     steps = Steps(host, _report)
+    opening = _OpeningWatch(host.window)
 
     @steps.closing_on_raise
     def when_started(session) -> None:
         window = host.window
         _report['maximized'] = window.isMaximized()
+        _report['opacity'] = [opening.opacity_at_first_draw, window.windowOpacity()]
+        _report['same_native_window'] = opening.native_windows == {int(window.winId())}
         _report['splash_is_kivys'] = _splash_is_kivys(window)
         _report['menus'] = [
             f'{entry.text()}:{entry.menuRole().name}'

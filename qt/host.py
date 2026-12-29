@@ -234,8 +234,8 @@ class QtHost:
         return self.bring_up.result(timeout=0)
 
     def start(self) -> None:
-        """Show the window maximized, as Kivy's opens, and start bring-up; on the UI thread, as the GUI."""
-        self.window.showMaximized()
+        """Open the window and start bring-up; on the UI thread, as the GUI."""
+        self.window.open()
         self._start_bring_up()
 
     # ---- bring-up ----

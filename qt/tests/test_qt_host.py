@@ -504,7 +504,7 @@ def test_a_turreted_start_with_the_slot_unknown_asks_nothing_and_opens_the_proto
 
 
 def test_the_window_opens_maximized_over_kivys_splash_with_its_icon_the_platforms_menus_and_the_banner():
-    """As Kivy's window: opened maximized over the splash, the Etaluma icon, MB/s on the status line in engineering mode alone, a named hold said there, the plate position under the pointer said there, and while a client holds the scope a banner over the image's top center.
+    """As Kivy's window: opened maximized over the splash, unseen until the splash is drawn and never made again (each showed a blank white window on Windows), the Etaluma icon, MB/s on the status line in engineering mode alone, a named hold said there, the plate position under the pointer said there, and while a client holds the scope a banner over the image's top center.
 
     The system's own parts (title bars, file dialogs) are asked for dark,
     as the window is. No menus, as Kivy has none, except on macOS: Settings... and About in the
@@ -519,6 +519,8 @@ def test_the_window_opens_maximized_over_kivys_splash_with_its_icon_the_platform
     assert report == {
         'exit': 0,
         'maximized': True,
+        'opacity': [0.0, 1.0],
+        'same_native_window': True,
         'splash_is_kivys': True,
         'menus': (
             ['Settings...:ApplicationSpecificRole', 'About LumaViewPro:AboutRole']

@@ -21,8 +21,9 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, QObject, QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QIcon, QPixmap, QResizeEvent
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -390,6 +391,27 @@ class MainWindow(QMainWindow):
         self._status = QLabel()
         self._status.setTextFormat(Qt.TextFormat.PlainText)
         self.statusBar().addWidget(self._status, 1)
+        # Never shown. Qt chooses a window's surface by the widgets it holds
+        # when the window is made: without an OpenGL widget here, the live
+        # view's arrival makes Qt close the system's window and open another,
+        # blank white on Windows until the panels are built.
+        QOpenGLWidget(self).hide()
+
+    # ---- opening ----
+
+    def open(self) -> None:
+        """Show the window maximized, as Kivy's opens, unseen until its first picture is drawn.
+
+        Windows shows a new window blank white until the program draws in it.
+        The event loop draws the first picture in its next turn.
+        """
+        self.setWindowOpacity(0.0)
+        self.showMaximized()
+        QTimer.singleShot(0, self._drawn_then_seen)
+
+    def _drawn_then_seen(self) -> None:
+        self.repaint()
+        self.setWindowOpacity(1.0)
 
     # ---- fitting over the session ----
 
