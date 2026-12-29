@@ -711,6 +711,53 @@ def test_a_close_asked_while_a_plugin_loads_is_answered_while_it_loads():
     assert report['exit'] == 0
 
 
+def _fit_in_turns(mode: str) -> dict:
+    installation = make_installation(prefix='lvp_qt_fit_in_turns_test_')
+    try:
+        done = installation.run_drive('fit_in_turns_drive', mode, timeout_s=300)
+        return drive_report(done, 'FIT_IN_TURNS_REPORT ')
+    finally:
+        installation.remove()
+
+
+def test_the_window_answers_between_the_panels_it_builds_and_shows_no_tool_before_the_last():
+    """Each panel is built in a turn of its own, off the screen; the tools show once the startup motion holds the scope.
+
+    A tool pressed before then could take the scope first, and the startup
+    motion, refused, would end the program.
+    """
+    report = _fit_in_turns('--start')
+    built = report['built_when_answered']
+    assert built == list(range(1, len(built) + 1)) and len(built) > 1, report
+    assert set(report['on_screen_when_answered']) == {0}, report
+    assert report['locked_when_shown'] == [True, True], report
+    assert report['on_screen_once_started'] > 0
+    assert report['listened'] > 0
+    assert report['listening_at_shutdown'] == []
+    assert report['shutdowns'] == 1
+    assert report['exit'] == 0
+
+
+def test_a_close_asked_while_the_panels_are_built_closes_then_and_leaves_nothing_listening():
+    """The close runs in place of the next panel, the session closed once, no listener of the window's left on it."""
+    report = _fit_in_turns('--close')
+    assert report['built_when_answered'] == [1, 2, 3], report
+    # The scope is up, so the box does not say the close waits for it.
+    assert report['words'] == ['Closing LumaViewPro...']
+    assert report['listening_at_shutdown'] == []
+    assert report['shutdowns'] == 1
+    assert report['exit'] == 0
+
+
+def test_a_quit_while_the_panels_are_built_closes_the_session_and_leaves_nothing_listening():
+    """The event loop ended part-way through the build: the session is closed once, after the window's listeners are gone."""
+    report = _fit_in_turns('--quit')
+    assert report['built_when_answered'] == [1, 2, 3], report
+    assert report['listening_at_shutdown'] == []
+    assert report['shutdowns'] == 1
+    assert report['exit'] == 0
+
+
 def _close_again(mode: str) -> dict:
     installation = make_installation(prefix='lvp_qt_close_again_test_')
     try:

@@ -15,17 +15,20 @@ host's, the shape of the Kivy host's:
    defaults, and saves them to the installation's file, or to none when
    simulating. The window shows bring-up's steps meanwhile.
 3. Back on the UI thread: the window is fitted over the session (live view
-   and panels), then the startup motion starts; when it ends, the two
-   startup questions are asked (a settings file set aside, the objective),
-   the panels are told, the metrics start, and the start has finished.
+   and panels), a piece in each turn of the event loop, so it draws and
+   answers a close meanwhile; then the startup motion starts, and the tools
+   are shown, a turn each. When the motion ends, the two startup questions
+   are asked (a settings file set aside, the objective), the panels are
+   told, the metrics start, and the start has finished.
 4. A close, on the UI thread, takes back a held control session first,
    while the window still listens, then the window stops listening to the
    scope; the Closing box holds the window and shows what the close waits
    for while ``session.shutdown()``, which mutes what its own teardown
    reports, runs as the window's last request on the session's ordered
    worker (``start_request``); when it settles the application quits. A
-   close during bring-up waits for the scope to be up; a quit after the
-   event loop has ended stops bring-up instead.
+   close during bring-up waits for the scope to be up, and one while the
+   window is built runs in place of its next piece; a quit after the event
+   loop has ended stops bring-up instead.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from __future__ import annotations
 import concurrent.futures
 import dataclasses
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, ClassVar
 
 from PySide6.QtCore import Qt, QTimer
@@ -75,6 +78,8 @@ logger = logging.getLogger('LVP.qt.host')
 _GL_VENDOR = 0x1F00
 _GL_RENDERER = 0x1F01
 CLOSE_WATCH_S = 0.2
+# What ``QtHost._in_turns`` reads once every piece has run.
+_NO_MORE = object()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -221,6 +226,7 @@ class QtHost:
         self.window = MainWindow(options.title, self.request_close)
         self.presenter = OutcomePresenter(self.window, self.with_the_session)
         self._closing_begun = False
+        # Every panel is built, so the window can be asked what it holds.
         self._fitted = False
         self._start_questions_done = False
         self._close_request: Operation | None = None
@@ -278,7 +284,9 @@ class QtHost:
             self._close_dialog.say(self._closing_once_up())
 
     def _closing_once_up(self) -> str:
-        """The Closing box's words while the close waits for bring-up: what bring-up is doing."""
+        """The Closing box's words for a close before the window is fitted: what bring-up is doing, while it is what the close waits for."""
+        if self.bring_up.done():
+            return 'Closing LumaViewPro...'
         return f'Closing LumaViewPro once the scope is up.\n{self.window.bring_up_view.step}'
 
     def _hand_over(self, done: Operation[ScopeSession]) -> None:
@@ -331,18 +339,46 @@ class QtHost:
                 f"{mount_point}, the Kivy window's; this window draws only a panel "
                 f'described as data (lumascope.Panel), so it is not shown.'
             )
-        self._fitted = True
         self.hold_watch.set_session(session)
-        self.window.fit(session, self.rest)
+        self._in_turns(
+            session, self.window.fit(session, self.rest), then=lambda: self._window_built(session)
+        )
+
+    def _in_turns(
+        self, session: ScopeSession, pieces: Iterator[None], then: Callable[[], None]
+    ) -> None:
+        """Run each of ``pieces`` in a turn of the event loop of its own, then ``then``; a close begun meanwhile runs in place of the next."""
+
+        def turn() -> None:
+            if self._closing_begun:
+                self._run_the_close(session)
+                return
+            if next(pieces, _NO_MORE) is _NO_MORE:
+                then()
+                return
+            QTimer.singleShot(0, turn)
+
+        QTimer.singleShot(0, turn)
+
+    def _window_built(self, session: ScopeSession) -> None:
+        """Start the startup motion, then show the tools; on the UI thread, once the window is built."""
+        self._fitted = True
         # The session's metrics, started at the startup motion's end, log
         # this display's drawn rate beside the camera's.
         session.attach_metrics_display(self.window.live_view)
+        # Before any tool can be pressed: the motion holds the scope from
+        # here, where a press that took it first would have the motion
+        # refused and the start fail.
         started = session.start_startup_motion(skip_motion=self.options.skip_motion)
-        started.add_done_callback(
-            lambda motion: ScopeSession.post_to_ui(
-                lambda: self._startup_motion_settled(session, motion)
+
+        def tools_shown() -> None:
+            started.add_done_callback(
+                lambda motion: ScopeSession.post_to_ui(
+                    lambda: self._startup_motion_settled(session, motion)
+                )
             )
-        )
+
+        self._in_turns(session, self.window.show_tools(), then=tools_shown)
 
     def _startup_motion_settled(
         self, session: ScopeSession, motion: concurrent.futures.Future
@@ -552,7 +588,8 @@ class QtHost:
             # server refuses every call first.
             self.rest.refuse_calls()
             gui_request.run_unasked(self.session.take_back_control, 'CLOSE_TAKE_BACK_CONTROL')
-            self.window.release()
+        # Not only once fitted: a window built part-way listens already.
+        self.window.release()
 
     def _show_close_dialog(self, words: str) -> None:
         # Kivy's Closing popup holds the window: nothing behind it is pressed

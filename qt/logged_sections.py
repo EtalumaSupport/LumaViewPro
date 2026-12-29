@@ -39,16 +39,26 @@ class LoggedSections(QToolBox):
         self.setObjectName(SECTION_HEADERS.name)
         SECTION_HEADERS.dress(self)
         self._log_group = log_group
-        self._sections = sections
+        self._page = page
+        self._sections: list[Section] = []
         self._choosing = False
+        self.currentChanged.connect(self._changed)
         for section in sections:
-            self.addItem(page(section), section.title)
+            self.add(section)
+
+    def add(self, section: Section) -> None:
+        """Put ``section`` after the others, closed unless it is the first; unrecorded, as the app adds it."""
+        self._sections.append(section)
+        self._choosing = True
+        try:
+            self.addItem(self._page(section), section.title)
+        finally:
+            self._choosing = False
         # The tool box sizes a header to its words alone, whatever its
         # sheet says.
         for header in self.findChildren(QAbstractButton, 'qt_toolbox_toolboxbutton'):
             header.setFixedHeight(SECTION_HEADERS.bar_px)
         self._draw_triangles()
-        self.currentChanged.connect(self._changed)
 
     def _draw_triangles(self) -> None:
         # The triangle is the item's icon, not a glyph in its title: a

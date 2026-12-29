@@ -20,7 +20,7 @@ import ctypes
 import importlib
 import logging
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
@@ -383,7 +383,7 @@ def _over_every_program(window: QWidget) -> None:
 
 
 class MainWindow(QMainWindow):
-    """The one window. ``fit`` puts the control surface over the session; ``closeEvent`` asks the host."""
+    """The one window. ``fit`` builds the control surface over the session, ``show_tools`` shows it; ``closeEvent`` asks the host."""
 
     def __init__(self, title: str, request_close: Callable[[], None]) -> None:
         super().__init__()
@@ -441,8 +441,15 @@ class MainWindow(QMainWindow):
 
     # ---- fitting over the session ----
 
-    def fit(self, session: ScopeSession, rest: ServedBeside) -> None:
-        """Build the live view and every registered panel over ``session``; on the UI thread, once.
+    def fit(self, session: ScopeSession, rest: ServedBeside) -> Iterator[None]:
+        """Build the live view and every registered panel over ``session``, a piece at each ``next``; on the UI thread, once.
+
+        The host asks for each piece in a turn of the event loop of its own,
+        so the window draws and answers between them. Nothing built here is
+        on the screen until ``show_tools``: a panel reaches others through
+        its context, so none may be pressed before all are built. Each piece
+        is the window's as soon as it is made, so ``release`` lets go of a
+        window built part-way.
 
         ``rest`` is the host's REST server beside the window, for the panels.
         """
@@ -451,10 +458,9 @@ class MainWindow(QMainWindow):
         live_view = LiveView(session)
         self.live_view = live_view
         self._stack.addWidget(live_view)
-        self._stack.setCurrentWidget(live_view)
-        self._window_records.follow(live_view)
         live_view.cursorPixelChanged.connect(self._cursor_moved)
         live_view.start()
+        yield
 
         self.objective = ObjectiveAsker(session, self)
         # The map's step markers are the open protocol's, handed over by its panel.
@@ -469,16 +475,17 @@ class MainWindow(QMainWindow):
             protocol_editor=self._protocol_editor,
             rest=rest,
         )
-        built = []
-        for index, line in enumerate(PANELS):
+        for line in PANELS:
             module_name, _, class_name = line.partition(':')
             panel_class = getattr(importlib.import_module(module_name), class_name)
-            built.append((panel_class.order, index, panel_class(context)))
-        built.sort(key=lambda entry: (entry[0], entry[1]))
-        self.panels = [panel for _order, _index, panel in built]
+            self.panels.append(panel_class(context))
+            yield
+        # A stable sort, so ties keep the registry's order.
+        self.panels.sort(key=lambda panel: panel.order)
         # Each registered plugin panel, a left section after the built-in ones.
         self.plugin_panels = PluginPanels(session, self)
-        self._lay_out(stage_map)
+        yield
+        yield from self._lay_out(stage_map)
         # Over the image's top center, drawn over the panels, as Kivy's banner is.
         self.control_banner = ControlBanner(session, self._canvas)
         # Over the middle of the window while a home holds the scope, as Kivy's.
@@ -491,8 +498,8 @@ class MainWindow(QMainWindow):
         )
         logger.info(f'[LVP Qt    ] window fitted with {len(self.panels)} panel(s)')
 
-    def _lay_out(self, stage_map: StageMap) -> None:
-        """Kivy's layout: the image the whole client area, the panels drawn over it.
+    def _lay_out(self, stage_map: StageMap) -> Iterator[None]:
+        """Kivy's layout, a piece at each ``next``: the image the whole client area, the panels over it, hidden.
 
         The left panel is an accordion of every left panel's sections in
         ``order`` (Kivy's ``MotionSettings``), then each plugin's panel, as
@@ -501,30 +508,44 @@ class MainWindow(QMainWindow):
         tab. The camera row lies over the image's bottom center.
         """
         canvas = self._canvas
+        self._left = LeftSections([], stage_map)
+        canvas.side_panels.append(
+            SidePanel(Place.LEFT, self._left, 'MOTION_SETTINGS_PANEL', canvas)
+        )
         sections = [
             section
             for panel in self.panels
             if panel.place == Place.LEFT
             for section in panel.sections()
         ]
-        sections.extend(self.plugin_panels.sections)
-        self._left = LeftSections(sections, stage_map)
-        canvas.side_panels.append(
-            SidePanel(Place.LEFT, self._left, 'MOTION_SETTINGS_PANEL', canvas)
-        )
+        for section in (*sections, *self.plugin_panels.sections):
+            self._left.add(section)
+            yield
         for panel in self.panels:
             if panel.place == Place.RIGHT:
                 canvas.side_panels.append(
                     SidePanel(Place.RIGHT, _scrolled(panel), 'IMAGE_SETTINGS_PANEL', canvas)
                 )
+                yield
             elif panel.place == Place.CAMERA_ROW:
                 panel.setParent(canvas)
                 canvas.camera_row = panel
-        for panel in canvas.side_panels:
-            panel.show()
-        if canvas.camera_row is not None:
-            canvas.camera_row.show()
         canvas.place_overlays()
+
+    def show_tools(self) -> Iterator[None]:
+        """Show what ``fit`` built, a piece at each ``next``: the image, each side panel, the camera row.
+
+        The first showing of each is the slow part of its drawing, so each
+        has a turn of its own.
+        """
+        self._stack.setCurrentWidget(self.live_view)
+        self._window_records.follow(self.live_view)
+        yield
+        for panel in self._canvas.side_panels:
+            panel.show()
+            yield
+        if self._canvas.camera_row is not None:
+            self._canvas.camera_row.show()
 
     def _protocol_editor(self) -> ProtocolPanel:
         """The panels' ``protocol_editor``: the window's one protocol panel."""
@@ -555,7 +576,7 @@ class MainWindow(QMainWindow):
             panel.start_questions_settled()
 
     def release(self) -> None:
-        """Stop every panel, tick and listener; before the session's shutdown, on the UI thread."""
+        """Stop every panel, tick and listener there is, of a window built part-way too; before the session's shutdown, on the UI thread."""
         for handle in self._ticks:
             self.scheduler.unschedule(handle)
         self._ticks.clear()
