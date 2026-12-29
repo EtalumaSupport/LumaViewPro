@@ -137,7 +137,7 @@ def test_a_run_that_fell_behind_says_so_in_its_progress_and_once_at_its_end(tmp_
     (told,) = _told(center_posts)
     assert told.reason == 'run_behind_schedule'
     assert 'fell 1h 59m behind' in told.detail or 'fell 2h 00m behind' in told.detail
-    assert 'the capture period (1 second)' in told.detail
+    assert 'the interval (1 second)' in told.detail
 
 
 def test_a_run_stopped_partway_is_told_how_far_behind_it_had_fallen(tmp_path, center_posts):
@@ -174,7 +174,7 @@ def test_the_notice_says_how_far_the_period_and_what_to_change():
 
     assert str(notice) == (
         'This run fell 31h 52m behind its schedule. That happens when a scan takes longer than '
-        'the capture period (20 minutes). To keep to the schedule, please set a longer period or '
+        'the interval (20 minutes). To keep to the schedule, please set a longer interval or '
         'image fewer steps.'
     )
     assert notice.behind_schedule_s == 114_740.0

@@ -492,9 +492,8 @@ class RunBehindScheduleNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     def __init__(self, *, behind_schedule_s: float, period_s: float):
         super().__init__(
             f'This run fell {hours_and_minutes(behind_schedule_s)} behind its schedule. That '
-            'happens when a scan takes longer than the capture period '
-            f'({duration_in_words(period_s)}). To keep to the schedule, please set a longer '
-            'period or image fewer steps.'
+            f'happens when a scan takes longer than the interval ({duration_in_words(period_s)}). '
+            'To keep to the schedule, please set a longer interval or image fewer steps.'
         )
         self.behind_schedule_s = behind_schedule_s
 
@@ -534,14 +533,12 @@ class SingleScanNotice(Notice, Exception):  # noqa: N818 -- a notice, not an err
 
     def __init__(self, *, period_s: float, duration_s: float):
         if period_s == 0:
-            because = 'the capture period is 0'
+            because = 'the interval is 0'
         else:
             # Shown as H:MM:SS, as a person reads a schedule.
             duration = datetime.timedelta(seconds=duration_s)
             period = datetime.timedelta(seconds=period_s)
-            because = (
-                f'the duration ({duration}) is shorter than two capture periods ({period} each)'
-            )
+            because = f'the duration ({duration}) is shorter than two intervals ({period} each)'
         super().__init__(f'This run performs a single scan because {because}.')
 
 

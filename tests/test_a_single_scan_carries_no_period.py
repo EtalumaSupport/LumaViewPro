@@ -93,7 +93,7 @@ def test_a_protocol_of_one_scan_carries_no_period_and_is_told_why(tmp_path, cent
     assert _periods_seen(tmp_path, 'start_protocol', duration) == [(None, None, None)]
     assert _single_scans_told(center_posts) == [
         'This run performs a single scan because the duration (0:00:01.500000) '
-        'is shorter than two capture periods (0:00:01 each).'
+        'is shorter than two intervals (0:00:01 each).'
     ]
 
 

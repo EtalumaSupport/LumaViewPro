@@ -139,7 +139,9 @@ def test_every_refusal_raised_alone_is_a_sentence(tmp_path):
     }
 
     assert {name: str(e) for name, e in raised.items() if not _is_a_sentence(str(e))} == {}
-    assert str(raised['a schedule']).startswith('The period -60 s cannot be run: ')
+    assert str(raised['a schedule']).startswith(
+        'The interval -60 s cannot be run: an interval is 0 '
+    )
 
 
 def test_a_refused_binning_label_names_the_setting_it_is_read_from():
@@ -184,5 +186,5 @@ def test_a_refused_stored_period_keeps_the_protocols_clause_after_the_setting(se
         session.set_setting('protocol.period_minutes', -1)
 
     assert str(refused.value).startswith(
-        'protocol.period_minutes was not changed: the period -60 s cannot be run: '
+        'protocol.period_minutes was not changed: the interval -60 s cannot be run: '
     ), refused.value

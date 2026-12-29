@@ -94,7 +94,7 @@ class TestGetProtocolTimeParams:
             get_protocol_time_params_from_settings(
                 {'protocol': {'period_minutes': 'not-a-number', 'duration_hours': '1'}}
             )
-        assert 'period' in str(err.value)
+        assert 'interval' in str(err.value)
 
     def test_an_unparseable_stored_duration_is_refused_naming_it(self):
         from _lumascope.modules.protocol import ProtocolScheduleRefusedError

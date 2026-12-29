@@ -652,8 +652,10 @@ class ProtocolScheduleRefusedError(ProtocolFormatError):
     # A schedule the scope cannot run is a protocol refused, and says so.
     title = ProtocolFormatError.title
 
+    # What a person reads each called: the windows label the period Interval.
+    _SHOWN_AS: ClassVar[dict] = {'period': 'interval', 'duration': 'duration'}
     _RULES: ClassVar[dict] = {
-        'period': 'a period is 0 (one scan) or at least 1 second',
+        'period': 'an interval is 0 (one scan) or at least 1 second',
         'duration': 'a duration is 0 (one scan) or more',
     }
 
@@ -663,7 +665,7 @@ class ProtocolScheduleRefusedError(ProtocolFormatError):
             f'{value.total_seconds():g} s' if isinstance(value, datetime.timedelta) else repr(value)
         )
         why = f'cannot be run: {self._RULES[key]}' if unread is None else f'was not read: {unread}'
-        super().__init__(f'the {key} {shown} {why}', file=file)
+        super().__init__(f'the {self._SHOWN_AS[key]} {shown} {why}', file=file)
         self.key = key
         self.value = value
 
