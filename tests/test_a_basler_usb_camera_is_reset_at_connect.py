@@ -10,8 +10,8 @@ connect got: the open before the reset, the reset once open, the camera's
 return to the bus. The emulator and GigE bodies are not reset.
 
 The SDK is a stand-in by design: the simulator has no pylon, and the subject
-is what connect asks of it. Each test ends the connect where its post-open
-configuration starts, by a scripted ``IsGrabbing`` failure, so the camera
+is what connect asks of it. Each test ends the connect at its first read
+after the open, the camera's identity, by a scripted failure, so the camera
 connect goes on with is the one it opened.
 """
 
@@ -31,8 +31,8 @@ from tests.camera_fakes import bare_pylon_camera
 
 _SERIAL = '40159444'
 
-# The scripted end of every connect here: its post-open configuration's first read.
-_SCRIPTED_END = 'its post-open configuration failed: RuntimeException: scripted end'
+# The scripted end of every connect here: the first read after the open.
+_SCRIPTED_END = 'its identity failed: RuntimeException: scripted end'
 
 
 def _info(device_class='BaslerUsb', serial=_SERIAL):
@@ -92,8 +92,9 @@ def _clock(ticks, events):
     return latch, value
 
 
-def _ends_at_the_post_open_configuration(camera, pyloncamera):
-    camera.IsGrabbing.side_effect = pyloncamera.genicam.RuntimeException('scripted end')
+def _ends_at_the_identity_read(camera, pyloncamera):
+    info = camera.GetDeviceInfo.return_value
+    info.IsModelNameAvailable.side_effect = pyloncamera.genicam.RuntimeException('scripted end')
 
 
 def _driver(monkeypatch, bus, cameras, *, emulation=False):
@@ -135,7 +136,7 @@ def test_a_usb_camera_is_reset_before_anything_is_registered_and_its_serial_reco
     reset_node = MagicMock()
     first = _sdk_camera(created, reset_node=reset_node)
     second = _sdk_camera(returned)
-    _ends_at_the_post_open_configuration(second, pyloncamera)
+    _ends_at_the_identity_read(second, pyloncamera)
     bus = _Bus([created], [created], [], [returned])
 
     with pytest.raises(CameraSetupFailedError, match=_SCRIPTED_END):
@@ -153,7 +154,7 @@ def test_a_usb_camera_without_device_reset_connects_as_created(monkeypatch):
 
     created = _info()
     first = _sdk_camera(created)
-    _ends_at_the_post_open_configuration(first, pyloncamera)
+    _ends_at_the_identity_read(first, pyloncamera)
     bus = _Bus([created])
 
     with pytest.raises(CameraSetupFailedError, match=_SCRIPTED_END):
@@ -229,7 +230,7 @@ def test_the_emulator_and_a_gige_camera_are_not_reset(monkeypatch, device_class,
     created = _info(device_class)
     reset_node = MagicMock()
     first = _sdk_camera(created, reset_node=reset_node)
-    _ends_at_the_post_open_configuration(first, pyloncamera)
+    _ends_at_the_identity_read(first, pyloncamera)
 
     with pytest.raises(CameraSetupFailedError, match=_SCRIPTED_END):
         _connect(monkeypatch, _Bus([created]), {'created': first}, emulation=emulation)
@@ -248,7 +249,7 @@ def test_the_clock_is_read_before_the_reset_and_kept_as_this_connects(monkeypatc
     reset_node.Execute.side_effect = lambda: events.append('reset')
     first = _sdk_camera(created, reset_node=reset_node, clock=_clock(7_200_000_000_000, events))
     second = _sdk_camera(returned)
-    _ends_at_the_post_open_configuration(second, pyloncamera)
+    _ends_at_the_identity_read(second, pyloncamera)
     bus = _Bus([created], [created], [], [returned])
 
     driver = _driver(monkeypatch, bus, {'created': first, 'recreated': second})
@@ -268,7 +269,7 @@ def test_a_clock_read_that_fails_before_the_reset_is_kept_and_the_reset_runs(mon
     reset_node = MagicMock()
     first = _sdk_camera(created, reset_node=reset_node, clock=(latch, value))
     second = _sdk_camera(returned)
-    _ends_at_the_post_open_configuration(second, pyloncamera)
+    _ends_at_the_identity_read(second, pyloncamera)
     bus = _Bus([created], [created], [], [returned])
 
     driver = _driver(monkeypatch, bus, {'created': first, 'recreated': second})
@@ -287,7 +288,7 @@ def test_a_camera_without_device_reset_keeps_no_clock_before_a_reset(monkeypatch
 
     created = _info()
     first = _sdk_camera(created, clock=_clock(5_000_000_000, []))
-    _ends_at_the_post_open_configuration(first, pyloncamera)
+    _ends_at_the_identity_read(first, pyloncamera)
 
     driver = _driver(monkeypatch, _Bus([created]), {'created': first})
     with pytest.raises(CameraSetupFailedError, match=_SCRIPTED_END):
@@ -304,7 +305,6 @@ def _gige_camera_that_connects_to_its_identity():
     info = _info(device_class='BaslerGigE')
     info.GetModelName.return_value = 'a2A3536-31umBAS'
     camera = _sdk_camera(info)
-    camera.IsGrabbing.return_value = False
     return info, camera
 
 

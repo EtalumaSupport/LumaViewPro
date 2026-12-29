@@ -210,8 +210,8 @@ _PYLON_ERR_DEVICE_NOT_FOUND = 433
 # under CPU load: the camera discarded payloads ("bandwidth insufficient")
 # and then dropped the connection. More buffers absorb the host stall for a
 # few MB of RAM. connect() is the node's one writer: the InstantCamera
-# node goes read-only once grabbing has begun, so it is set with the grab
-# stopped, after the start gate stops the auto-start.
+# node goes read-only once grabbing has begun, so it is set before
+# the first grab starts.
 _DEFAULT_MAX_NUM_BUFFER = 10
 
 # MaxTransferSize applied by connect()'s init_camera_config(), pinned regardless of
@@ -1118,26 +1118,13 @@ class PylonCamera(NamedNodeCamera):
                 self.cam_image_handler, pylon.RegistrationMode_Append, pylon.Cleanup_Delete
             )
 
-            # Start the Stage B worker BEFORE camera.Open(). pypylon 26.4.x's
-            # AcquireContinuousConfiguration auto-StartGrabbing fires from
-            # inside Open(); the worker queue must be drained-capable before
-            # the first OnImageGrabbed can enqueue, or Stage A would lose
-            # frames with no consumer scheduled.
+            # The Stage B worker runs before any grab can start, so the first
+            # frame Stage A enqueues has a consumer.
             self.cam_image_handler._worker.start()
 
             step = 'the open'
             camera.Open()
             fault = CameraSetupFailedError
-
-            # connect() must return NOT grabbing, and pypylon 26.4.x's
-            # AcquireContinuousConfiguration can auto-StartGrabbing from
-            # inside Open(), so stop it immediately. init_camera_config()'s
-            # buffer and transfer writes then land while stopped, which is
-            # where the SDK wants them.
-            step = 'its post-open configuration'
-            if camera.IsGrabbing():
-                self._timed_stop_grabbing(camera, 'post-Open')
-                log_camera_event('[CAM Class ] post-Open: stopped SDK auto-start grab (start gate)')
 
             # The camera's identity. The model chooses its profile, so a model
             # the camera does not state or that cannot be read fails the

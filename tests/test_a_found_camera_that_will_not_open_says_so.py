@@ -220,6 +220,9 @@ def test_a_basler_that_opens_and_fails_its_configuration_raises_its_set_up(monke
     _pylon_tl(monkeypatch, [MagicMock()])
     # a stand-in by design: pylon failing a node after the open is a fault the simulator cannot yet produce (it has no pylon)
     sdk_camera = MagicMock()
+    sdk_camera.GetDeviceInfo.return_value.GetModelName.return_value = 'daA3840-45um'
+    # No node is offered, so the connect goes on to the grab-state read its configuration opens with.
+    sdk_camera.GetNodeMap.return_value.Contains.return_value = False
     sdk_camera.IsGrabbing.side_effect = pyloncamera.genicam.RuntimeException('Node not existing')
     monkeypatch.setattr(pyloncamera.pylon, 'InstantCamera', lambda _device: sdk_camera)
     cam = bare_pylon_camera()
