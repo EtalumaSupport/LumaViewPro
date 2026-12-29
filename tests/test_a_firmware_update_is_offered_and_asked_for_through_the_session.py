@@ -150,6 +150,16 @@ def test_a_scope_whose_led_is_on_no_serial_board_is_offered_nothing_and_refused_
         session.shutdown()
 
 
+def test_a_scope_with_no_led_board_to_update_is_offered_nothing_whatever_its_record_holds(root):
+    session = _session(root)
+    try:
+        (root / 'firmware_update_request_simulated.json').write_text('{not json')
+
+        assert session.firmware_offer(Board.LED) is None
+    finally:
+        session.shutdown()
+
+
 @pytest.mark.slow
 def test_a_led_board_pulled_once_the_scope_is_up_is_offered_nothing_and_refused_board_absent(
     on_5_0,

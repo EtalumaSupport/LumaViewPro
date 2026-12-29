@@ -764,7 +764,6 @@ def test_a_simulated_row_naming_the_6110_gets_the_driver_on_the_simulated_board(
         'field',
         SHIPPED_MOTOR_DEFAULTS,
         None,
-        None,
         True,
     )
     assert fallback is None

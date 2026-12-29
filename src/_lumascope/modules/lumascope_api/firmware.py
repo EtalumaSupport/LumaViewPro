@@ -5,7 +5,7 @@ An update is asked for in one session and installed at the next start: the
 request is recorded in the installation's data root, and the next scope
 built on that installation takes it in its constructor, right after the
 scope's instance lock and before any board is opened, and installs the
-build on the port the request recorded. A session cannot end itself as its
+build on the board the request recorded. A session cannot end itself as its
 host's close does, so the install waits for the next start, where no driver
 holds the port.
 
@@ -46,11 +46,13 @@ from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import wall_time
 from _lumascope.modules.api_surface import api_fields
+from _lumascope.modules.channel_record import MotorBoardFamily
 from _lumascope.modules.exceptions import (
     FirmwareUpdatedNotice,
     FirmwareUpdateRecordError,
     FirmwareUpdateRefusedError,
     FirmwareUpdateUnfinishedError,
+    FirmwareUpdateWithdrawnNotice,
     InstallationFileError,
 )
 from _lumascope.lib.lumascope_error import system_words
@@ -117,9 +119,8 @@ _BACKUPS: Final = pathlib.Path('firmware_backups')
 
 _CATEGORY = 'Firmware'
 
-# The boards an update can be asked for: the LED board alone, since no member
-# of the session finds the motor board to ask for its update.
-type UpdatableBoard = typing.Literal[Board.LED]
+# The boards an update can be asked for.
+type UpdatableBoard = typing.Literal[Board.LED, Board.MOTOR]
 
 # What the install at a session's start ended in.
 type UpdateAtStart = (
@@ -178,12 +179,17 @@ class FirmwareOffer:
             LumaViewPro carries.
         needs_lvp: The first LumaViewPro version that drives the board once
             it runs that build; a request names it as confirmed.
-        waiting: The update asked for and waiting for the next start, if one is.
+        waiting: The update asked for and waiting for the next start, or a
+            motor board's that a start began and that did not finish
+            (``begun``), which no start installs until it is asked for
+            again; None when there is neither.
         update_at_start: What the install at this session's start ended in;
             None when none ran.
         refusal: Why a request would be refused now, when it would be for
-            the update itself (``'not_released'``); None otherwise. Who
-            holds the scope or the control session is not judged here.
+            the update itself (``'not_released'``) or for its board: the
+            motor board of the update in ``waiting`` is gone or is another,
+            or which motor board is meant cannot be told. None otherwise.
+            Who holds the scope or the control session is not judged here.
     """
 
     board: Board
@@ -192,7 +198,7 @@ class FirmwareOffer:
     needs_lvp: str
     waiting: FirmwareUpdateRequest | None
     update_at_start: UpdateAtStart | None
-    refusal: FirmwareUpdateRefusedError | None
+    refusal: FirmwareUpdateRefusedError | BoardBootloaderError | None
 
 
 # The outcome of each board's install at this process's start, until a
@@ -265,6 +271,76 @@ class FirmwareAPI:
     def _request_file(self, board: Board) -> pathlib.Path:
         return self._scope.installation_path / _UPDATES[board].request_files[self._scope._simulated]
 
+    def request_now(self, board: UpdatableBoard) -> FirmwareUpdateRequest:
+        """The request that asking for ``board``'s update now records; nothing is recorded here.
+
+        The offer and the request both ask it, so an offer states the
+        refusal a request would meet.
+
+        Raises:
+            FirmwareUpdateRefusedError: ``no_package``, ``board_absent``,
+                ``another_board_unfinished``.
+            BoardBootloaderError: ``two_boards``, ``drive_not_read``: which
+                motor board is meant cannot be told.
+            InstallationFileError: the package cannot be read.
+            FirmwareUpdateRecordError: the motor board's record, which says
+                whether an update of it is unfinished, cannot be read.
+        """
+        return self._led_request() if board == Board.LED else self._motor_request()
+
+    def _led_request(self) -> FirmwareUpdateRequest:
+        """The LED board's, for the serial board the scope came up with."""
+        identity = self._scope.illumination.board_identity()
+        if identity is None:
+            raise FirmwareUpdateRefusedError(
+                'no_package' if self._scope.led_connected else 'board_absent', board=Board.LED
+            )
+        return FirmwareUpdateRequest(
+            port=identity.port, uid=identity.uid, build=read_update_package(Board.LED).build
+        )
+
+    def _motor_request(self) -> FirmwareUpdateRequest:
+        """The motor board's, found on USB whatever its firmware does.
+
+        An update that changed its board is finished with what it kept, on
+        the board it was of; a recorded request that changed nothing is
+        replaced.
+        """
+        waiting = self.waiting_request(Board.MOTOR)
+        backend = self._scope._motor_backend
+        # A record outranks the model: a board cut off part way names none,
+        # and the stored model may not be its scope's.
+        if backend is None or (waiting is None and not self._has_an_el0940_motor_board()):
+            raise FirmwareUpdateRefusedError('no_package', board=Board.MOTOR)
+        found = bootloader.motor_boards_found(backend, drives=not self._scope._simulated)
+        if not found:
+            raise FirmwareUpdateRefusedError('board_absent', board=Board.MOTOR)
+        unfinished = waiting if waiting is not None and waiting.changed else None
+        if unfinished is not None and unfinished.uid is not None:
+            # A board that states no id may be the one, and is judged as the
+            # update runs.
+            found = [uid for uid in found if uid in (None, unfinished.uid.lower())]
+            if not found:
+                raise FirmwareUpdateRefusedError('another_board_unfinished', board=Board.MOTOR)
+        if len(found) > 1:
+            raise BoardBootloaderError(
+                'two_boards', ', '.join(uid or 'one that states no id' for uid in found)
+            )
+        build = read_update_package(Board.MOTOR).build
+        if unfinished is not None:
+            return dataclasses.replace(unfinished, begun=False, build=build)
+        return FirmwareUpdateRequest(port=None, uid=found[0], build=build)
+
+    def _has_an_el0940_motor_board(self) -> bool:
+        """Whether this scope's motor board is the one the update is for, by
+        its model: a person's own Pico lists the same USB identity.
+
+        A model the catalog does not list has one, as an OEM unit's does,
+        whose board names a model of its own.
+        """
+        entry = self._scope.scope_models.get(self._scope.channel_identity.model)
+        return entry is None or entry.motor_board == MotorBoardFamily.EL_0940
+
     def record_request(self, board: Board, request: FirmwareUpdateRequest) -> None:
         """Record ``request`` for the next start of a scope of this kind, replacing any for ``board``.
 
@@ -304,14 +380,39 @@ class FirmwareAPI:
             raise FirmwareUpdateRecordError(board, path, 'read', system_words(ex)) from ex
         return _request_of(board, path, recorded)
 
-    def withdraw_request(self, board: Board) -> None:
+    def withdraw_request(self, board: Board) -> FirmwareUpdateWithdrawnNotice | None:
         """Remove ``board``'s request recorded for the next start of a scope of this kind, if one is.
+
+        One that cannot be read is removed all the same: withdrawing is how
+        a person is rid of it.
+
+        Returns:
+            FirmwareUpdateWithdrawnNotice | None: What the person withdrawing
+                it is to be told: the update had changed the board, or its
+                record could not be read, so it may have. None otherwise.
 
         Raises:
             FirmwareUpdateRecordError: the record could not be removed.
         """
+        to_tell = None
+        try:
+            waiting = self.waiting_request(board)
+        except FirmwareUpdateRecordError as unread:
+            logger.warning(f'[Update   ] Withdrawing a record that cannot be read: {unread}')
+            kept = self._backups_of(board)
+            to_tell = FirmwareUpdateWithdrawnNotice(
+                'firmware_update_withdrawn_unread',
+                board=board,
+                backup=kept if kept.is_dir() else None,
+            )
+        else:
+            if waiting is not None and waiting.changed:
+                to_tell = FirmwareUpdateWithdrawnNotice(
+                    'firmware_update_withdrawn', board=board, backup=waiting.backup
+                )
         self._remove(board)
         logger.info(f'[Update   ] Withdrawn: no update of the {board} board at the next start')
+        return to_tell
 
     def _remove(self, board: Board) -> None:
         """Remove ``board``'s record, if there is one.
@@ -486,14 +587,13 @@ class FirmwareAPI:
             raise FirmwareUpdateRefusedError('package_changed', board=board)
         return package
 
+    def _backups_of(self, board: Board) -> pathlib.Path:
+        """The folder every update of ``board`` keeps its files in, each in its own."""
+        return self._scope.installation_path / _BACKUPS / board
+
     def _backup_folder(self, board: Board) -> pathlib.Path:
         """The folder an update of ``board`` begun now keeps its files in."""
-        return (
-            self._scope.installation_path
-            / _BACKUPS
-            / board
-            / wall_time.now().strftime('%Y-%m-%d_%H%M%S')
-        )
+        return self._backups_of(board) / wall_time.now().strftime('%Y-%m-%d_%H%M%S')
 
     def _installed_led(
         self, request: FirmwareUpdateRequest, backend: SerialBackend | None
@@ -547,7 +647,7 @@ class FirmwareAPI:
         package = self._package_asked(Board.MOTOR, request)
         # A simulated scope has no backend here, so this computer's own ports
         # and drives are never searched for its board.
-        if backend is None or not bootloader.motor_board_found(backend):
+        if backend is None or not bootloader.motor_boards_found(backend, drives=True):
             raise FirmwareUpdateRefusedError('board_absent', board=Board.MOTOR)
         bootloader.update_motor_board(
             backend,

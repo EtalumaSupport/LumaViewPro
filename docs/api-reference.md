@@ -28,7 +28,7 @@ A name in a signature with no section of its own is a type alias: it stands for 
 - <a id="ProgressCallback"></a>`ProgressCallback`: `Callable[[float, str | None], None]`
 - <a id="SettableAutoMode"></a>`SettableAutoMode`: `Literal[CameraAutoMode.OFF, CameraAutoMode.CONTINUOUS]`
 - <a id="SettingValue"></a>`SettingValue`: `str | int | float | bool | list | dict | None`
-- <a id="UpdatableBoard"></a>`UpdatableBoard`: `Literal[Board.LED]`
+- <a id="UpdatableBoard"></a>`UpdatableBoard`: `Literal[Board.LED, Board.MOTOR]`
 - <a id="UpdateAtStart"></a>`UpdateAtStart`: `FirmwareUpdatedNotice | FirmwareUpdateFailedError | BoardBootloaderError | FirmwareUpdateRefusedError | FirmwareUpdateRecordError | InstallationFileError`
 
 <a id="to_dict"></a>A **record** crosses the wire as its data, unless its entry says it is in-process only; a property it publishes, unless marked in-process, crosses with its fields under its own name. A field shown with `= value` takes that value when it is left out, by a Python maker and in a wire body alike, and one shown with `= ...` a value the record makes as it is built, as its description says; every other field is required. In the same process every record also answers `to_dict()`, *in-process*, for a caller that takes a dict and not a record, such as MATLAB's `struct()`:
@@ -1785,19 +1785,25 @@ Route: `GET /api/v1/firmware_offer`.
 What an update of `board`'s firmware would install, and whether it may be asked for now.
 
 A board already on the build offered is offered it again: installing
-it again is how a damaged install is repaired. A scope with no LED
-board an update could reach is offered nothing: its LED is on no
-serial board, as a Classic's is, or its LED board is gone. A request
-for it is refused, `no_package` or `board_absent`
-(`request_firmware_update`).
+it again is how a damaged install is repaired. A scope with no such
+board an update could reach is offered nothing: its LED or its
+motors are on no board LumaViewPro's firmware runs, or the board is
+gone. A request for it is refused, `no_package` or
+`board_absent` (`request_firmware_update`). A motor board gone
+while its update waits, or is unfinished, is offered all the same,
+its `refusal` `board_absent`, so that update can be withdrawn.
+
+The motor board is found on USB whatever firmware it runs, one
+waiting in its bootloader among them, where the drives of this
+computer are searched for it.
 
 **Args**
 
-- `board`: The board, `led`: the LED board's update installs files alone, its MicroPython being unchangeable in the field.
+- `board`: The board. The LED board's (`led`) update installs files alone, its MicroPython being unchangeable in the field; the motor board's (`motor`) installs its MicroPython too.
 
 **Returns**
 
-FirmwareOffer | None: The offer; None when the scope has no LED board an update could reach.
+FirmwareOffer | None: The offer; None when the scope has no such board an update could reach.
 
 **Raises**
 
@@ -1825,11 +1831,11 @@ An update asked for in an earlier session (`request_firmware_update`)
 is installed as the scope is built, before any board connects, and
 its outcome is reported then; this keeps it for the session's life,
 for a client that connects afterwards. It answers for a board gone
-since, which `firmware_offer` offers nothing for.
+since, which `firmware_offer` may offer nothing for.
 
 **Args**
 
-- `board`: The board, `led`.
+- `board`: The board, `led` or `motor`.
 
 **Returns**
 
@@ -3215,7 +3221,9 @@ Ask for `board`'s firmware to be updated at LumaViewPro's next start.
 Nothing on the board changes in this session: the request is
 recorded, and the next start of any host on this installation
 installs it before the scope comes up, then reports the outcome
-(`firmware_update_at_start`). A second request for a board replaces its first.
+(`firmware_update_at_start`). A second request for a board replaces its first,
+but for a motor board's update that was begun and did not finish: asked for
+again, it is finished with the board's files its first try kept.
 Nothing is held afterwards: a run started before the next start is
 stopped by the close, as every close stops one. Over REST it is
 served only where the installation's `rest_api.allow_firmware_update`
@@ -3224,7 +3232,7 @@ not affected.
 
 **Args**
 
-- `board`: The board, `led`.
+- `board`: The board, `led` or `motor`.
 - `confirmed_needs_lvp`: The version the offer names as the one the board needs afterwards (`FirmwareOffer.needs_lvp`), sent back as the person's confirmation.
 
 **Returns**
@@ -3234,15 +3242,16 @@ FirmwareUpdateRequest: What was recorded.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'scope_held'`, a run, a recording, a home or a diagnostic holds the scope.
-- `FirmwareUpdateRefusedError`: `'needs_lvp_not_confirmed'`; `'not_released'`, the session is not in engineering mode; `'board_absent'`, no LED board came up or it is gone; `'no_package'`, the scope's LED is on no serial board. Nothing is recorded.
+- `FirmwareUpdateRefusedError`: `'needs_lvp_not_confirmed'`; `'not_released'`, the session is not in engineering mode; `'board_absent'`, the board is not on this computer; `'no_package'`, the scope has no such board that runs LumaViewPro's firmware; `'another_board_unfinished'`, the motor board connected is not the one whose update did not finish. Nothing is recorded.
+- `BoardBootloaderError`: `'two_boards'` or `'drive_not_read'`: which motor board is meant cannot be told. Nothing is recorded.
 - `InstallationFileError`: `'installation_file_unusable'`, the firmware this LumaViewPro carries cannot be read, or is not what its manifest states.
-- `FirmwareUpdateRecordError`: `'firmware_update_record_unusable'`, the request could not be recorded.
+- `FirmwareUpdateRecordError`: `'firmware_update_record_unusable'`, the request could not be recorded, or the motor board's record there before could not be read.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError): [`not_released`](#reason-not_released), [`board_absent`](#reason-board_absent); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError): [`not_released`](#reason-not_released), [`board_absent`](#reason-board_absent), [`another_board_unfinished`](#reason-another_board_unfinished); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError): [`needs_lvp_not_confirmed`](#reason-needs_lvp_not_confirmed), [`no_package`](#reason-no_package)
-- 500: [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable); [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError): [`firmware_update_record_unusable`](#reason-firmware_update_record_unusable)
+- 500: [`BoardBootloaderError`](#BoardBootloaderError): [`two_boards`](#reason-two_boards), [`drive_not_read`](#reason-drive_not_read); [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable); [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError): [`firmware_update_record_unusable`](#reason-firmware_update_record_unusable)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.retire_set_aside_settings"></a>
@@ -5016,11 +5025,18 @@ Route: `POST /api/v1/withdraw_firmware_update`.
 
 Withdraw `board`'s firmware update waiting for the next start, if one is.
 
-Over REST it is served only where `request_firmware_update` is.
+A motor board's update that was begun and did not finish is withdrawn
+too, as for a mainboard since replaced, and no start tells of it
+again. Where it had changed the board, that is reported
+(`firmware_update_withdrawn`) with the folder the board's files are
+kept in, which stays. A request whose record cannot be read is
+withdrawn too, and reported (`firmware_update_withdrawn_unread`),
+since it may have. Over REST it is served only where
+`request_firmware_update` is.
 
 **Args**
 
-- `board`: The board, `led`.
+- `board`: The board, `led` or `motor`.
 
 **Raises**
 
@@ -12764,9 +12780,9 @@ What an update of a board would install, and whether it may be asked for now.
 - <a id="FirmwareOffer.installed"></a>`installed`: `str | None` -- The firmware the board stated when it came up: a 5.0 board's build, else the 3.0 firmware's version, else the field firmware's date, or `'original'` where it states no date either; None when no firmware answered.
 - <a id="FirmwareOffer.needs_lvp"></a>`needs_lvp`: `str` -- The first LumaViewPro version that drives the board once it runs that build; a request names it as confirmed.
 - <a id="FirmwareOffer.package_build"></a>`package_build`: `str` -- The build the update installs, the one this LumaViewPro carries.
-- <a id="FirmwareOffer.refusal"></a>`refusal`: `FirmwareUpdateRefusedError | None` -- Why a request would be refused now, when it would be for the update itself (`'not_released'`); None otherwise. Who holds the scope or the control session is not judged here.
+- <a id="FirmwareOffer.refusal"></a>`refusal`: `FirmwareUpdateRefusedError | BoardBootloaderError | None` -- Why a request would be refused now, when it would be for the update itself (`'not_released'`) or for its board: the motor board of the update in `waiting` is gone or is another, or which motor board is meant cannot be told. None otherwise. Who holds the scope or the control session is not judged here.
 - <a id="FirmwareOffer.update_at_start"></a>`update_at_start`: `UpdateAtStart | None` -- What the install at this session's start ended in; None when none ran.
-- <a id="FirmwareOffer.waiting"></a>`waiting`: `FirmwareUpdateRequest | None` -- The update asked for and waiting for the next start, if one is.
+- <a id="FirmwareOffer.waiting"></a>`waiting`: `FirmwareUpdateRequest | None` -- The update asked for and waiting for the next start, or a motor board's that a start began and that did not finish (`begun`), which no start installs until it is asked for again; None when there is neither.
 
 <a id="FirmwareUpdateRequest"></a>
 ## `lumascope.FirmwareUpdateRequest`
@@ -18056,7 +18072,7 @@ Reasons `blocking_inline`, `blocking_on_worker`, `swap_in_delivery`, `wait_on_mo
 
 A fault; bases `Fault`, `Exception`.  
 Returned by: [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start).  
-Held in: [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
+Held in: [`FirmwareOffer.refusal`](#FirmwareOffer.refusal), [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
 
 A board's trip through its bootloader failed, at the step its reason
 names: reaching the bootloader, or a firmware image copied to it.
@@ -18663,10 +18679,11 @@ A board's firmware update was offered, asked for or begun, and cannot be; nothin
 **Attributes**
 
 - `board`: The board the update is of.
-- `reason`: `'board_absent'` -- the board is not connected to this computer: none came up, or the one the update was asked for is gone. `'no_package'` -- the scope has no such board of its own, as a Lumascope Classic, its LED on the camera's USB, has no LED board, so no firmware of LumaViewPro's runs it. `'needs_lvp_not_confirmed'` -- the request did not confirm the LumaViewPro version the board will need afterwards. `'not_released'` -- the update is not yet released, and is asked for only in engineering mode. `'package_changed'` -- the firmware this LumaViewPro carries is not the one the update was asked for with, as when another version of LumaViewPro started in its place.
+- `reason`: `'board_absent'` -- the board is not connected to this computer: none came up, or the one the update was asked for is gone. `'no_package'` -- the scope has no such board that runs firmware of LumaViewPro's: a Lumascope Classic's LED is on the camera's USB, an LS720's motors are on a board of another make, and a manual scope has no motor board. `'another_board_unfinished'` -- the motor board connected is not the one whose update was begun and did not finish, by its chip's id. That update is finished, or withdrawn, first. `'needs_lvp_not_confirmed'` -- the request did not confirm the LumaViewPro version the board will need afterwards. `'not_released'` -- the update is not yet released, and is asked for only in engineering mode. `'package_changed'` -- the firmware this LumaViewPro carries is not the one the update was asked for with, as when another version of LumaViewPro started in its place.
 
 | Reason | Cause | REST status |
 |---|---|---|
+| `another_board_unfinished` | state | 409 |
 | `board_absent` | state | 409 |
 | `needs_lvp_not_confirmed` | request | 422 |
 | `no_package` | request | 422 |
@@ -20119,6 +20136,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-already_tiled"></a>`already_tiled` | refusal | request | REST 422 | Protocol Already Tiled | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
 | <a id="reason-another_board_after_the_copy"></a>`another_board_after_the_copy` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
 | <a id="reason-another_board_in_its_bootloader"></a>`another_board_in_its_bootloader` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
+| <a id="reason-another_board_unfinished"></a>`another_board_unfinished` | refusal | state | REST 409 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) | -- |
 | <a id="reason-argument_not_on_board"></a>`argument_not_on_board` | refusal | request | REST 422 | Fault Not Injectable | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-auto_exposure_unsupported"></a>`auto_exposure_unsupported` | refusal | request | REST 422 | Not Available on This Camera | -- | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) | -- |
 | <a id="reason-auto_gain_not_settled"></a>`auto_gain_not_settled` | fault | -- | reported, never an answer | Auto-Gain Did Not Settle | -- | -- | Auto-gain locked with no usable exposure or gain from the camera. |
@@ -20266,6 +20284,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-firmware_stopped"></a>`firmware_stopped` | fault | -- | REST 500 | Board Firmware Stopped | -- | [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError) | -- |
 | <a id="reason-firmware_update_record_unusable"></a>`firmware_update_record_unusable` | fault | -- | REST 500 | Firmware Update Not Recorded | -- | [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError) | -- |
 | <a id="reason-firmware_update_unfinished"></a>`firmware_update_unfinished` | fault | -- | reported, never an answer | Board Firmware Update Not Finished | -- | -- | A board's firmware update was begun and has not finished. |
+| <a id="reason-firmware_update_withdrawn"></a>`firmware_update_withdrawn` | notice | -- | reported, never an answer | Board Firmware Update Withdrawn | caution | -- | The update had changed the board and had not finished. |
+| <a id="reason-firmware_update_withdrawn_unread"></a>`firmware_update_withdrawn_unread` | notice | -- | reported, never an answer | Board Firmware Update Withdrawn | caution | -- | The update's record could not be read, so how far it had come is not known. |
 | <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice) | A board's firmware was updated, and the board answers as the build installed. |
 | <a id="reason-fit_impossible"></a>`fit_impossible` | refusal | request | REST 422 | Fit Not Possible | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) | -- |
 | <a id="reason-focus_kept"></a>`focus_kept` | notice | -- | reported, never an answer | Autofocus Scan Ended Early | caution | -- | An Autofocus All Steps scan ended before it finished: how many steps keep the focus it found. |

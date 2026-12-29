@@ -801,8 +801,9 @@ class ScopeModel:
             finds the boards it has and does not read it; the simulator
             builds from it.
         motor_board: The kind of motor board the model has; None for a
-            model with no motor axes. Read, like ``led_board``, only by the
-            simulator.
+            model with no motor axes. The simulator builds from it, and a
+            motor board's firmware update is offered by it, since any Pico
+            on this computer lists as an EL-0940's does.
         channels: The model's channel rows, resolved against the release's
             channel vocabulary and in its order: what a unit of the model
             has when its board carries no channel list of its own.

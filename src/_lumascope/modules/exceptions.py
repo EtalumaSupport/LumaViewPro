@@ -1775,9 +1775,13 @@ class FirmwareUpdateRefusedError(Refusal, Exception):
         board: The board the update is of.
         reason: ``'board_absent'`` -- the board is not connected to this
             computer: none came up, or the one the update was asked for is
-            gone. ``'no_package'`` -- the scope has no such board of its
-            own, as a Lumascope Classic, its LED on the camera's USB, has no
-            LED board, so no firmware of LumaViewPro's runs it.
+            gone. ``'no_package'`` -- the scope has no such board that runs
+            firmware of LumaViewPro's: a Lumascope Classic's LED is on the
+            camera's USB, an LS720's motors are on a board of another make,
+            and a manual scope has no motor board.
+            ``'another_board_unfinished'`` -- the motor board connected is
+            not the one whose update was begun and did not finish, by its
+            chip's id. That update is finished, or withdrawn, first.
             ``'needs_lvp_not_confirmed'`` -- the request did not confirm the
             LumaViewPro version the board will need afterwards.
             ``'not_released'`` -- the update is not yet released, and is
@@ -1791,6 +1795,7 @@ class FirmwareUpdateRefusedError(Refusal, Exception):
     causes: ClassVar[dict[str, RefusalCause]] = {
         'board_absent': RefusalCause.STATE,
         'no_package': RefusalCause.REQUEST,
+        'another_board_unfinished': RefusalCause.STATE,
         'needs_lvp_not_confirmed': RefusalCause.REQUEST,
         'not_released': RefusalCause.STATE,
         'package_changed': RefusalCause.REQUEST,
@@ -1801,9 +1806,11 @@ class FirmwareUpdateRefusedError(Refusal, Exception):
             'computer. Nothing on the board was changed. Please connect the scope and ask for the '
             'update again.'
         ),
-        'no_package': (
-            'This scope has no {board} board of its own, so there is no {board} board firmware '
-            'for LumaViewPro to update.'
+        'no_package': 'This scope has no {board} board whose firmware LumaViewPro updates.',
+        'another_board_unfinished': (
+            "The {board} board's firmware update cannot be asked for: the update of another "
+            '{board} board was begun and did not finish, and the board connected now is not that '
+            'one. Please connect that board and ask again, or withdraw its update first.'
         ),
         'needs_lvp_not_confirmed': (
             "The {board} board's firmware update was not asked for: the request did not confirm "
@@ -1876,6 +1883,51 @@ class FirmwareUpdatedNotice(Notice, Exception):  # noqa: N818 -- a notice, not a
         self.board = board
         self.build = build
         self.backup = backup
+
+
+class FirmwareUpdateWithdrawnNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """An update was withdrawn that had changed its board, or that may have.
+
+    LumaViewPro no longer tells an unfinished update at its start once it is
+    withdrawn, and an update asked for afterwards begins anew, so the words
+    say what state the board may be in and where its files are.
+
+    Attributes:
+        board: The board the update was of.
+        reason: ``'firmware_update_withdrawn'`` -- the update had changed
+            the board and had not finished.
+            ``'firmware_update_withdrawn_unread'`` -- the update's record
+            could not be read, so how far it had come is not known.
+        backup: The folder holding the board's files as they were, or None
+            when the update was cut off before it held them. For a record
+            that could not be read, the folder every update of the board
+            keeps them in, or None when none has.
+    """
+
+    title = 'Board Firmware Update Withdrawn'
+    notice_level = NoticeLevel.CAUTION
+    causes: ClassVar[dict[str, RefusalCause | None]] = {
+        'firmware_update_withdrawn': None,
+        'firmware_update_withdrawn_unread': None,
+    }
+    _WORDS: ClassVar[dict[str, str]] = {
+        'firmware_update_withdrawn': (
+            "The {board} board's firmware update was withdrawn before it finished, so the board "
+            'may not work until its firmware is updated.'
+        ),
+        'firmware_update_withdrawn_unread': (
+            "The {board} board's firmware update was withdrawn. Its record could not be read, so "
+            'if the board does not work, please ask for its firmware update again.'
+        ),
+    }
+
+    def __init__(self, reason: str, *, board: Board, backup: pathlib.Path | None):
+        self.reason = reason
+        self.board = board
+        self.backup = backup
+        super().__init__(
+            self._WORDS[reason].format(board=BOARD_NAMED[board]) + backup_words(backup)
+        )
 
 
 class CameraDriverRepairFailedError(Fault, Exception):

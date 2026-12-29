@@ -216,7 +216,8 @@ Its fields, each with its reference entry:
   `Board.MOTOR` or both, that run their MicroPython and no firmware at
   bring-up, as a new board or a cut install does. The scope comes up without
   each, its part in `bring_up_record` `no_firmware`, as a real scope does,
-  and the LED board is still offered its update (`firmware_offer`). Only a
+  and each is still offered its update (`firmware_offer`). A simulated board
+  takes none: one asked for is refused or fails at the next start. Only a
   board's MicroPython runs it, so it is refused on the `fast` tier, on a model
   whose board is not an EL-0940, and with a `unit_config` or `motor_fan`
   beside the motor board, which only its firmware reads.

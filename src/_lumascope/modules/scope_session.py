@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 import _lumascope.modules.settings_init as settings_init
-from _lumascope.drivers.exceptions import HardwareError
+from _lumascope.drivers.exceptions import BoardBootloaderError, HardwareError
 from _lumascope.drivers.simulated_camera import SimulatedStall
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import (
@@ -146,7 +146,6 @@ from _lumascope.modules.lumascope_api._constants import (
 from _lumascope.modules.objectives_loader import OBJECTIVE_CONFIRMED_ON_A_TURRET
 from _lumascope.modules.lumascope_api.bring_up import CONFIGURING, LOADING_PLUGINS, report_step
 from _lumascope.modules.lumascope_api.illumination import (
-    LedBoardIdentity,
     LedState,
     LedTransition,
     LedTransitionCtx,
@@ -1692,10 +1691,10 @@ class ScopeSession:
         is installed as the scope is built, before any board connects, and
         its outcome is reported then; this keeps it for the session's life,
         for a client that connects afterwards. It answers for a board gone
-        since, which ``firmware_offer`` offers nothing for.
+        since, which ``firmware_offer`` may offer nothing for.
 
         Args:
-            board: The board, ``led``.
+            board: The board, ``led`` or ``motor``.
 
         Returns:
             UpdateAtStart | None: The notice, the failure or the refusal;
@@ -1711,18 +1710,25 @@ class ScopeSession:
         """What an update of ``board``'s firmware would install, and whether it may be asked for now.
 
         A board already on the build offered is offered it again: installing
-        it again is how a damaged install is repaired. A scope with no LED
-        board an update could reach is offered nothing: its LED is on no
-        serial board, as a Classic's is, or its LED board is gone. A request
-        for it is refused, ``no_package`` or ``board_absent``
-        (``request_firmware_update``).
+        it again is how a damaged install is repaired. A scope with no such
+        board an update could reach is offered nothing: its LED or its
+        motors are on no board LumaViewPro's firmware runs, or the board is
+        gone. A request for it is refused, ``no_package`` or
+        ``board_absent`` (``request_firmware_update``). A motor board gone
+        while its update waits, or is unfinished, is offered all the same,
+        its ``refusal`` ``board_absent``, so that update can be withdrawn.
+
+        The motor board is found on USB whatever firmware it runs, one
+        waiting in its bootloader among them, where the drives of this
+        computer are searched for it.
 
         Args:
-            board: The board, ``led``: the LED board's update installs files
-                alone, its MicroPython being unchangeable in the field.
+            board: The board. The LED board's (``led``) update installs
+                files alone, its MicroPython being unchangeable in the field;
+                the motor board's (``motor``) installs its MicroPython too.
 
         Returns:
-            FirmwareOffer | None: The offer; None when the scope has no LED
+            FirmwareOffer | None: The offer; None when the scope has no such
             board an update could reach.
 
         Raises:
@@ -1731,11 +1737,21 @@ class ScopeSession:
             FirmwareUpdateRecordError: ``'firmware_update_record_unusable'``, the waiting request's record could
                 not be read, or is not a request.
         """
-        identity = self.scope.illumination.board_identity()
-        if identity is None:
+        firmware = self.scope.firmware
+        unmet = None
+        try:
+            firmware.request_now(board)
+        except (FirmwareUpdateRefusedError, BoardBootloaderError) as refused:
+            # An LED board's request goes at the next start whatever it ends
+            # in, so a person is never left with one to withdraw.
+            if board == Board.LED:
+                return None
+            unmet = refused
+        waiting = firmware.waiting_request(board)
+        if unmet is not None and unmet.reason in ('no_package', 'board_absent') and waiting is None:
             return None
-        package = read_update_package(board)
-        info = self.scope.diagnostics.led_info
+        diagnostics = self.scope.diagnostics
+        info = diagnostics.led_info if board == Board.LED else diagnostics.motor_info
         # The original firmware states no version; a person tells it apart
         # by its date. A board no firmware answered on states neither.
         if info.firmware_version == ORIGINAL_FIRMWARE:
@@ -1744,13 +1760,13 @@ class ScopeSession:
             stated = info.firmware_version
         return FirmwareOffer(
             board=board,
-            installed=identity.build or stated,
-            package_build=package.build,
+            installed=info.build or stated,
+            package_build=read_update_package(board).build,
             needs_lvp=needs_lvp(board),
-            waiting=self.scope.firmware.waiting_request(board),
+            waiting=waiting,
             update_at_start=self._firmware_updates_at_start.get(board),
             refusal=(
-                None
+                unmet
                 if self._engineering_mode
                 else FirmwareUpdateRefusedError('not_released', board=board)
             ),
@@ -1766,7 +1782,9 @@ class ScopeSession:
         Nothing on the board changes in this session: the request is
         recorded, and the next start of any host on this installation
         installs it before the scope comes up, then reports the outcome
-        (``firmware_update_at_start``). A second request for a board replaces its first.
+        (``firmware_update_at_start``). A second request for a board replaces its first,
+        but for a motor board's update that was begun and did not finish: asked for
+        again, it is finished with the board's files its first try kept.
         Nothing is held afterwards: a run started before the next start is
         stopped by the close, as every close stops one. Over REST it is
         served only where the installation's ``rest_api.allow_firmware_update``
@@ -1774,7 +1792,7 @@ class ScopeSession:
         not affected.
 
         Args:
-            board: The board, ``led``.
+            board: The board, ``led`` or ``motor``.
             confirmed_needs_lvp: The version the offer names as the one the
                 board needs afterwards (``FirmwareOffer.needs_lvp``), sent
                 back as the person's confirmation.
@@ -1787,12 +1805,18 @@ class ScopeSession:
                 recording, a home or a diagnostic holds the scope.
             FirmwareUpdateRefusedError: ``'needs_lvp_not_confirmed'``;
                 ``'not_released'``, the session is not in engineering mode;
-                ``'board_absent'``, no LED board came up or it is gone;
-                ``'no_package'``, the scope's LED is on no serial board.
-                Nothing is recorded.
+                ``'board_absent'``, the board is not on this computer;
+                ``'no_package'``, the scope has no such board that runs
+                LumaViewPro's firmware; ``'another_board_unfinished'``, the
+                motor board connected is not the one whose update did not
+                finish. Nothing is recorded.
+            BoardBootloaderError: ``'two_boards'`` or ``'drive_not_read'``:
+                which motor board is meant cannot be told. Nothing is
+                recorded.
             InstallationFileError: ``'installation_file_unusable'``, the firmware this LumaViewPro carries
                 cannot be read, or is not what its manifest states.
-            FirmwareUpdateRecordError: ``'firmware_update_record_unusable'``, the request could not be recorded.
+            FirmwareUpdateRecordError: ``'firmware_update_record_unusable'``, the request could not be recorded,
+                or the motor board's record there before could not be read.
         """
         holder = self._activity_claim.holder
         if holder is not None:
@@ -1806,10 +1830,7 @@ class ScopeSession:
             raise FirmwareUpdateRefusedError('needs_lvp_not_confirmed', board=board)
         if not self._engineering_mode:
             raise FirmwareUpdateRefusedError('not_released', board=board)
-        identity = self._updatable_led_board()
-        request = FirmwareUpdateRequest(
-            port=identity.port, uid=identity.uid, build=read_update_package(board).build
-        )
+        request = self.scope.firmware.request_now(board)
         self.scope.firmware.record_request(board, request)
         return request
 
@@ -1818,25 +1839,25 @@ class ScopeSession:
     def withdraw_firmware_update(self, board: UpdatableBoard) -> None:
         """Withdraw ``board``'s firmware update waiting for the next start, if one is.
 
-        Over REST it is served only where ``request_firmware_update`` is.
+        A motor board's update that was begun and did not finish is withdrawn
+        too, as for a mainboard since replaced, and no start tells of it
+        again. Where it had changed the board, that is reported
+        (``firmware_update_withdrawn``) with the folder the board's files are
+        kept in, which stays. A request whose record cannot be read is
+        withdrawn too, and reported (``firmware_update_withdrawn_unread``),
+        since it may have. Over REST it is served only where
+        ``request_firmware_update`` is.
 
         Args:
-            board: The board, ``led``.
+            board: The board, ``led`` or ``motor``.
 
         Raises:
             FirmwareUpdateRecordError: ``'firmware_update_record_unusable'``, the request's record could not be
                 removed.
         """
-        self.scope.firmware.withdraw_request(board)
-
-    def _updatable_led_board(self) -> LedBoardIdentity:
-        """The serial LED board the scope came up with, or the refusal of an update for it."""
-        identity = self.scope.illumination.board_identity()
-        if identity is not None:
-            return identity
-        if self.scope.led_connected:
-            raise FirmwareUpdateRefusedError('no_package', board=Board.LED)
-        raise FirmwareUpdateRefusedError('board_absent', board=Board.LED)
+        to_tell = self.scope.firmware.withdraw_request(board)
+        if to_tell is not None:
+            notifications.report_outcome(to_tell, solicited=True, category='Firmware')
 
     @api
     @property

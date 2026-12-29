@@ -246,14 +246,21 @@ def _listed(backend: SerialBackend, board: str) -> list[ListPortInfo]:
     return [p for p in backend.comports() if (p.vid, p.pid) == BOARD_USB_ID[board]]
 
 
-def motor_board_found(backend: SerialBackend) -> bool:
-    """Whether a motor board lists its port, or a board waits in its
-    bootloader, which may be it, since a drive states no id.
+def motor_boards_found(backend: SerialBackend, *, drives: bool) -> list[str | None]:
+    """The chip id of each motor board that lists its port, None for one
+    whose listing carries none.
+
+    With none listed, and ``drives``, each board waiting in its bootloader
+    is a None: it may be the motor board, and a drive states no id. A
+    simulated scope asks without ``drives``, which are this computer's own.
 
     Raises:
         BoardBootloaderError: ``drive_not_read``.
     """
-    return bool(_listed(backend, 'motor') or bootloader_drives())
+    listed = [_uid_of(port) for port in _listed(backend, 'motor')]
+    if listed or not drives:
+        return listed
+    return [None] * len(bootloader_drives())
 
 
 def _uid_of(listed: ListPortInfo) -> str | None:

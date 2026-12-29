@@ -868,8 +868,7 @@ class Lumascope:
         sim_tier: str,
         sim_firmware: str,
         motorconfig_defaults: dict,
-        unit_config: Mapping[str, object] | None,
-        fan: Mapping[str, object] | None,
+        backend: 'SimWireBackend | None',
         runs_firmware: bool,
     ) -> tuple[MotorBoardProtocol, object | None, DriverFallback | None]:
         """The simulated scope's motor board, on the tier asked for, the
@@ -878,18 +877,9 @@ class Lumascope:
         the board under the production driver otherwise, None for the null
         driver.
 
-        A board not ``runs_firmware`` (refused before this on every board
-        but the firmware tiers' EL-0940, and with a ``unit_config`` or a
-        ``fan``) runs the field runtime with no firmware, and is found as a
-        real scope's is (``_firmware_tier_board``): the null driver, its
-        fallback ``no_firmware``.
-
-        A ``unit_config`` (refused before this on every board but the
-        firmware tiers' EL-0940) is booted, as the unit file made from it
-        on the 5.0 firmware, in place of
-        the model's own board, so the board's name and axes are the unit's.
-        A ``fan`` (refused before this on every board but the firmware
-        tiers' EL-0940 on the 5.0 firmware) is the unit file's ``Fan``.
+        A board not ``runs_firmware`` is found as a real scope's is
+        (``_firmware_tier_board``): the null driver, its fallback
+        ``no_firmware``.
 
         ``axes`` and ``motor_board`` are the ones the catalog gives the
         model: a model that names no motor board has none, so it gets the
@@ -898,8 +888,8 @@ class Lumascope:
         no firmware of Etaluma's to run, so the board's model is the one
         simulation, as the FX2's is. The fast tier goes through the
         registry's simulator selection with those axes. The firmware tier
-        runs the firmware ``sim_firmware`` names and builds that firmware's
-        production driver by name against the emulator: a model
+        builds the production driver of the firmware ``sim_firmware`` names,
+        by name, against the emulator (``_simulated_motor_backend``): a model
         with axes whose emulator does not come up raises, because the
         registry's auto path would fall back to the null driver and a dead
         emulator would then look exactly like a manual scope.
@@ -939,31 +929,6 @@ class Lumascope:
             )
             logger.info(f'[SCOPE API ] Using SIMULATED Motor Board (model={model})')
             return board, board, None
-        from _lumascope.drivers.sim_wire.backend import (
-            DEFAULT_DIALECT,
-            MotorBoardSpec,
-            SimWireBackend,
-        )
-
-        timing = _wire_timing(sim_tier)
-        stated_fan = {} if fan is None else {'fan': tuple(fan.items())}
-        spec = (
-            MotorBoardSpec(
-                model,
-                axes,
-                # A board with no firmware runs the field runtime, whatever
-                # firmware the setting names.
-                dialect=str(sim_firmware) if runs_firmware else DEFAULT_DIALECT,
-                timing=timing,
-                runs_firmware=runs_firmware,
-                **stated_fan,
-            )
-            if unit_config is None
-            else MotorBoardSpec.for_unit(
-                unit_config, dialect=str(sim_firmware), timing=timing, **stated_fan
-            )
-        )
-        backend = SimWireBackend(spec)
         board, fallback = _firmware_tier_board(
             motor_registry,
             Board.MOTOR,
@@ -973,15 +938,9 @@ class Lumascope:
             motorconfig_defaults=motorconfig_defaults,
         )
         if fallback is not None:
-            logger.info(
-                f'[SCOPE API ] The motor board runs NO FIRMWARE in simulation (model={spec.model})'
-            )
+            logger.info('[SCOPE API ] The motor board runs NO FIRMWARE in simulation')
             return board, None, fallback
-        logger.info(
-            f'[SCOPE API ] Using the {sim_firmware} motor FIRMWARE in simulation '
-            f'(model={spec.model}, axes={"".join(sorted(spec.axes))}'
-            f'{", a unit config" if unit_config is not None else ""})'
-        )
+        logger.info(f'[SCOPE API ] Using the {sim_firmware} motor FIRMWARE in simulation')
         return board, backend.motor_board, None
 
     def _simulated_boards(
@@ -1013,6 +972,62 @@ class Lumascope:
         raise InstallationFileError(
             self._scope_models_path, f'has a model {model!r} that {problem}'
         )
+
+    @staticmethod
+    def _simulated_motor_backend(
+        model: str,
+        axes: frozenset[str],
+        motor_board: MotorBoardFamily | None,
+        sim_tier: str,
+        sim_firmware: str,
+        unit_config: Mapping[str, object] | None,
+        fan: Mapping[str, object] | None,
+        runs_firmware: bool,
+    ) -> 'SimWireBackend | None':
+        """The simulated EL-0940 motor board behind its serial port, powered
+        on; None on the fast tier, whose board is its driver, and for a model
+        whose motor board, if it has one, is no EL-0940.
+
+        The board runs the firmware ``sim_firmware`` names, emulated, or when
+        not ``runs_firmware`` (refused before this with a ``unit_config`` or
+        a ``fan``) the field runtime with no firmware.
+
+        A ``unit_config`` is booted, as the unit file made from it on the
+        5.0 firmware, in place of the model's own board, so the board's name
+        and axes are the unit's. A ``fan`` (refused before this but on the
+        5.0 firmware) is the unit file's ``Fan``.
+        """
+        if sim_tier == 'fast' or motor_board != MotorBoardFamily.EL_0940:
+            return None
+        from _lumascope.drivers.sim_wire.backend import (
+            DEFAULT_DIALECT,
+            MotorBoardSpec,
+            SimWireBackend,
+        )
+
+        timing = _wire_timing(sim_tier)
+        stated_fan = {} if fan is None else {'fan': tuple(fan.items())}
+        spec = (
+            MotorBoardSpec(
+                model,
+                axes,
+                # A board with no firmware runs the field runtime, whatever
+                # firmware the setting names.
+                dialect=str(sim_firmware) if runs_firmware else DEFAULT_DIALECT,
+                timing=timing,
+                runs_firmware=runs_firmware,
+                **stated_fan,
+            )
+            if unit_config is None
+            else MotorBoardSpec.for_unit(
+                unit_config, dialect=str(sim_firmware), timing=timing, **stated_fan
+            )
+        )
+        logger.info(
+            f'[SCOPE API ] The SIMULATED motor board: model={spec.model}, '
+            f'axes={"".join(sorted(spec.axes))}{", a unit config" if unit_config is not None else ""}'
+        )
+        return SimWireBackend(spec)
 
     @staticmethod
     def _simulated_led_backend(
@@ -1480,7 +1495,22 @@ class Lumascope:
         # sub-API: the drivers on the fast tier, the boards behind them
         # otherwise.
         simulated_motor = simulated_led = simulated_camera = None
+        # The ports a motor board is looked for on, to ask for its firmware
+        # update: this computer's, or the simulated board's; None for a
+        # simulated scope whose motor board is on none.
+        self._motor_backend = PYSERIAL
         if simulate:
+            motor_runs_firmware = Board.MOTOR not in sim_boards_without_firmware
+            self._motor_backend = self._simulated_motor_backend(
+                model,
+                sim_axes,
+                sim_motor_board,
+                sim_tier,
+                sim_firmware,
+                sim_unit_config,
+                sim_motor_fan,
+                motor_runs_firmware,
+            )
             self._motion_driver: MotorBoardProtocol
             self._motion_driver, simulated_motor, motor_fallback = (
                 self._build_simulated_motor_board(
@@ -1490,9 +1520,8 @@ class Lumascope:
                     sim_tier,
                     sim_firmware,
                     motorconfig_defaults,
-                    sim_unit_config,
-                    sim_motor_fan,
-                    Board.MOTOR not in sim_boards_without_firmware,
+                    self._motor_backend,
+                    motor_runs_firmware,
                 )
             )
             # A simulated manual scope gets the null board and its record, as
