@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Qt tests' one option: a test that puts a window on the screen runs only when asked.
+"""The Qt tests' failure files, and their one option: a test that puts a window on the screen runs only when asked.
 
 A test marked ``native_windows`` runs the window on the platform's own
 window system, where a person sitting at the machine sees it come and go.
@@ -15,6 +15,9 @@ remember to.
 import os
 
 import pytest
+
+from tests.failure_files import pytest_configure_node  # noqa: F401
+from tests.failure_files import write_failure_file
 
 NATIVE_WINDOWS = '--native-windows'
 
@@ -33,6 +36,16 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         'markers', f'native_windows: opens a window on the screen; runs only with {NATIVE_WINDOWS}'
     )
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
+    # Not tests/conftest.py's own hook: that file imports the API, which an
+    # in-process check's process must first take from its installation.
+    outcome = yield
+    report = outcome.get_result()
+    if report.failed:
+        write_failure_file(item, report, call)
 
 
 @pytest.hookimpl(tryfirst=True)

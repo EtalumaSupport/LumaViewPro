@@ -1,14 +1,16 @@
 """A failed test leaves its report file whichever conftest takes the hook, on any host.
 
-The Firmware repo's conftests take ``pytest_runtest_makereport`` from this
-suite's conftest by name, without its ``pytest_configure``; the hook must
-bring everything it needs with it, so a red there is an ordinary failure
-with its file written, never an internal error that ends the run and hides
-which test failed. A bench host can run a copy of the tree with no git
-installed; a red there is the same ordinary failure, its file saying the
-commit was unread. A red's file names every listener on the notification
-center when it failed and who registered it, so a listener a test never
-asked for is traced to the test, thread and call that left it there.
+pytest applies a conftest's hooks to its own folder alone. The Firmware
+repo's conftests take ``pytest_runtest_makereport`` from this suite's
+conftest by name, without its ``pytest_configure``, and ``qt/tests`` has one
+of its own; either must bring everything it needs with it, so a red there is
+an ordinary failure with its file written, never an internal error that ends
+the run and hides which test failed. A bench host can run a copy of the
+tree with no git installed; a red there is the same ordinary failure, its
+file saying the commit was unread. A red's file names every listener on the
+notification center when it failed and who registered it, so a listener a
+test never asked for is traced to the test, thread and call that left it
+there.
 """
 
 import os
@@ -24,12 +26,12 @@ _LVP_ROOT = pathlib.Path(__file__).resolve().parents[1]
 _ONE_RED_TEST = 'def test_red():\n    assert 1 == 2\n'
 
 
-def _run_one_red_test(tmp_path, tests=_ONE_RED_TEST, **env_overrides):
-    """``tests``, whose ``test_red`` fails, run on the report hook alone; that red's file's text."""
+def _run_one_red_test(tmp_path, tests=_ONE_RED_TEST, conftest='tests.conftest', **env_overrides):
+    """``tests``, whose ``test_red`` fails, run on ``conftest``'s report hook alone; its file's text."""
     (tmp_path / 'pytest.ini').write_text('[pytest]\n', encoding='utf-8')
     (tmp_path / 'conftest.py').write_text(
-        'import tests.conftest  # noqa: F401\n'
-        'from tests.conftest import pytest_runtest_makereport  # noqa: F401\n',
+        f'import {conftest}  # noqa: F401\n'
+        f'from {conftest} import pytest_runtest_makereport  # noqa: F401\n',
         encoding='utf-8',
     )
     (tmp_path / 'test_red.py').write_text(tests, encoding='utf-8')
@@ -111,3 +113,14 @@ def test_a_listener_left_by_an_earlier_test_is_named_with_that_test(tmp_path):
     section = text.split('----- notification listeners -----', 1)[1]
     assert 'heard_by_a_test' in section
     assert 'registered in test_red.py::test_leaves_a_listener (call)' in section
+
+
+def test_a_red_in_every_folder_of_tests_leaves_its_file(tmp_path, pytestconfig):
+    # tests/ is every test above; each other folder pytest collects from has
+    # its own conftest, and its hook must write the file as well.
+    for folder in pytestconfig.getini('testpaths'):
+        if folder == 'tests':
+            continue
+        run_in = tmp_path / folder.replace('/', '_')
+        run_in.mkdir()
+        _run_one_red_test(run_in, conftest=f'{folder.replace("/", ".")}.conftest')

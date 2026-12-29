@@ -26,7 +26,7 @@ addopts = "--tb=short -q --durations=50 --dist loadgroup --max-worker-restart 0 
 faulthandler_timeout = 180
 # Every log line production writes during a test is captured, DEBUG up, so a
 # failed test's report holds what the code did, not only what it warned of;
-# the report is also written whole to build/test_failures/ (tests/conftest.py).
+# the report is also written whole to build/test_failures/ (tests/failure_files.py).
 # Measured free: two files' 9 tests 37.24 s at the default, 37.03 s at DEBUG.
 log_level = "DEBUG"
 markers = [
