@@ -208,6 +208,7 @@ def main() -> None:
     results['display_words'] = [
         [panel._false_color.text(), panel._false_color.toolTip()],
         [panel._log_histogram.text(), panel._log_histogram.toolTip()],
+        [panel._focus_score.text(), panel._focus_score.toolTip()],
     ]
 
     def swatch_alphas(bar) -> dict[str, list[int]]:
@@ -431,6 +432,69 @@ def main() -> None:
     live_view.set_frozen(False)
     settle(1.5)
     results['histogram_redrawn_after'] = histogram._heights is not bars
+
+    # A light the simulated frame is not blown out by, so its center has a score.
+    was = {field: stored(field) for field in ('illumination_ma', 'gain_db', 'exposure_ms')}
+
+    def set_light(**fields) -> None:
+        def write() -> None:
+            with calling(Caller.GUI):
+                session.set_channel_settings(shown, **fields)
+
+        off_the_ui_thread(write, 'the light', 20)
+
+    set_light(illumination_ma=5.0, gain_db=0.0, exposure_ms=1.0)
+    # The frame's numbers and the score's switch are engineering mode's alone.
+    numbers, switch = histogram.numbers, panel._focus_score
+
+    def lines() -> list[str]:
+        return numbers.text().splitlines()
+
+    session.set_engineering_mode(False)
+    panel.redraw()
+    results['numbers_outside_engineering_mode'] = [
+        numbers.isVisibleTo(panel),
+        switch.isVisibleTo(panel),
+    ]
+    session.set_engineering_mode(True)
+    panel.redraw()
+    results['numbers_in_engineering_mode'] = [
+        numbers.isVisibleTo(panel),
+        switch.isVisibleTo(panel),
+    ]
+    settle(1.0)
+    results['numbers_score_off'] = {'lines': lines(), 'switch': switch.isChecked()}
+    switch.click()
+    results['score_switched_on'] = session.setting('focus_score_enabled')
+    pump_until(lambda: not lines()[2].endswith(('off', '--')), 10)
+    results['numbers_score_on'] = lines()
+    # Frozen, they stay the frozen frame's, through a change of the light.
+    live_view.set_frozen(True)
+    kept = lines()
+    with calling(Caller.GUI):
+        session.light_shown_channel(False)
+    settle(1.5)
+    results['numbers_frozen_kept'] = lines() == kept
+    live_view.set_frozen(False)
+    results['numbers_move_once_let_go'] = pump_until(lambda: lines() != kept, 10)
+    # A write from outside the panel is drawn on the switch.
+    with calling(Caller.REST):
+        session.set_setting('focus_score_enabled', False)
+    results['switch_follows_the_store'] = pump_until(lambda: not switch.isChecked(), 10)
+    with calling(Caller.GUI):
+        home = session.scope.motion.start_home()
+    pump_until(lambda: session.controls_lock.run_named is not None, 10)
+    panel._draw_histogram()
+    results['numbers_while_held'] = [session.controls_lock.run_named is not None, lines()]
+    assert pump_until(home.done, 60), 'the home did not finish'
+    pump_until(lambda: panel.isEnabled(), 10)
+    results['numbers_after_the_hold'] = pump_until(lambda: lines()[0] != 'Mean:', 10)
+    session.set_engineering_mode(False)
+    with calling(Caller.GUI):
+        session.light_shown_channel(True)
+    set_light(**was)
+    panel.redraw()
+    settle()
 
     # Auto gain on grays gain and exposure; off frees them. A checkbox is
     # pressed with click(): the box stretches across the panel, and its hit

@@ -125,6 +125,40 @@ def test_the_histogram_reads_no_frame_while_the_picture_is_frozen(driven):
     assert results['histogram_redrawn_after'] is True
 
 
+def test_the_frames_numbers_and_the_score_switch_are_engineering_modes_alone(driven):
+    results, _errors = driven
+    assert results['numbers_outside_engineering_mode'] == [False, False]
+    assert results['numbers_in_engineering_mode'] == [True, True]
+
+
+def test_the_score_reads_off_until_its_switch_turns_the_setting_on(driven):
+    results, _errors = driven
+    off = results['numbers_score_off']
+    assert off['switch'] is False
+    assert [line.split(':')[0] for line in off['lines']] == ['Mean', 'StdDev', 'AF Score']
+    assert float(off['lines'][0].split(':')[1]) > 0
+    assert off['lines'][2] == 'AF Score: off'
+    assert results['score_switched_on'] is True
+    assert float(results['numbers_score_on'][2].split(':')[1]) > 0
+
+
+def test_the_switch_shows_a_write_made_outside_the_window(driven):
+    results, _errors = driven
+    assert results['switch_follows_the_store'] is True
+
+
+def test_the_numbers_freeze_with_the_picture(driven):
+    results, _errors = driven
+    assert results['numbers_frozen_kept'] is True
+    assert results['numbers_move_once_let_go'] is True
+
+
+def test_the_numbers_are_blank_while_the_scope_is_held(driven):
+    results, _errors = driven
+    assert results['numbers_while_held'] == [True, ['Mean:', 'StdDev:', 'AF Score:']]
+    assert results['numbers_after_the_hold'] is True
+
+
 def test_auto_gain_grays_gain_and_exposure_while_it_runs(driven):
     results, _errors = driven
     assert results['auto_gain_offered'] is results['camera_supports_auto_gain'] is True
@@ -222,6 +256,7 @@ def test_a_drawer_has_kivys_sections_in_kivys_order_with_kivys_words(driven):
     assert results['display_words'] == [
         ['False Color', 'Apply false emission color to image'],
         ['Log', "Show the histogram's counts on a log scale"],
+        ['AF Score', 'Show the focus score autofocus would give the live image'],
     ]
 
 

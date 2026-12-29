@@ -112,6 +112,8 @@ Built since that count:
 - The Cell Count preview: Load Image and Apply Method to Preview.
 - A typed Pixel Ratio in Cell Count.
 - Contrast stretching, and Bullseye Mode in engineering mode.
+- The live frame's mean, standard deviation and focus score under the
+  histogram in engineering mode, the score behind its AF Score switch.
 - The macOS menu's Settings... (Cmd+,) and About.
 - Every box recorded once where it opens, in the main log as well as the
   GUI log; window events and keys recorded as Kivy's are.
@@ -158,9 +160,6 @@ Most used first:
 
 ### Waits on the API
 
-- **Engineering statistics** under the histogram (mean, std dev, focus
-  score): `image_statistics` and `focus_function` are not published. The
-  engineering panel's Focus Score toggle comes with this row.
 - **The plate map's TARGET_WELL record:** no published well-label read.
 - **A post-processing build's real Stop:** Close takes the popup down and
   the build runs on, as in Kivy, until the builds have a cancel point.

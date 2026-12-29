@@ -26,8 +26,9 @@ lightened, as Kivy's drawer chrome:
 - Video Settings: a video step's length.
 - Acquire Settings: what the channel acquires, and the composite
   brightness threshold.
-- The histogram of the newest frame, then Display Properties: false
-  color and the histogram's log scale.
+- The histogram of the newest frame, in engineering mode the frame's
+  numbers under it, then Display Properties: false color, the histogram's
+  log scale and, in engineering mode, whether the focus score is shown.
 
 Every value goes to ``ScopeSession.set_channel_settings``: the Session
 judges it, clamps it to the hardware and tells (``ValueClampedNotice``), or
@@ -454,8 +455,13 @@ class IlluminationPanel(Panel):
         display_row = QHBoxLayout()
         display_row.addWidget(self._false_color)
         display_row.addWidget(self._log_histogram)
+        self._focus_score = QCheckBox('AF Score')
+        self._focus_score.setToolTip('Show the focus score autofocus would give the live image')
+        self._focus_score.clicked.connect(self._focus_score_pressed)
+        display_row.addWidget(self._focus_score)
         display_row.addStretch(1)
         self._body_layout.addWidget(self._histogram)
+        self._body_layout.addWidget(self._histogram.numbers)
         self._section(
             'Display Properties',
             'Histogram log display and false color channel images',
@@ -631,6 +637,10 @@ class IlluminationPanel(Panel):
         self._false_color.setVisible(settings.false_color is not None)
         with signals_blocked(self._false_color):
             self._false_color.setChecked(bool(settings.false_color))
+        self._histogram.numbers.setVisible(session.engineering_mode)
+        self._focus_score.setVisible(session.engineering_mode)
+        with signals_blocked(self._focus_score):
+            self._focus_score.setChecked(session.setting('focus_score_enabled'))
 
         # Protocol.
         self._protocol_box.setVisible(shown.has_focus)
@@ -752,6 +762,16 @@ class IlluminationPanel(Panel):
         channel = self.session.shown_channel.channel
         gui_logger.toggle(f'LOG_HISTOGRAM_{channel}', checked)
         self._histogram.logarithmic = checked
+        self._draw_histogram()
+
+    def _focus_score_pressed(self, checked: bool) -> None:
+        gui_logger.toggle('FOCUS_SCORE', checked)
+        session = self.session
+        gui_request.run_reported(
+            lambda: session.set_setting('focus_score_enabled', checked),
+            self.redraw,
+            'FOCUS_SCORE',
+        )
         self._draw_histogram()
 
     def _autofocus_pressed(self, checked: bool) -> None:
