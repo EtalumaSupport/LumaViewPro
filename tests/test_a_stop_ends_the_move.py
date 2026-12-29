@@ -325,10 +325,11 @@ def test_a_started_turret_change_stopped_before_the_lane_reached_it_drives_nothi
 ):
     """A stop asked while the change waits behind a busy lane withholds
     every move of it: Z is not parked, T does not turn, and the change ends
-    'stopped' with no slot."""
+    'stopped' with its slot still known."""
     motion = turret_session.scope.motion
     driver = motion._driver
     z0, t0 = driver.current_pos('Z'), driver.current_pos('T')
+    slot = motion.turret_status.slot
     busy = _Busy(turret_session.scope.motion_lane())
 
     change = motion.start_move_turret(2)
@@ -337,7 +338,8 @@ def test_a_started_turret_change_stopped_before_the_lane_reached_it_drives_nothi
 
     assert _reason(change) == 'stopped'
     assert (driver.current_pos('Z'), driver.current_pos('T')) == (z0, t0)
-    assert motion.turret_status.slot is None
+    assert slot is not None
+    assert motion.turret_status.slot == slot
 
 
 @pytest.mark.slow

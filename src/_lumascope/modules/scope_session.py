@@ -9659,13 +9659,16 @@ class ScopeSession:
         Called from work that already holds the scope, the motion runs as
         part of that work and takes no hold of its own. The
         claim is released before the operation is done, so a caller told
-        the motion has ended finds the scope free. Its ``stop()`` sends the
+        the motion has ended finds the scope free. Stopped while it still
+        waits, by its own ``stop()`` or by a press of Stop, it moves nothing;
+        its home is told as stopped, and the metrics and the host reading
+        below still follow. Its ``stop()`` sends the
         board's STOP while the motion drives, no press of Stop (unlike
         ``stop_motion``, it ends neither a manual recording nor the live
         run), refused ``'home_not_stoppable'``
         while the home drives on a board that cannot stop one -- the home
-        runs to its end and nothing after it moves -- and nothing once the
-        motion has ended.
+        runs to its end, and on the simulator step 3 still moves -- and
+        nothing once the motion has ended.
 
         A failed home is reported as an outcome (``add_outcome_listener``
         hears it) and ends the motion without the turret move -- an absolute
@@ -9976,6 +9979,10 @@ class ScopeSession:
         # secondary cascade users report -- a second error on top of the
         # home's own, for motion that could never have been correct.
         try:
+            # The motion as a whole is a home's taking, and one stopped while
+            # it waited makes no move: its home ends as a home stopped then
+            # does, and what follows the motion still runs.
+            self.scope.motion.refuse_home_stopped_before_it_began(HomeTarget.ALL)
             # The plain home: every session starts on slot 1 with Z at its
             # position after home, whatever the person's restore setting says; a scope
             # already homed at connect would otherwise have Z driven back up.

@@ -207,6 +207,11 @@ class Operation[T](concurrent.futures.Future[T]):
     def stop(self) -> None:
         """Stop this operation's work; only asks, and the operation ends on its own.
 
+        It ends all of that work, what has not begun included, and withholds
+        nothing else asked for: a caller that stops its own move can move
+        again at once. A stop that reaches the board halts every axis, so
+        another move under way then ends stopped too.
+
         Does nothing once the operation is done, or once its work has ended
         and it is still telling its listeners, or when it has no stop (a
         still): a stop that arrives late never touches another operation.

@@ -115,12 +115,13 @@ def test_a_press_whose_tell_found_no_run_ends_the_run_its_stop_cut(session, tmp_
     assert len(_told_stopped(center_posts)) == 1
 
 
-def test_a_clients_stop_that_withholds_the_runs_moves_ends_the_run(
+def test_a_clients_stop_of_its_own_move_leaves_the_runs_waiting_moves_to_drive(
     session, tmp_path, monkeypatch, center_posts
 ):
-    """A client stops its own move after a run was asked: the stop withholds
-    every move asked before it, the run's included. Before: ``completed``
-    with every drive withheld."""
+    """A client stops its own move after a run was asked and before the run
+    has driven: the stop is that move's alone, so the run drives and
+    captures. Before: every move of the run was withheld and it ended
+    ``stage_stopped``."""
     motion = session.scope.motion
     held = session.scope.simulation.start_hold_axis('X')
     theirs = motion.start_move_xy(100000.0, 50000.0)
@@ -143,17 +144,17 @@ def test_a_clients_stop_that_withholds_the_runs_moves_ends_the_run(
     stopped.set()
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
 
-    assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
-    assert outcome.captures.captured == 0
-    assert len(_told_stopped(center_posts)) == 1
+    assert (outcome.status, outcome.reason) == ('completed', 'completed')
+    assert outcome.captures.captured == 2
+    assert _told_stopped(center_posts) == []
 
 
-def test_a_clients_stop_that_withholds_the_runs_turret_change_ends_the_run(
+def test_a_clients_stop_of_its_own_turret_change_leaves_the_runs_to_turn(
     turret_session, tmp_path, center_posts
 ):
-    """The turret leg: the run's turret change, asked before a client's stop
-    of its own turret move, is withheld and raises. Before: counted a
-    transient scan failure, ``failed``, ``consecutive_scan_failures``."""
+    """The turret leg: the run's turret change waits behind a client's, and
+    the client's stop of its own leaves the run's to turn. Before: the run's
+    was withheld and it ended ``stage_stopped``."""
     session = turret_session
     motion = session.scope.motion
     held = session.scope.simulation.start_hold_axis('T')
@@ -167,9 +168,9 @@ def test_a_clients_stop_that_withholds_the_runs_turret_change_ends_the_run(
     _from_a_client(theirs.stop)
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
 
-    assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
-    assert outcome.captures.captured == 0
-    assert len(_told_stopped(center_posts)) == 1
+    assert (outcome.status, outcome.reason) == ('completed', 'completed')
+    assert outcome.captures.captured == 1
+    assert _told_stopped(center_posts) == []
 
 
 @pytest.mark.slow

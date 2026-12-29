@@ -33,7 +33,7 @@ import functools
 import logging as _logging
 import threading
 import time
-from typing import TYPE_CHECKING, ClassVar, NoReturn
+from typing import TYPE_CHECKING, ClassVar, NamedTuple, NoReturn
 from collections.abc import Callable, Iterable, Iterator, Mapping
 
 from _lumascope.drivers import host_clock
@@ -99,7 +99,6 @@ from _lumascope.modules.sequential_io_executor import (
     IOTask,
     ask_now,
     asked_as_made,
-    asked_at,
     asked_before,
     slow_task_budget,
 )
@@ -130,6 +129,20 @@ _NOT_YET_READ = object()
 # any of them.
 _ASKED_BEFORE_A_STOP = -1
 
+
+class _StopCounts(NamedTuple):
+    """The two stop counts as a turret change or a home read them when it began.
+
+    ``_ASKED_BEFORE_A_STOP`` in both for one stopped before it began, so
+    every comparison with a count reads as stopped.
+    """
+
+    generation: int
+    stops_asked: int
+
+
+_STOPPED_BEFORE_IT_BEGAN = _StopCounts(_ASKED_BEFORE_A_STOP, _ASKED_BEFORE_A_STOP)
+
 # How far below the stage floor an objective's top stays at its safe maximum
 # Z. A safety rule, one for every scope, so no unit's config can loosen it;
 # the floor's own height is each unit's calibration, in its motor config.
@@ -140,6 +153,24 @@ _SAFE_MAX_Z_CLEARANCE_UM = 1000.0
 # each row's axes together. Z first, so the objective is down before the
 # turret or the stage moves.
 _HOME_ORDER = (('Z',), ('T',), ('X', 'Y'))
+
+
+def _under_one_stop_count(body):
+    """Every move of a turret change or a home drives under the stop counts read as it began.
+
+    So a stop between two of its moves withholds the next one, with nothing
+    written that other work reads. A body run inside another's (a home's
+    restore of the turret) is part of it, and drives under its counts.
+    """
+
+    @functools.wraps(body)
+    def run(self, *args, **kwargs):
+        with self._stop_lock:
+            counts = self._stop_counts_now()
+        with self._driving_under(counts):
+            return body(self, *args, **kwargs)
+
+    return run
 
 
 def _home_runs_its_own_moves(body):
@@ -456,6 +487,64 @@ _FANS: Mapping[Fan, _FanRow] = {
 }
 
 
+class _Phase(enum.StrEnum):
+    """Where a started turret change or a claimed home stands."""
+
+    WAITING = 'waiting'
+    DRIVING = 'driving'
+    ENDED = 'ended'
+
+
+class _Begun:
+    """Whether a started turret change or a claimed home has begun, and its own stop.
+
+    Its phase is written and read under ``_stop_lock``, the hold a STOP is
+    sent in, and the counts it drives under are read in the hold that ends
+    its wait. So its stop is always one of three: asked while it waits, it
+    keeps the thing from beginning and sends nothing; while it drives, the
+    board's STOP, which its counts tell from an arrival; once it has ended,
+    nothing.
+    """
+
+    def __init__(self, motion: MotionAPI) -> None:
+        self._motion = motion
+        self._phase = _Phase.WAITING
+        self._stopped_waiting = False
+
+    @property
+    def waiting(self) -> bool:
+        return self._phase == _Phase.WAITING
+
+    @contextlib.contextmanager
+    def driving(self) -> Iterator[None]:
+        """The thing's body: it begins on entry and has ended on exit."""
+        motion = self._motion
+        with motion._stop_lock:
+            self._phase = _Phase.DRIVING
+            counts = (
+                _STOPPED_BEFORE_IT_BEGAN if self._stopped_waiting else motion._stop_counts_now()
+            )
+        try:
+            with motion._driving_under(counts):
+                yield
+        finally:
+            with motion._stop_lock:
+                self._phase = _Phase.ENDED
+
+    def stop(self) -> None:
+        """Stop the thing, and nothing asked for beside it.
+
+        Raises:
+            HardwareCommandRefusedError, MotorStopFailedError: as ``stop_motion``,
+                for one that drives.
+        """
+        with self._motion._stop_lock:
+            if self._phase == _Phase.WAITING:
+                self._stopped_waiting = True
+                return
+        self._motion._stop_motion_while(lambda: self._phase == _Phase.DRIVING)
+
+
 class MotionAPI:
     """The stage (X and Y), focus (Z) and turret: moves, homes and positions.
 
@@ -647,6 +736,9 @@ class MotionAPI:
         # read under _stop_lock.
         self._last_press_ask = 0
         self._stop_lock = threading.Lock()
+        # The counts the turret change or home this thread runs drives under
+        # (``_driving_under``); no ``counts`` on a thread running neither.
+        self._drives_under = threading.local()
         # How many homes drive now on a board that cannot take a STOP until
         # the home ends: stop_motion is refused while any does, not queued
         # behind it. A count, as a scope built without a Session can run two
@@ -1320,8 +1412,9 @@ class MotionAPI:
         other, a Stop while the home drives is refused and the home runs to
         its end.
 
-        A call -- taken, failed or refused -- withholds every move asked
-        before it that has not yet driven, from any client and any queue.
+        A call -- taken, failed or refused -- withholds every move and every
+        home asked before it that has not yet begun, from any client and any
+        queue: a home still waiting its turn ends stopped, nothing homed.
         It ends the live run and a manual recording and stops a plugin's
         live run, even when the STOP itself is refused or fails: each is
         told to end before the STOP is sent. Work that stops its own moves under
@@ -1341,7 +1434,7 @@ class MotionAPI:
                 error. The moves asked before it are withheld regardless.
         """
         logger.info(f'[SCOPE API ] stop_motion pressed by {current_caller().words}')
-        self._stop_motion_while(lambda: True, marks=True, pressed=True)
+        self._stop_motion_while(lambda: True, pressed=True)
 
     @api(in_process=True)
     def halt(self) -> None:
@@ -1370,11 +1463,9 @@ class MotionAPI:
         """
         if not acts_for_the_holder(self._scope._activity_claim):
             raise HardwareCommandRefusedError('not_the_activity', 'halt')
-        self._stop_motion_while(lambda: True, marks=False)
+        self._stop_motion_while(lambda: True)
 
-    def _stop_motion_while(
-        self, live: Callable[[], bool], *, marks: bool, pressed: bool = False
-    ) -> None:
+    def _stop_motion_while(self, live: Callable[[], bool], *, pressed: bool = False) -> None:
         """``stop_motion``, for one operation's work: sent only while ``live()`` answers True.
 
         ``live()`` is asked and the STOP sent in one hold of ``_stop_lock``,
@@ -1386,9 +1477,9 @@ class MotionAPI:
         while the STOP is being sent has its drive withheld, as every move
         started while a Stop lands does.
 
-        ``marks`` says whether the stop withholds every move asked before
-        it: True for a stop someone asked for, False for the scope's own
-        ``halt``. Required, so no caller leaves it unsaid.
+        ``pressed`` is ``stop_motion`` itself, a STOP for everything: it
+        alone ends the work its listeners hold and withholds every move and
+        home asked before it. Any other stop ends what it is the stop of.
         """
         if pressed:
             # A press of STOP is told before the STOP is sent, so no work a
@@ -1413,7 +1504,7 @@ class MotionAPI:
             # Before the send and before a refusal: a press the board cannot
             # take while it homes still withholds what was asked before it,
             # so the home runs to its end and nothing after it moves.
-            if marks:
+            if pressed:
                 self._last_press_ask = ask_now()
             if self._unstoppable_homes_driving:
                 raise HardwareCommandRefusedError('home_not_stoppable', 'stop_motion')
@@ -1423,9 +1514,10 @@ class MotionAPI:
             self._send_stop()
 
     def _generation_asked(self) -> int:
-        """The stop generation a move body drives under: ``_ASKED_BEFORE_A_STOP``
-        when the work it runs in was asked before the last press of
-        ``stop_motion``, else ``_stop_generation``.
+        """The stop generation a move body drives under: that of the turret
+        change or home it is a move of, read as that began; for any other,
+        ``_ASKED_BEFORE_A_STOP`` when the work it runs in was asked before the
+        last press of ``stop_motion``, else ``_stop_generation``.
 
         Every reader of a move's generation compares it with the current
         one, so a move asked before the press has its target write withheld
@@ -1433,9 +1525,41 @@ class MotionAPI:
         lane when STOP was pressed drove after it, reporting that it arrived.
         """
         with self._stop_lock:
-            if asked_before(self._last_press_ask):
-                return _ASKED_BEFORE_A_STOP
-            return self._stop_generation
+            return self._stop_counts_now().generation
+
+    def _stop_counts_now(self) -> _StopCounts:
+        """The counts work begun on this thread now drives under; the caller holds ``_stop_lock``."""
+        counts = getattr(self._drives_under, 'counts', None)
+        if counts is not None:
+            return counts
+        if asked_before(self._last_press_ask):
+            return _STOPPED_BEFORE_IT_BEGAN
+        return _StopCounts(self._stop_generation, self._stops_asked)
+
+    @contextlib.contextmanager
+    def _driving_under(self, counts: _StopCounts) -> Iterator[None]:
+        """Every move this thread starts inside the block drives under ``counts``."""
+        before = getattr(self._drives_under, 'counts', None)
+        self._drives_under.counts = counts
+        try:
+            yield
+        finally:
+            self._drives_under.counts = before
+
+    def refuse_home_stopped_before_it_began(self, home: HomeTarget) -> None:
+        """End a home stopped while it waited, before anything of it is sent or recorded.
+
+        Asked at the start of each home's body, and of the Session's startup
+        motion, which holds the scope as one home (``claim_home``).
+
+        Raises:
+            HomingStoppedError: ``'stopped'``, naming no axis: its own stop, or
+                a press of STOP made after it was asked for, came before it began.
+        """
+        with self._stop_lock:
+            counts = self._stop_counts_now()
+        if counts == _STOPPED_BEFORE_IT_BEGAN:
+            raise HomingStoppedError(home, 'stopped', ())
 
     def _stop(self) -> None:
         """Send the STOP, refusing nothing: the scope's own halt, for its teardown (which asks presence first) and a stall."""
@@ -1502,6 +1626,7 @@ class MotionAPI:
         logger.info(f'Limit switch status after homing: {after}', extra={'force_error': True})
 
     @slow_task_budget(_HOMING_SLOW_TASK_S)
+    @_under_one_stop_count
     @_home_runs_its_own_moves
     def _home_impl(self, restore: bool = False) -> None:
         """Home every axis the motor board has.
@@ -1548,6 +1673,8 @@ class MotionAPI:
             # unit file refuses the home, which would read as a failed one.
             part = MissingPart(Part.MOTORS)
             raise HardwareCommandRefusedError(part.reason, 'home', missing=part)
+        self.refuse_home_stopped_before_it_began(HomeTarget.ALL)
+        stop_generation, stops_asked = self._drives_under.counts
         _api_log.info('home START')
         # What the axes a home never drives are given back.
         states_before = self._axis_states(present_axes)
@@ -1557,8 +1684,6 @@ class MotionAPI:
             self._set_axis_state(ax, AxisState.HOMING)
         # A homing turret is in no known slot until the home succeeds.
         self._record_turret_slot(None)
-        stop_generation = self._stop_generation
-        stops_asked = self._stops_asked
         if 'Z' in present_axes:
             self._scope._frame_validity.invalidate(FrameValiditySource.Z_MOVE, began_ns=None)
         if 'X' in present_axes or 'Y' in present_axes:
@@ -1681,47 +1806,45 @@ class MotionAPI:
 
         Z starts first, never past the safe height of the objective the home
         left in the light path; with none known there, to its position after
-        home. The moves are asked as one, so a Stop that lands after the
-        first withholds the rest.
+        home. The moves drive under the home's own stop count, so a Stop that
+        lands after the first withholds the rest.
 
         Raises:
             HomingStoppedError: a Stop ended it; every axis stopped where it
                 was, its position known.
             HomingFaultError: a move did not arrive, or was refused.
         """
-        asked = ask_now()
         with self._stop_lock:
             if self._stops_asked != stops_asked:
                 raise HomingStoppedError('ALL', 'stopped', (), homed)
         moves: list[Operation] = []
         ended: list[Exception] = []
-        with asked_at(asked):
+        try:
+            for axis in sorted(homed, key='ZXYT'.index):
+                position = self._driver.position_after_home_um(axis)
+                if position is None:
+                    continue
+                if axis == 'Z':
+                    # A scope no session has bound has no settings, so no
+                    # objective is known on it.
+                    bound = self._scope._settings_reader is not None
+                    objective_id = (
+                        self._scope.runtime_state.get_current_objective_id() if bound else None
+                    )
+                    if objective_id is not None:
+                        position = min(position, self.max_safe_z_um(objective_id))
+                moves.append(self._move_absolute_impl(axis, position=position, member='home'))
+        except (
+            MoveNotCompletedError,
+            HardwareCommandRefusedError,
+            AxisStateUnknownError,
+        ) as e:
+            ended.append(e)
+        for move in moves:
             try:
-                for axis in sorted(homed, key='ZXYT'.index):
-                    position = self._driver.position_after_home_um(axis)
-                    if position is None:
-                        continue
-                    if axis == 'Z':
-                        # A scope no session has bound has no settings, so no
-                        # objective is known on it.
-                        bound = self._scope._settings_reader is not None
-                        objective_id = (
-                            self._scope.runtime_state.get_current_objective_id() if bound else None
-                        )
-                        if objective_id is not None:
-                            position = min(position, self.max_safe_z_um(objective_id))
-                    moves.append(self._move_absolute_impl(axis, position=position, member='home'))
-            except (
-                MoveNotCompletedError,
-                HardwareCommandRefusedError,
-                AxisStateUnknownError,
-            ) as e:
+                move.result()
+            except MoveNotCompletedError as e:
                 ended.append(e)
-            for move in moves:
-                try:
-                    move.result()
-                except MoveNotCompletedError as e:
-                    ended.append(e)
         if not ended:
             return
         # A fault halts the other axes, whose moves then end stopped: it is the cause.
@@ -1812,9 +1935,9 @@ class MotionAPI:
             try:
                 yield stop_generation
             finally:
-                # The restore is a new move, which reads the generation after
-                # the stop and so is not withheld by it; this is what keeps a
-                # stopped change from driving Z back up.
+                # The restore drives under the change's own stop count, so a
+                # stop withholds it too; asked here so a stopped change ends
+                # as its own move ended, not as a restore that was refused.
                 if self._stopped_since(stop_generation):
                     logger.info(
                         '[SCOPE API ] Leaving Z parked -- a stop landed during the turret change',
@@ -1838,6 +1961,7 @@ class MotionAPI:
                     )
 
     @slow_task_budget(_HOMING_SLOW_TASK_S)
+    @_under_one_stop_count
     @_home_runs_its_own_moves
     def _home_turret_impl(self, restore: bool = False) -> None:
         """Home the turret axis. Moves Z to 0 during turret motion for safety.
@@ -1881,6 +2005,8 @@ class MotionAPI:
         # have, and one with no controller fail in the driver as a home
         # would.
         self.refuse_absent('home', 'T')
+        self.refuse_home_stopped_before_it_began(HomeTarget.T)
+        stop_generation, stops_asked = self._drives_under.counts
         # Refused before the park as the turret change is: the park is a Z
         # move, and with an axis lost nothing moves but a whole-scope or a
         # Z home.
@@ -1891,8 +2017,6 @@ class MotionAPI:
         _api_log.info('T home START')
         state_before = self._axis_states(('T',))['T']
         turret_before = self._last_turret_position
-        stop_generation = self._stop_generation
-        stops_asked = self._stops_asked
         # Whether the turret has been driven: until then, a park that fails
         # leaves it as it was, since nothing turned it.
         turret_driven = False
@@ -1955,6 +2079,7 @@ class MotionAPI:
                 self._restore_after_home(turret_before, None)
 
     @slow_task_budget(_TURRET_MOVE_SLOW_TASK_S)
+    @_under_one_stop_count
     def _move_turret_impl(self, slot: int, *, member: str, restore_z: bool = True) -> None:
         """Move the turret to a slot. Skips if already there.
 
@@ -1981,7 +2106,8 @@ class MotionAPI:
             MoveNotCompletedError: The Z park, the turret move or the Z
                 restore did not arrive, or was stopped. The slot is unknown
                 afterwards, whichever of the three it was; after a turret
-                move that failed, Z stays parked.
+                move that failed, Z stays parked. One stopped before the
+                park keeps its slot: nothing moved.
         """
         self.refuse_absent(member, 'T')
         # Refused here as well as in the move's own refusals below, and both are
@@ -2006,6 +2132,11 @@ class MotionAPI:
         # turret in is answered without moving.
         if self._last_turret_position == slot:
             return
+
+        # Stopped before it began: nothing turned, so the slot is still known.
+        begun_under = self._generation_asked()
+        if self._stopped_since(begun_under):
+            raise MoveStoppedError('T', self._stop_reason(begun_under))
 
         # Unknown from the start, and written only once the whole command --
         # park, move, restore -- returned: a raise anywhere in it leaves the
@@ -3093,6 +3224,7 @@ class MotionAPI:
         return float(self._driver.floor_focus_z_um())
 
     @slow_task_budget(_HOMING_SLOW_TASK_S)
+    @_under_one_stop_count
     @_home_runs_its_own_moves
     def _zhome_impl(self, restore: bool = False) -> None:
         """Home the Z axis (focus).
@@ -3124,13 +3256,13 @@ class MotionAPI:
         # exchange_command would fail there and the user see a homing
         # fault instead of the actual cause.
         self.refuse_absent('home', 'Z')
+        self.refuse_home_stopped_before_it_began(HomeTarget.Z)
+        stop_generation, stops_asked = self._drives_under.counts
         _api_log.info('Z home START')
         # What a home the interlock refuses before anything moves gives back.
         state_before = self._axis_states(('Z',))['Z']
         z_before = self._known_target('Z', {'Z': state_before})
         self._set_axis_state('Z', AxisState.HOMING)
-        stop_generation = self._stop_generation
-        stops_asked = self._stops_asked
         self._scope._frame_validity.invalidate(FrameValiditySource.Z_MOVE, began_ns=None)
         # One command around the home and its restore, so no frame is
         # counted at the home's height on the way back.
@@ -5270,9 +5402,11 @@ class MotionAPI:
         this returns, so a second home asked while this one is in flight is
         refused at once rather than queued behind it. The operation is done
         once the home has released the scope, with what ``home`` would have
-        returned or raised; its ``stop()`` sends the board's STOP while the
-        home drives, refused ``'home_not_stoppable'`` on a board that cannot
-        stop a home, and nothing once the home has ended. It is no press of
+        returned or raised; its ``stop()`` ends the home and nothing asked for
+        beside it: a home still waiting its turn homes nothing and the board
+        is sent nothing; one that drives is sent the board's STOP, refused
+        ``'home_not_stoppable'`` on a board that cannot stop a home; and
+        one that has ended is sent nothing. It is no press of
         Stop: unlike ``stop_motion`` it ends neither a manual recording nor
         the live run.
 
@@ -5371,11 +5505,10 @@ class MotionAPI:
         Returns the lane body, which runs ``impl`` and releases the claim when
         it ends; the release for a body the lane never ran: refused at
         admission, refused while queued, or dropped (a body that started
-        releases its own, so the second is a no-op then); the home's stop,
-        ``stop_motion`` until the body has ended and nothing after, so a
-        stop asked as the home lets go never reaches motion begun after it;
-        and the taking the home is submitted under, so the lane runs it
-        while the claim holds.
+        releases its own, so the second is a no-op then); the home's stop
+        (``_Begun.stop``), which reaches nothing asked for beside the home,
+        nor motion begun after it as it lets go; and the taking the home is
+        submitted under, so the lane runs it while the claim holds.
 
         Asked under a live activity's taking, the home is that activity's
         work: it is submitted under that taking and takes nothing. Asked by a
@@ -5403,8 +5536,7 @@ class MotionAPI:
                 raise HardwareCommandRefusedError(
                     'scope_held', 'home', holder.kind if holder else None
                 )
-        started = threading.Event()
-        ended = threading.Event()
+        begun = _Begun(self)
 
         def release() -> None:
             if held is not None:
@@ -5414,24 +5546,19 @@ class MotionAPI:
         # (``@slow_task_budget``) from it, so the body carries both from the home.
         @functools.wraps(impl)
         def body() -> None:
-            started.set()
+            # Its end is written before the claim lets anything else take the
+            # scope, so the home's stop never reaches what does.
             try:
-                impl()
+                with begun.driving():
+                    impl()
             finally:
-                # Under the lock the home's stop asks it in, before the claim
-                # lets anything else take the scope.
-                with self._stop_lock:
-                    ended.set()
                 release()
 
         def release_if_unrun() -> None:
-            if not started.is_set():
+            if begun.waiting:
                 release()
 
-        def stop() -> None:
-            self._stop_motion_while(lambda: not ended.is_set(), marks=True)
-
-        return body, release_if_unrun, stop, held if held is not None else current
+        return body, release_if_unrun, begun.stop, held if held is not None else current
 
     @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
     def move_turret(self, slot: int, *, restore_z: bool = True) -> None:
@@ -5500,10 +5627,11 @@ class MotionAPI:
         change -- a button. The change is refused, or put on the motion lane,
         before this returns. The operation is done once the change has ended,
         with what ``move_turret`` would have returned or raised; its
-        ``stop()`` sends the board's STOP until the change has ended, and
-        nothing after: a stop asked before the change reached the lane
-        withholds it. It is no press of Stop: unlike ``stop_motion`` it
-        does not end the live run.
+        ``stop()`` ends the change, the moves of it still to come included,
+        and nothing asked for beside it. One still waiting its turn moves
+        nothing, keeps its slot, and the board is sent nothing; one that
+        drives is sent the board's STOP, which halts every axis. It is no
+        press of Stop: unlike ``stop_motion`` it does not end the live run.
 
         Args:
             slot: The turret slot, 1 to 4.
@@ -5533,18 +5661,14 @@ class MotionAPI:
         # meet is refused to its caller rather than ending its operation.
         self.refuse_absent('start_move_turret', 'T')
         refuse_unless_turret_slot(slot)
-        ended = threading.Event()
+        begun = _Begun(self)
 
         # The lane names a task by its action and reads its slow-task budget
         # from it, so the body carries both from the change.
         @functools.wraps(self._move_turret_impl)
         def body() -> None:
-            try:
+            with begun.driving():
                 self._move_turret_impl(slot, member='move_turret', restore_z=restore_z)
-            finally:
-                # Under the lock the stop asks it in (``_stop_motion_while``).
-                with self._stop_lock:
-                    ended.set()
 
         waiter: concurrent.futures.Future[None] = concurrent.futures.Future()
         # Marked running before the lane holds it, so only the lane settles it.
@@ -5552,9 +5676,7 @@ class MotionAPI:
         self._scope._lane_for(Board.MOTOR).submit(
             IOTask(action=body, falsifies_recording=True), 'move_turret', waiter=waiter
         )
-        return Operation.following(
-            waiter, stop=lambda: self._stop_motion_while(lambda: not ended.is_set(), marks=True)
-        )
+        return Operation.following(waiter, stop=begun.stop)
 
     @api(in_process=True)
     def wait_until_finished_moving(self, timeout_s: float = 120.0) -> None:
@@ -5939,7 +6061,7 @@ class MotionAPI:
             with self._axis_state_lock:
                 return self._current_move.get(move.axis) is move and move.outcome is None
 
-        self._stop_motion_while(live, marks=True)
+        self._stop_motion_while(live)
 
     @contextlib.contextmanager
     def starting_together(self) -> Iterator[list[Operation]]:
@@ -5991,7 +6113,7 @@ class MotionAPI:
             return
         if self._controller_refusal('stop_motion') is not None or self._unstoppable_homes_driving:
             return
-        self._stop_motion_while(live, marks=False)
+        self._stop_motion_while(live)
         _, unsettled = concurrent.futures.wait(started, timeout=self._STARTED_STOP_SETTLE_S)
         if unsettled:
             raise MotorStopFailedError()

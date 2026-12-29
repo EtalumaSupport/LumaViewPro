@@ -151,9 +151,11 @@ Each X, Y and Z move has a `start_` form that returns at
 once with an [`Operation`](python.md#operations): wait on `result()`, or
 `stop()` it. A move's `stop()` sends the board a STOP while the move still
 runs, which halts every axis, so a run whose move it cuts short ends as any
-STOP ends it. It is not a press of Stop: unlike `stop_motion()`, it does not
-end a manual recording. A stop of an operation that has ended
-does nothing, so a late stop never halts what took the axis after it.
+STOP ends it. It ends that move alone: what else was asked for and has not
+begun still runs, so a script that stops its own move can move again. It is
+not a press of Stop: unlike `stop_motion()`, which also keeps every move and
+home asked before it from beginning, it does not end a manual recording. A
+stop of an operation that has ended does nothing, so a late stop never halts what took the axis after it.
 
 ```python
 moving = scope.motion.start_move_z(3000.0)
@@ -252,7 +254,7 @@ returns its `Operation` at once. Its `stop()` sends the board a STOP while
 the change runs, which halts every axis, as a move's does ([Started
 moves](#started-moves)); it is not a press of Stop. A change that is
 stopped leaves the slot unknown and Z where the stop left it, parked or part
-way back. The objective is the slot's assignment
+way back; one stopped before it began moves nothing and keeps its slot. The objective is the slot's assignment
 ([Bringing a session up](concepts.md#bringing-a-session-up), `session.objective_id`).
 `session.select_objective(objective_id)` turns the turret to the slot that
 has it, refused `'turret_objectives_unassigned'` when no slot has it and

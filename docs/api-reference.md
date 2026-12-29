@@ -4704,13 +4704,16 @@ their lane, the diagnostics lane, so it waits for the motion to end.
 Called from work that already holds the scope, the motion runs as
 part of that work and takes no hold of its own. The
 claim is released before the operation is done, so a caller told
-the motion has ended finds the scope free. Its `stop()` sends the
+the motion has ended finds the scope free. Stopped while it still
+waits, by its own `stop()` or by a press of Stop, it moves nothing;
+its home is told as stopped, and the metrics and the host reading
+below still follow. Its `stop()` sends the
 board's STOP while the motion drives, no press of Stop (unlike
 `stop_motion`, it ends neither a manual recording nor the live
 run), refused `'home_not_stoppable'`
 while the home drives on a board that cannot stop one -- the home
-runs to its end and nothing after it moves -- and nothing once the
-motion has ended.
+runs to its end, and on the simulator step 3 still moves -- and
+nothing once the motion has ended.
 
 A failed home is reported as an outcome (`add_outcome_listener`
 hears it) and ends the motion without the turret move -- an absolute
@@ -9579,9 +9582,11 @@ button. The home is asked, and refused or put on the motion lane, before
 this returns, so a second home asked while this one is in flight is
 refused at once rather than queued behind it. The operation is done
 once the home has released the scope, with what `home` would have
-returned or raised; its `stop()` sends the board's STOP while the
-home drives, refused `'home_not_stoppable'` on a board that cannot
-stop a home, and nothing once the home has ended. It is no press of
+returned or raised; its `stop()` ends the home and nothing asked for
+beside it: a home still waiting its turn homes nothing and the board
+is sent nothing; one that drives is sent the board's STOP, refused
+`'home_not_stoppable'` on a board that cannot stop a home; and
+one that has ended is sent nothing. It is no press of
 Stop: unlike `stop_motion` it ends neither a manual recording nor
 the live run.
 
@@ -10031,10 +10036,11 @@ For a caller that must not block for the three moves of a turret
 change -- a button. The change is refused, or put on the motion lane,
 before this returns. The operation is done once the change has ended,
 with what `move_turret` would have returned or raised; its
-`stop()` sends the board's STOP until the change has ended, and
-nothing after: a stop asked before the change reached the lane
-withholds it. It is no press of Stop: unlike `stop_motion` it
-does not end the live run.
+`stop()` ends the change, the moves of it still to come included,
+and nothing asked for beside it. One still waiting its turn moves
+nothing, keeps its slot, and the board is sent nothing; one that
+drives is sent the board's STOP, which halts every axis. It is no
+press of Stop: unlike `stop_motion` it does not end the live run.
 
 **Args**
 
@@ -10981,8 +10987,9 @@ homes (the LS720's, and not the EL-0940 boards in the field); on any
 other, a Stop while the home drives is refused and the home runs to
 its end.
 
-A call -- taken, failed or refused -- withholds every move asked
-before it that has not yet driven, from any client and any queue.
+A call -- taken, failed or refused -- withholds every move and every
+home asked before it that has not yet begun, from any client and any
+queue: a home still waiting its turn ends stopped, nothing homed.
 It ends the live run and a manual recording and stops a plugin's
 live run, even when the STOP itself is refused or fails: each is
 told to end before the STOP is sent. Work that stops its own moves under
@@ -13969,6 +13976,11 @@ def stop(self) -> None
 ```
 
 Stop this operation's work; only asks, and the operation ends on its own.
+
+It ends all of that work, what has not begun included, and withholds
+nothing else asked for: a caller that stops its own move can move
+again at once. A stop that reaches the board halts every axis, so
+another move under way then ends stopped too.
 
 Does nothing once the operation is done, or once its work has ended
 and it is still telling its listeners, or when it has no stop (a
