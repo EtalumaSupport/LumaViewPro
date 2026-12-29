@@ -21,8 +21,8 @@ On hardware: any field the light reaches, focused or not, nothing else moving.
 Bring-up homes the stage and nothing moves after it. The loop and the LED are
 off at the end. Nothing is saved.
 
-The simulated camera's loop leaves the exposure where it was, so there the
-probe shows only that it runs.
+The simulated camera's loop moves its exposure as a body's does, so the probe
+runs whole there.
 """
 
 import argparse
@@ -30,7 +30,7 @@ import sys
 import threading
 import traceback
 
-from harness import HARDWARE, check, figure, hardware_session, make_session, report, void
+from harness import HARDWARE, check, figure, hardware_session, make_session, report
 from _lumascope.modules.exceptions import LumascopeError
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 from _lumascope.modules.scope_parts import Board
@@ -97,8 +97,7 @@ def _one_start(scope, settings, start_ms):
     if not check(f'from {start_ms:g} ms: the loop had {FRAMES_TO_SETTLE} frames', came):
         return
     moved = max(reached_ms, start_ms) / min(reached_ms, start_ms)
-    judged = check if HARDWARE else void
-    judged(
+    check(
         f'from {start_ms:g} ms: the loop moved the exposure, so the stills test the off',
         moved >= MOVED_RATIO,
         f'{moved:.2f} times, to {reached_ms:g} ms',

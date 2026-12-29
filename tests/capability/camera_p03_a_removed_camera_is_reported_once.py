@@ -58,7 +58,9 @@ AUTO_GAIN = AutoGainSettings(
     max_exposure_ms=100.0,
     min_exposure_ms=0.1,
 )
-BF_MA = 50.0
+# A light the loop meets inside its bounds: a field bright enough to hold it at
+# its shortest exposure is told of at every still, and that is not the removal.
+BF_MA = 5.0
 # Past the IDS driver's 30 s ceiling for a stall with the camera still listed.
 LATCH_WATCH_S = 40.0
 # A capture refused this soon after it was asked never reached the camera.
