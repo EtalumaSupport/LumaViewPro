@@ -58,6 +58,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from qt.armed_slider import ArmedSlider
 from qt.commit_box import CommitBox
+from qt.control_names import name_control
 from qt.fitted_image import FittedImage, qimage_of
 from qt.panels.rows import centered, stacked
 from qt.range_slider import RangeSlider
@@ -185,12 +186,13 @@ class CellCountPanel(Panel):
         self._load_image_button = button(
             'Load Image',
             'Select example image to configure analysis settings',
+            'LOAD_CELL_COUNT_IMAGE',
             self._load_image,
         )
         column.addWidget(centered(self._load_image_button))
 
         # The scale the count measures at: the method's, else each image's own.
-        self._scale = CommitBox()
+        self._scale = name_control(CommitBox(), 'CELL_COUNT_PIXELS_PER_UM')
         self._scale.holds_number('99.9999')
         self._scale.setPlaceholderText('image')
         scale_tip = "Image pixels per micron.\nBlank uses each image's own scale"
@@ -209,7 +211,7 @@ class CellCountPanel(Panel):
             )
         )
 
-        self._fluorescent = QCheckBox()
+        self._fluorescent = name_control(QCheckBox(), 'CELL_COUNT_FLUORESCENT_MODE')
         fluorescent_tip = (
             'Is the image fluorescence or transmitted\nbright objects or bright background'
         )
@@ -220,7 +222,9 @@ class CellCountPanel(Panel):
         )
 
         threshold_tip = 'Object threshold against background'
-        self._threshold = ArmedSlider(Qt.Orientation.Horizontal)
+        self._threshold = name_control(
+            ArmedSlider(Qt.Orientation.Horizontal), 'CELL_COUNT_THRESHOLD'
+        )
         threshold = post.cell_count_limits.threshold_pct
         self._threshold.setRange(round(threshold.min), round(threshold.max))
         self._threshold.setToolTip(threshold_tip)
@@ -245,7 +249,7 @@ class CellCountPanel(Panel):
         self._sliders: dict[str, RangeSlider] = {}
         self._slider_words: dict[str, QLabel] = {}
         for row in _FILTER_ROWS:
-            slider = RangeSlider()
+            slider = name_control(RangeSlider(), row.record)
             slider.setToolTip(row.tooltip)
             slider.moved.connect(lambda low, high, row=row: self._filter_dragged(row, low, high))
             slider.released.connect(lambda low, high, row=row: self._filter_set(row, low, high))
@@ -259,11 +263,14 @@ class CellCountPanel(Panel):
                 slider.setRange(*self._positions_of(row, getattr(post.cell_count_limits, row.name)))
         self._take_size_scale()
 
-        self._apply_button = WordsButton(_APPLY, _COUNTING)
+        self._apply_button = name_control(WordsButton(_APPLY, _COUNTING), 'APPLY_METHOD_TO_PREVIEW')
         self._apply_button.setToolTip('Re-analyze image with new settings')
         self._apply_button.clicked.connect(lambda checked=False: self.apply_method_to_preview())
         self._load_method_button = button(
-            'Load Method', 'Retrieve a saved analysis Method', self._load_method
+            'Load Method',
+            'Retrieve a saved analysis Method',
+            'LOAD_CELL_COUNT_METHOD',
+            self._load_method,
         )
         column.addWidget(
             stacked(
@@ -271,12 +278,13 @@ class CellCountPanel(Panel):
                 button(
                     'Save Method As...',
                     'Store analysis settings in a Method file',
+                    'SAVE_CELL_COUNT_METHOD_AS',
                     self._save_method,
                 ),
                 self._load_method_button,
             )
         )
-        self._channel = QComboBox()
+        self._channel = name_control(QComboBox(), 'CELL_COUNT_CHANNEL')
         self._channel.setToolTip('Count the images of every channel, or of one')
         self._channel.addItem(ALL_CHANNELS, None)
         for channel in self.session.channel_colors:
@@ -290,13 +298,14 @@ class CellCountPanel(Panel):
                 button(
                     'Apply Method to Folder',
                     'Analyze all images in a folder according to the current Method',
+                    'APPLY_METHOD_TO_FOLDER',
                     self.count_folder,
                 )
             )
         )
         column.addStretch(1)
 
-        self._controls = QWidget()
+        self._controls = name_control(QWidget(), 'CELL_COUNT_CONTROLS')
         self._controls.setLayout(column)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)

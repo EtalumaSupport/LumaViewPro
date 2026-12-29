@@ -29,6 +29,7 @@ from _lumascope.modules.image_mode import (
     OutputFormat,
     RecordingFormat,
 )
+from qt.control_names import name_control
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -269,7 +270,7 @@ class SettingRows:
             # activated fires for a person's pick only, never for setCurrentIndex.
             combo.activated.connect(lambda index, r=row: self._picked(r, index))
             made = combo
-        self._widgets[row] = made
+        self._widgets[row] = name_control(made, row.record)
         return made
 
     def show(self) -> None:

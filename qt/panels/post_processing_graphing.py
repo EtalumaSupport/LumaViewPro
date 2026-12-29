@@ -38,6 +38,7 @@ from _lumascope.modules.graph_analysis import Trendline
 from _lumascope.modules.gui_request import run_reported, submit_reported
 from _lumascope.modules.scope_session import ScopeSession
 from qt.commit_box import CommitBox
+from qt.control_names import name_control
 from qt.fitted_image import FittedImage
 from qt.panels.rows import centered
 from qt.widths import DIALOG_NAME_CHARACTERS
@@ -115,38 +116,38 @@ class GraphingPanel(QWidget):
         # The session's figure of the form, None until it is drawn again.
         self._figure: Figure | None = None
 
-        load = _bold(QPushButton('Load Object-Analysis Data'))
+        load = _bold(name_control(QPushButton('Load Object-Analysis Data'), 'LOAD_GRAPHING_DATA'))
         load.clicked.connect(lambda checked=False: self._load_pressed())
 
-        self._title_box = CommitBox()
+        self._title_box = name_control(CommitBox(), 'GRAPH_TITLE')
         self._title_box.holds_name(DIALOG_NAME_CHARACTERS)
         self._title_box.textEdited.connect(self._title_typed)
         self._title_box.committed.connect(lambda text: gui_logger.text_input('GRAPH_TITLE', text))
 
-        self._x_label_box = CommitBox()
+        self._x_label_box = name_control(CommitBox(), 'GRAPH_X_AXIS_LABEL')
         self._x_label_box.holds_name(DIALOG_NAME_CHARACTERS)
         self._x_label_box.textEdited.connect(self._x_label_typed)
         self._x_label_box.committed.connect(
             lambda text: gui_logger.text_input('GRAPH_X_AXIS_LABEL', text)
         )
-        self._x_picker = QComboBox()
+        self._x_picker = name_control(QComboBox(), 'GRAPHING_X_AXIS')
         self._x_picker.setPlaceholderText(_NO_X_AXIS)
         self._x_picker.activated.connect(self._x_picked)
 
-        self._y_label_box = CommitBox()
+        self._y_label_box = name_control(CommitBox(), 'GRAPH_Y_AXIS_LABEL')
         self._y_label_box.holds_name(DIALOG_NAME_CHARACTERS)
         self._y_label_box.textEdited.connect(self._y_label_typed)
         self._y_label_box.committed.connect(
             lambda text: gui_logger.text_input('GRAPH_Y_AXIS_LABEL', text)
         )
-        self._y_picker = QComboBox()
+        self._y_picker = name_control(QComboBox(), 'GRAPHING_Y_AXIS')
         self._y_picker.setPlaceholderText(_NO_Y_AXIS)
         self._y_picker.activated.connect(self._y_picked)
 
-        self._trendline_picker = QComboBox()
+        self._trendline_picker = name_control(QComboBox(), 'TRENDLINE')
         self._trendline_picker.activated.connect(self._trendline_picked)
 
-        save = _bold(QPushButton('Save Graph as PNG'))
+        save = _bold(name_control(QPushButton('Save Graph as PNG'), 'SAVE_GRAPH'))
         save.clicked.connect(lambda checked=False: self._save_pressed())
 
         column = QVBoxLayout()

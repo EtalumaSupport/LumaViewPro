@@ -76,7 +76,10 @@ Flags: `--simulate`, `--skip-startup-motion`,
    status listener is also called once, at once, when added.
 8. Log every widget action once, in its handler, through
    `_lumascope.modules.gui_logger` (`button`, `toggle`, `slider`, `select`,
-   `text_input`) before calling `submit`.
+   `text_input`) before calling `submit`. Name each control as you build it
+   (`qt.control_names.name_control`): a script finds it by that name, and
+   `qt/tests/control_names_in_process.py` fails for a control with no name
+   or with one already taken.
 9. Gray controls from `session.controls_lock` on each status edge
    (`run_lockout` for the run surface, `controls_locked` for everything).
 10. A raise inside your panel's construction ends the app at startup (the
@@ -95,6 +98,7 @@ from PySide6.QtWidgets import QPushButton, QVBoxLayout
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.scope_session import ScopeSession
 from lumascope import ShownChannel
+from qt.control_names import name_control
 from qt.panels import Panel, PanelContext
 
 
@@ -105,7 +109,7 @@ class LedPanel(Panel):
 
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)
-        self._button = QPushButton(checkable=True)
+        self._button = name_control(QPushButton(checkable=True), 'SHOWN_CHANNEL_LIGHT')
         self._button.clicked.connect(self._pressed)
         QVBoxLayout(self).addWidget(self._button)
         self.session.add_shown_channel_listener(self._moved)

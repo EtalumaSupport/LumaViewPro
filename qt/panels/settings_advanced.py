@@ -42,6 +42,7 @@ from _lumascope.lib.fans import PWM_PERCENT_RANGE, Fan, FanSpeed
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
+from qt.control_names import name_control
 from qt.panels import close_row
 from qt.panels.rows import WrappedText
 from qt.panels.settings_controls import (
@@ -131,14 +132,14 @@ class _FanRows:
         self._request: Operation | None = None
         self._mark: object = None
 
-        self.on_off = QComboBox()
+        self.on_off = name_control(QComboBox(), 'ON_OFF_FAN')
         self.on_off.addItems(list(_FAN_SPEED_WORDS.values()))
         self.on_off.setPlaceholderText('--')
         self.on_off.activated.connect(self._speed_picked)
         self.pwm = QWidget()
         row = QHBoxLayout(self.pwm)
         row.setContentsMargins(0, 0, 0, 0)
-        self.pwm_slider = ArmedSlider(Qt.Orientation.Horizontal)
+        self.pwm_slider = name_control(ArmedSlider(Qt.Orientation.Horizontal), 'PWM_FAN_PCT')
         self.pwm_slider.setRange(*PWM_PERCENT_RANGE)
         self.pwm_slider.set_by_hand.connect(self._percent_released)
         self.pwm_value = QLabel()
@@ -254,6 +255,7 @@ class AdvancedSettingsDialog(QDialog):
         super().__init__(parent)
         self.session = session
         self._served = rest
+        name_control(self, 'ADVANCED_SETTINGS')
         self.setWindowTitle('Advanced Settings')
         self.setModal(False)
         self.setMinimumWidth(460)
@@ -274,7 +276,7 @@ class AdvancedSettingsDialog(QDialog):
         # Every way the dialog ends (its Close, Escape, the window's close)
         # emits finished once; closeEvent misses Escape and reject.
         self.finished.connect(self._finished)
-        layout.addWidget(close_row(self))
+        layout.addWidget(close_row(self, 'CLOSE_ADVANCED_SETTINGS'))
 
     # ---- building ----
 
@@ -287,7 +289,7 @@ class AdvancedSettingsDialog(QDialog):
     def _build_general(self) -> QGroupBox:
         box = QGroupBox('General')
         form = QFormLayout(box)
-        self._model = QComboBox()
+        self._model = name_control(QComboBox(), 'SCOPE')
         self._model.activated.connect(self._model_picked)
         self._labeled(
             form,
@@ -298,10 +300,12 @@ class AdvancedSettingsDialog(QDialog):
         accel = QWidget()
         accel_row = QHBoxLayout(accel)
         accel_row.setContentsMargins(0, 0, 0, 0)
-        self._accel_slider = ArmedSlider(Qt.Orientation.Horizontal)
+        self._accel_slider = name_control(
+            ArmedSlider(Qt.Orientation.Horizontal), 'ACCELERATION_SLIDER'
+        )
         self._accel_slider.setRange(*slider_ends(self.session, 'motion.acceleration_max_pct'))
         self._accel_slider.set_by_hand.connect(self._accel_released)
-        self._accel_text = TextBox()
+        self._accel_text = name_control(TextBox(), 'ACCELERATION')
         self._accel_text.holds_number('100')
         self._accel_text.setValidator(QRegularExpressionValidator(_DIGITS))
         self._accel_text.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -346,7 +350,7 @@ class AdvancedSettingsDialog(QDialog):
     def _build_camera(self) -> QGroupBox:
         box = QGroupBox('Camera')
         form = QFormLayout(box)
-        self._hcg = QCheckBox()
+        self._hcg = name_control(QCheckBox(), 'HIGH_CONVERSION_GAIN')
         self._hcg.clicked.connect(self._hcg_clicked)
         self._labeled(
             form,
@@ -354,7 +358,7 @@ class AdvancedSettingsDialog(QDialog):
             'Sensor low-noise mode: lower read noise for dim or fluorescence\nimaging, at the cost of dynamic range',
             self._hcg,
         )
-        self._lnr = QCheckBox()
+        self._lnr = name_control(QCheckBox(), 'LINE_NOISE_REDUCTION')
         self._lnr.clicked.connect(self._lnr_clicked)
         self._labeled(
             form,
@@ -363,6 +367,7 @@ class AdvancedSettingsDialog(QDialog):
             self._lnr,
         )
         self._recording_fps = _CapSlider(slider_ends(self.session, 'video.max_fps')[1])
+        name_control(self._recording_fps.slider, 'RECORDING_MAX_FPS')
         self._recording_fps.slider.set_by_hand.connect(
             lambda: self._cap_released(self._recording_fps, 'video.max_fps', 'RECORDING_MAX_FPS')
         )
@@ -373,7 +378,7 @@ class AdvancedSettingsDialog(QDialog):
             'protocol video steps. Max keeps every frame the camera delivers.',
             self._recording_fps,
         )
-        self._video_limit = TextBox()
+        self._video_limit = name_control(TextBox(), 'VIDEO_MAX_DURATION_S')
         self._video_limit.holds_number('3600')
         self._video_limit.setValidator(QRegularExpressionValidator(_DIGITS))
         self._video_limit.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -388,7 +393,9 @@ class AdvancedSettingsDialog(QDialog):
         shown = QWidget()
         shown_row = QHBoxLayout(shown)
         shown_row.setContentsMargins(0, 0, 0, 0)
-        self._capture_shown = ArmedSlider(Qt.Orientation.Horizontal)
+        self._capture_shown = name_control(
+            ArmedSlider(Qt.Orientation.Horizontal), 'CAPTURE_SHOWN_S'
+        )
         self._capture_shown.setRange(*slider_ends(self.session, 'capture_shown_s'))
         self._capture_shown_value = QLabel()
         self._capture_shown_value.setMinimumWidth(32)

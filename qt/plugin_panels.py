@@ -66,6 +66,7 @@ from _lumascope.modules.plugins.panel import (
 )
 from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
+from qt.control_names import name_control
 from qt.panels import Section
 from qt.panels.described_controls import add_control, controls_form
 from qt.panels.rows import WrappedText, fold, section_box, stacked, wrap_long_rows
@@ -248,10 +249,10 @@ class _PluginPanel(QWidget):
             self._facts.append((control, lines))
             form.addRow(lines)
         else:
-            add_control(control, form, readers, self.plugin)
+            add_control(control, form, readers, self.plugin, named_in=self.plugin)
 
     def _run_button(self, tab: Tab, run: RunButton) -> QPushButton:
-        button = QPushButton(run.label)
+        button = name_control(QPushButton(run.label), f'{self.plugin}.{run.name}')
         button.clicked.connect(lambda _checked=False: self._press(tab, run))
         self._run_buttons.append(button)
         return button
@@ -261,7 +262,7 @@ class _PluginPanel(QWidget):
         column = kivy_padded(QVBoxLayout(strip))
         # The run, its percent and its phase in words, as Protocol's footer states its progress.
         self._status = WrappedText(alignment=Qt.AlignmentFlag.AlignHCenter)
-        self._stop = QPushButton('Stop')
+        self._stop = name_control(QPushButton('Stop'), f'{self.plugin}.STOP')
         self._stop.clicked.connect(self._press_stop)
         self._result = WrappedText(selectable=True)
         column.addWidget(self._status)

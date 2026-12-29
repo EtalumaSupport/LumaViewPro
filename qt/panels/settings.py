@@ -49,6 +49,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.scope_parts import Board
 from qt.armed_slider import ArmedSlider
 from qt.box_layer import BoxLayer
+from qt.control_names import name_control
 from qt.panels import Panel, PanelContext, show_kept_dialog
 from qt.panels.settings_controls import (
     LIVE_IMAGE_FORMAT,
@@ -230,6 +231,7 @@ class MicroscopeSettingsPanel(Panel):
             (self._frame_width, 'FRAME_WIDTH', 'width'),
             (self._frame_height, 'FRAME_HEIGHT', 'height'),
         ):
+            name_control(edit, record)
             edit.editingFinished.connect(
                 lambda e=edit, r=record, a=axis: self._frame_committed(e, r, a)
             )
@@ -253,7 +255,7 @@ class MicroscopeSettingsPanel(Panel):
             ),
             self._fov,
         )
-        self._binning = QComboBox()
+        self._binning = name_control(QComboBox(), 'BINNING')
         self._binning.activated.connect(self._binning_picked)
         form.addRow(
             self._tip(
@@ -264,7 +266,7 @@ class MicroscopeSettingsPanel(Panel):
         )
         self._binning_hint = advisory(DEPTH_TRUNCATION_HINT)
         form.addRow(self._binning_hint)
-        self._image_mode = QComboBox()
+        self._image_mode = name_control(QComboBox(), 'IMAGE_MODE')
         self._image_mode.activated.connect(self._image_mode_picked)
         form.addRow(
             self._tip(
@@ -285,7 +287,7 @@ class MicroscopeSettingsPanel(Panel):
         quality = QWidget()
         quality_row = QHBoxLayout(quality)
         quality_row.setContentsMargins(0, 0, 0, 0)
-        self._jpg_quality = ArmedSlider(Qt.Orientation.Horizontal)
+        self._jpg_quality = name_control(ArmedSlider(Qt.Orientation.Horizontal), 'JPG_QUALITY')
         # The slider's travel is the setting's range, for display; the store
         # judges what is written.
         self._jpg_quality.setRange(*slider_ends(self.session, 'jpg_quality'))
@@ -316,7 +318,7 @@ class MicroscopeSettingsPanel(Panel):
         form = QFormLayout(box)
         # Above the crosshairs, as in Kivy's list. The API draws the bar, into
         # a capture's pixels and into each live frame the live view uploads.
-        self._scale_bar = QCheckBox()
+        self._scale_bar = name_control(QCheckBox(), 'SCALE_BAR')
         self._scale_bar.clicked.connect(self._scale_bar_clicked)
         form.addRow(
             self._tip(
@@ -326,7 +328,7 @@ class MicroscopeSettingsPanel(Panel):
             ),
             self._scale_bar,
         )
-        self._crosshairs = QCheckBox()
+        self._crosshairs = name_control(QCheckBox(), 'CROSSHAIRS')
         self._crosshairs.clicked.connect(self._crosshairs_clicked)
         form.addRow(
             self._tip(
@@ -336,7 +338,7 @@ class MicroscopeSettingsPanel(Panel):
             ),
             self._crosshairs,
         )
-        self._stretch = QCheckBox()
+        self._stretch = name_control(QCheckBox(), 'LIVE_HISTOGRAM_EQUALIZATION')
         self._stretch.clicked.connect(self._stretch_clicked)
         form.addRow(
             self._tip(
@@ -351,7 +353,7 @@ class MicroscopeSettingsPanel(Panel):
             self._rows.widget(SHOW_TOOLTIPS),
         )
         # Kivy's last row, shown in engineering mode alone.
-        self._bullseye = QCheckBox()
+        self._bullseye = name_control(QCheckBox(), 'BULLSEYE')
         self._bullseye.clicked.connect(self._bullseye_clicked)
         form.addRow(QLabel('Enable Bullseye Mode'), self._bullseye)
         return box
@@ -360,11 +362,15 @@ class MicroscopeSettingsPanel(Panel):
         actions = QWidget()
         column = QVBoxLayout(actions)
         column.setContentsMargins(0, 8, 0, 0)
-        self._advanced_button = QPushButton('Advanced Settings...')
+        self._advanced_button = name_control(
+            QPushButton('Advanced Settings...'), 'OPEN_ADVANCED_SETTINGS'
+        )
         self._advanced_button.clicked.connect(self.open_advanced_settings)
-        self._report_button = QPushButton('Generate Support Report...')
+        self._report_button = name_control(
+            QPushButton('Generate Support Report...'), 'GENERATE_SUPPORT_REPORT'
+        )
         self._report_button.clicked.connect(self._support.generate_support_report)
-        zip_logs = QPushButton('Zip Logs Only')
+        zip_logs = name_control(QPushButton('Zip Logs Only'), 'ZIP_LOGS')
         zip_logs.clicked.connect(self._support.zip_logs_only)
         column.addWidget(stacked(self._advanced_button, self._report_button, zip_logs))
         return actions

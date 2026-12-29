@@ -66,6 +66,7 @@ from _lumascope.modules.stitch_mode import StitchMode
 from _lumascope.modules.scope_session import ScopeSession
 from qt import modality
 from qt.commit_box import CommitBox
+from qt.control_names import name_control
 from qt.panels import Panel, PanelContext, close_row, held_frames, show_kept_dialog
 from qt.panels.described_controls import add_control, controls_form
 from qt.panels.post_processing_cell_count import CellCountPanel
@@ -167,6 +168,11 @@ def _switch_row(words: str, switch: QCheckBox, tooltip: str) -> QWidget:
     return row
 
 
+def _switch_name(step: str) -> str:
+    """What the Quick Enhance switch for ``step`` is recorded and named as."""
+    return f'QUICK_ENHANCE_{step.upper()}'
+
+
 class PostProcessingPanel(Panel):
     title = 'Post Processing'
     log_item = 'POST_PROCESSING'
@@ -176,7 +182,7 @@ class PostProcessingPanel(Panel):
         super().__init__(context)
         post = self.session.post_processing
 
-        self._method = QComboBox()
+        self._method = name_control(QComboBox(), 'ZPROJECTION_METHOD')
         self._method.setToolTip('Select projection type')
         for method in post.projection_methods():
             self._method.addItem(method.label, method)
@@ -187,7 +193,12 @@ class PostProcessingPanel(Panel):
         zproject_page = _page(
             'Z-Projection',
             centered(
-                button('Z-Project Folder...', 'Creates single image from Z-stacks', self._zproject)
+                button(
+                    'Z-Project Folder...',
+                    'Creates single image from Z-stacks',
+                    'RUN_ZPROJECTION',
+                    self._zproject,
+                )
             ),
             _labeled('Method', self._method, 'Select projection type'),
         )
@@ -199,6 +210,7 @@ class PostProcessingPanel(Panel):
                     button(
                         _STITCH_WORDS.get(mode, str(mode)),
                         _STITCH_TIPS.get(mode, ''),
+                        f'RUN_STITCHER_{mode.upper()}',
                         lambda m=mode: self._stitch(m),
                     )
                     for mode in post.stitch_modes()
@@ -212,13 +224,14 @@ class PostProcessingPanel(Panel):
                 button(
                     'Create Composites...',
                     'Combine fluorescence images and one transmitted image in Protocol data folder',
+                    'RUN_COMPOSITE_GEN',
                     self._composite,
                 )
             ),
         )
 
         # Kivy's integer filter: digits only; blank is the recording's own timing.
-        self._fps = CommitBox()
+        self._fps = name_control(CommitBox(), 'VIDEO_GEN_FPS')
         self._fps.holds_number('999')
         self._fps.setValidator(QRegularExpressionValidator(QRegularExpression('[0-9]*'), self))
         self._fps.setPlaceholderText('auto')
@@ -228,7 +241,7 @@ class PostProcessingPanel(Panel):
         self._fps.setToolTip(fps_tip)
         self._fps.committed.connect(lambda text: gui_logger.text_input('VIDEO_GEN_FPS', text))
         overlay_tip = 'Add real time values to lower left corner of video'
-        self._overlay = QCheckBox()
+        self._overlay = name_control(QCheckBox(), 'VIDEO_TIMESTAMP_OVERLAY_BTN')
         self._overlay.setToolTip(overlay_tip)
         self._overlay.setChecked(Video.timestamp_overlay)
         self._overlay.clicked.connect(
@@ -238,7 +251,10 @@ class PostProcessingPanel(Panel):
             'Create Video',
             centered(
                 button(
-                    'Create Video...', 'Combines sequential images into a video file', self._video
+                    'Create Video...',
+                    'Combines sequential images into a video file',
+                    'RUN_VIDEO_GEN',
+                    self._video,
                 )
             ),
             _labeled('Frames/Second', self._fps, fps_tip),
@@ -249,7 +265,7 @@ class PostProcessingPanel(Panel):
         switch_rows = []
         self._switches: dict[str, QCheckBox] = {}
         for step, words, tip in _ENHANCE_SWITCHES:
-            switch = QCheckBox()
+            switch = name_control(QCheckBox(), _switch_name(step))
             switch.setToolTip(tip)
             switch.clicked.connect(lambda checked, s=step: self._switch(s, checked))
             self._switches[step] = switch
@@ -257,12 +273,12 @@ class PostProcessingPanel(Panel):
         enhance_page = _page(
             'Quick Enhance',
             stacked(
-                button('Enhance image...', '', self._enhance_image),
-                button('Enhance folder...', '', self._enhance_folder),
+                button('Enhance image...', '', 'QUICK_ENHANCE_IMAGE', self._enhance_image),
+                button('Enhance folder...', '', 'QUICK_ENHANCE_FOLDER', self._enhance_folder),
             ),
             centered(_column(*switch_rows)),
         )
-        self._enhance_page = enhance_page
+        self._enhance_page = name_control(enhance_page, 'QUICK_ENHANCE')
         # True from a Quick Enhance's send to its answer: Kivy grays the section meanwhile.
         self._enhancing = False
 
@@ -275,8 +291,13 @@ class PostProcessingPanel(Panel):
         analysis_page = _page(
             'Object Analysis',
             stacked(
-                button('Analyze', 'Count and measure objects in images', self.open_cell_count),
-                button('Plot', '', self.open_graphing),
+                button(
+                    'Analyze',
+                    'Count and measure objects in images',
+                    'OPEN_CELL_COUNT',
+                    self.open_cell_count,
+                ),
+                button('Plot', '', 'OPEN_GRAPHING', self.open_graphing),
             ),
         )
         # Each tool's box by its title, in Kivy's order.
@@ -321,27 +342,27 @@ class PostProcessingPanel(Panel):
     def open_cell_count(self) -> QDialog:
         """Open Object Analysis over the window, as Kivy's popup."""
         gui_logger.button('OPEN_CELL_COUNT')
-        return self._popup(_ANALYSIS_TITLE, self.object_analysis)
+        return self._popup(_ANALYSIS_TITLE, 'CELL_COUNT', self.object_analysis)
 
     def open_graphing(self) -> QDialog:
         """Open Object Plotting over the window, as Kivy's popup; its graph is first drawn before its first open."""
         gui_logger.button('OPEN_GRAPHING')
         if _PLOTTING_TITLE not in self._popups:
             self.object_plotting.show_graph()
-        return self._popup(_PLOTTING_TITLE, self.object_plotting)
+        return self._popup(_PLOTTING_TITLE, 'GRAPHING', self.object_plotting)
 
-    def _popup(self, title: str, content: QWidget) -> QDialog:
-        """Show the popup titled ``title`` over the window, 85% of it, as Kivy's; made, holding ``content``, at its first open."""
+    def _popup(self, title: str, name: str, content: QWidget) -> QDialog:
+        """Show the popup ``name``, titled ``title``, over the window, 85% of it, as Kivy's; made, holding ``content``, at its first open."""
         dialog = self._popups.get(title)
         if dialog is None:
-            dialog = QDialog(self.window())
+            dialog = name_control(QDialog(self.window()), name)
             dialog.setWindowTitle(title)
             modality.hold(dialog)
             layout = QVBoxLayout(dialog)
             layout.addWidget(content)
             # Held in the window, the popup has no title bar and a click
             # outside it is kept from the window: its Close is the way out.
-            layout.addWidget(close_row(dialog))
+            layout.addWidget(close_row(dialog, f'CLOSE_{name}'))
             dialog.finished.connect(lambda _result: gui_logger.dialog_closed(title))
             self._popups[title] = dialog
         window = self.window()
@@ -439,14 +460,25 @@ class PostProcessingPanel(Panel):
         """A plugin's post-processor, framed as the tools are: its controls, then the button that starts it."""
         readers: dict[str, Callable[[], object]] = {}
         start = centered(
-            button(processor.button, '', lambda: self._run_processor(processor, readers))
+            button(
+                processor.button,
+                '',
+                f'{processor.plugin_name}.RUN_PROCESSOR',
+                lambda: self._run_processor(processor, readers),
+            )
         )
         if not processor.controls:
             return _page(processor.title, start)
         holder = QWidget()
         form = controls_form(holder)
         for control in processor.controls:
-            add_control(control, form, readers, processor.plugin_name)
+            add_control(
+                control,
+                form,
+                readers,
+                processor.plugin_name,
+                named_in=f'{processor.plugin_name}.PROCESSOR',
+            )
         wrap_long_rows(form)
         return _page(processor.title, holder, start)
 
@@ -528,12 +560,12 @@ class PostProcessingPanel(Panel):
         )
 
     def _switch(self, step: str, enabled: bool) -> None:
-        gui_logger.toggle(f'QUICK_ENHANCE_{step.upper()}', enabled)
+        gui_logger.toggle(_switch_name(step), enabled)
         path = f'quick_enhance.{step}'
         gui_request.run_reported(
             lambda: self.session.set_setting(path, enabled),
             self.redraw,
-            f'QUICK_ENHANCE_{step.upper()}',
+            _switch_name(step),
         )
 
     def _status_edge(self) -> None:

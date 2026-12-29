@@ -36,6 +36,7 @@ from _lumascope.lib.build_files import build_file
 from _lumascope.modules import gui_logger, wall_time
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.timedelta_formatter import short_duration, strfdelta
+from qt.control_names import name_control
 from qt.panels.held_frames import hold_brief
 from qt.panels.rows import centered, heading, stacked
 from qt.panels.run_button import Press, RunButton
@@ -165,6 +166,7 @@ class ProtocolRuns(QWidget):
                 'Writing Files... (999)',
                 'File writer stalled',
             )
+            name_control(button, f'RUN_{look.trigger.upper()}')
             button.setToolTip(look.tooltip)
             if look.abort_background:
                 # Checked is running: Kivy's red abort texture behind the words.

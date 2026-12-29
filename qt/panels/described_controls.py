@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QLabel, QWidget
 from _lumascope.modules import gui_logger
 from _lumascope.modules.plugins.panel import Check, Choice, NumberField, TextField
 from qt.commit_box import CommitBox
+from qt.control_names import name_control
 from qt.style import BUTTON_PX
 
 ValuedControl = Choice | NumberField | TextField | Check
@@ -37,10 +38,15 @@ def add_control(
     form: QFormLayout,
     readers: dict[str, Callable[[], object]],
     plugin: str,
+    *,
+    named_in: str,
 ) -> None:
     """Draw ``control`` as the next row of ``form``, holding its default, and keep its value's reader in ``readers`` by its key.
 
-    What a person does with it is logged under ``plugin`` and the key.
+    What a person does with it is logged under ``plugin`` and the key. The
+    control is named ``<named_in>.<key>``: a key is one control's only within
+    its own description, and a plugin may describe a panel and a
+    post-processor both.
     """
     name = f'{plugin}.{control.key}'
     if isinstance(control, Choice):
@@ -71,6 +77,7 @@ def add_control(
         field.committed.connect(lambda text: gui_logger.text_input(name, text))
         readers[control.key] = field.text
         drawn = field
+    name_control(drawn, f'{named_in}.{control.key}')
     form.addRow(_label(control.label), drawn)
 
 

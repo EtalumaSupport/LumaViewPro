@@ -71,6 +71,7 @@ from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.scope_parts import Board
 from qt import gestures
+from qt.control_names import name_control
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.illumination_histogram import Histogram
 from qt.panels.illumination_rows import Gesture, ValueRow, signals_blocked
@@ -368,7 +369,7 @@ class IlluminationPanel(Panel):
         self._headings: list[_Heading] = []
 
         # Illumination: Enable LED, then its current.
-        self._led = QToolButton()
+        self._led = name_control(QToolButton(), 'LED')
         self._led.setCheckable(True)
         self._led.setFixedSize(*_LED_SWITCH_SIZE)
         self._led.setIconSize(QSize(*_LED_SWITCH_SIZE))
@@ -384,7 +385,7 @@ class IlluminationPanel(Panel):
         self._light_box = self._section('Illumination', '', led_row, *_LIGHT_ROWS)
 
         # Camera.
-        self._auto_gain = QCheckBox('Auto Gain/Exp')
+        self._auto_gain = name_control(QCheckBox('Auto Gain/Exp'), 'AUTO_GAIN')
         self._auto_gain.setToolTip(
             'Turn on autogain/exposure for this channel\n'
             'illumination should be between 10-30 for transmitted channels\n'
@@ -396,15 +397,15 @@ class IlluminationPanel(Panel):
         self._section('Camera', '', self._auto_gain, *_CAMERA_ROWS, self._sum_hint)
 
         # Focus.
-        self._save_focus = QPushButton('Save Focus')
+        self._save_focus = name_control(QPushButton('Save Focus'), 'SAVE_FOCUS')
         self._save_focus.setToolTip(
             'Save the current focus for this channel; no protocol step changes'
         )
         self._save_focus.clicked.connect(self._save_focus_pressed)
-        self._go_to_focus = QPushButton('Go to Focus')
+        self._go_to_focus = name_control(QPushButton('Go to Focus'), 'GOTO_FOCUS')
         self._go_to_focus.setToolTip('Go to the previously saved focus')
         self._go_to_focus.clicked.connect(self._go_to_focus_pressed)
-        self._to_all_steps = QPushButton('To All Steps')
+        self._to_all_steps = name_control(QPushButton('To All Steps'), 'APPLY_FOCUS_TO_STEPS')
         self._to_all_steps.setToolTip(
             'Set every protocol step in this channel to the current focus'
         )
@@ -417,7 +418,7 @@ class IlluminationPanel(Panel):
         self._focus_box = self._section('Focus', '', focus_row)
 
         # Protocol Settings.
-        self._autofocus = QCheckBox('Auto Focus')
+        self._autofocus = name_control(QCheckBox('Auto Focus'), 'AUTOFOCUS_ENABLED')
         self._autofocus.setToolTip(
             'Enable image contrast-based autofocus in Protocol for this channel '
             'and manual Composite acquisition'
@@ -433,8 +434,8 @@ class IlluminationPanel(Panel):
         # Acquire Settings: the three choices, then the composite threshold.
         acquire_row = QHBoxLayout()
         self._acquire = QButtonGroup(self)
-        for index, (_mode, words, tip) in enumerate(_ACQUIRE_CHOICES):
-            choice = QRadioButton(words)
+        for index, (mode, words, tip) in enumerate(_ACQUIRE_CHOICES):
+            choice = name_control(QRadioButton(words), f'ACQUIRE_{(mode or "none").upper()}')
             choice.setToolTip(tip)
             self._acquire.addButton(choice, index)
             acquire_row.addWidget(choice)
@@ -446,16 +447,16 @@ class IlluminationPanel(Panel):
         # The newest frame's histogram, then Display Properties.
         self._histogram = Histogram(session, context.live_view)
         self._histogram.setFixedHeight(_HISTOGRAM_HEIGHT)
-        self._false_color = QCheckBox('False Color')
+        self._false_color = name_control(QCheckBox('False Color'), 'FALSE_COLOR')
         self._false_color.setToolTip('Apply false emission color to image')
         self._false_color.clicked.connect(self._false_color_pressed)
-        self._log_histogram = QCheckBox('Log')
+        self._log_histogram = name_control(QCheckBox('Log'), 'LOG_HISTOGRAM')
         self._log_histogram.setToolTip("Show the histogram's counts on a log scale")
         self._log_histogram.clicked.connect(self._log_histogram_pressed)
         display_row = QHBoxLayout()
         display_row.addWidget(self._false_color)
         display_row.addWidget(self._log_histogram)
-        self._focus_score = QCheckBox('AF Score')
+        self._focus_score = name_control(QCheckBox('AF Score'), 'FOCUS_SCORE')
         self._focus_score.setToolTip('Show the focus score autofocus would give the live image')
         self._focus_score.clicked.connect(self._focus_score_pressed)
         display_row.addWidget(self._focus_score)
@@ -469,7 +470,7 @@ class IlluminationPanel(Panel):
         )
         self._body_layout.addStretch(1)
 
-        scroll = QScrollArea()
+        scroll = name_control(QScrollArea(), 'CHANNEL_PANEL')
         scroll.setWidgetResizable(True)
         scroll.setWidget(body)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -512,6 +513,11 @@ class IlluminationPanel(Panel):
     def _make_row(self, spec: _RowSpec) -> ValueRow:
         row = ValueRow(spec.label, **spec.row)
         row.set_tooltip(spec.tooltip)
+        one_record = spec.drag_record == spec.typed_record
+        row.name_parts(
+            box=spec.typed_record,
+            slider=f'{spec.drag_record}_SLIDER' if one_record else spec.drag_record,
+        )
         row.committed.connect(functools.partial(self._row_committed, spec))
         row.typed_unread.connect(functools.partial(self._row_typed_unread, spec))
         row.released.connect(self.redraw)
@@ -545,6 +551,7 @@ class IlluminationPanel(Panel):
         for index, record in enumerate(self.session.scope.channel_identity.channels):
             title = channel_record.channel_title(record)
             bar = QPushButton(_swatch(colors[record.key_name]), title)
+            name_control(bar, f'CHANNEL_{record.key_name}')
             bar.setIconSize(QSize(*_SWATCH_SIZE))
             bar.setCheckable(True)
             # A section bar, as the left panel's: the swatch stands where its triangle stands.

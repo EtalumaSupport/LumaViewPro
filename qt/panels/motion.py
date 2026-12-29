@@ -64,6 +64,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt import gestures
 from qt.commit_box import CommitBox
+from qt.control_names import name_control
 from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.motion_autofocus import FOCUS_KINDS, FocusButton
@@ -86,9 +87,9 @@ _FOCUS_COLUMN_WIDTH = 40
 _Z_JOG_SIZE = QSize(30, 40)
 
 
-def _position_box(longest: str) -> CommitBox:
-    """A box for a position no longer than ``longest``: right-aligned, typing limited to a plain number, as Kivy's float filter."""
-    box = CommitBox()
+def _position_box(longest: str, name: str) -> CommitBox:
+    """The box ``name`` for a position no longer than ``longest``: right-aligned, typing limited to a plain number, as Kivy's float filter."""
+    box = name_control(CommitBox(), name)
     box.holds_number(longest)
     validator = QDoubleValidator(box)
     validator.setNotation(QDoubleValidator.Notation.StandardNotation)
@@ -115,8 +116,17 @@ def _on_two_lines(name: str) -> str:
     return f'{name[:at]}\n{name[at + 1 :]}'
 
 
-def _button(text: str, tooltip: str, pressed: Callable[[], None]) -> QPushButton:
-    button = QPushButton(text)
+def _jog_name(axis: str, direction: int, coarse: bool) -> str:
+    """What a jog button is recorded and named as: ``Z_FINE_UP``, ``XY_COARSE_LEFT``."""
+    size = 'COARSE' if coarse else 'FINE'
+    if axis == 'Z':
+        return f'Z_{size}_{"UP" if direction > 0 else "DOWN"}'
+    names = {('X', 1): 'RIGHT', ('X', -1): 'LEFT', ('Y', 1): 'FWD', ('Y', -1): 'BACK'}
+    return f'XY_{size}_{names[(axis, direction)]}'
+
+
+def _button(text: str, tooltip: str, name: str, pressed: Callable[[], None]) -> QPushButton:
+    button = name_control(QPushButton(text), name)
     button.setToolTip(tooltip)
     button.clicked.connect(lambda _checked=False: pressed())
     return button
@@ -208,7 +218,7 @@ class MotionPanel(Panel):
             row = QHBoxLayout(slots)
             row.setContentsMargins(0, 0, 0, 0)
             for slot in self.session.turret_objectives:
-                button = QPushButton()
+                button = name_control(QPushButton(), f'TURRET_POS_{slot}')
                 button.setCheckable(True)
                 button.setToolTip(f'Select turret position {slot}')
                 button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -220,10 +230,10 @@ class MotionPanel(Panel):
             self._objective_rows.append(slots)
         # Every model: a person asks which objective is in the light path,
         # as Kivy's assign_objective_box.
-        self._assign_button = QPushButton('Assign Objective')
+        self._assign_button = name_control(QPushButton('Assign Objective'), 'ASSIGN_OBJECTIVE')
         self._assign_button.clicked.connect(lambda _checked=False: self._assign_objective())
         if has_turret:
-            reset = QPushButton('Reset Turret Objective')
+            reset = name_control(QPushButton('Reset Turret Objective'), 'RESET_TURRET_OBJECTIVE')
             reset.clicked.connect(lambda _checked=False: self._reset_turret_objective())
             self._objective_rows.append(stacked(reset, self._assign_button))
         else:
@@ -243,7 +253,12 @@ class MotionPanel(Panel):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(
             centered(
-                _button('Home Stage', 'Home every axis,\nthen center the stage', self._home_stage)
+                _button(
+                    'Home Stage',
+                    'Home every axis,\nthen center the stage',
+                    'HOME_XY',
+                    self._home_stage,
+                )
             )
         )
 
@@ -253,8 +268,8 @@ class MotionPanel(Panel):
         row = QHBoxLayout(columns)
         row.setContentsMargins(0, 0, 0, 0)
         # The plate's far edge, in mm.
-        self._x_box = _position_box('-127.76')
-        self._y_box = _position_box('-127.76')
+        self._x_box = _position_box('-127.76', 'SET_X_POSITION')
+        self._y_box = _position_box('-127.76', 'SET_Y_POSITION')
         # Each axis's jogs in Kivy's order, its icon and tooltip. Y's arrows
         # are Qt's (a step up the screen is a step back in Y, as the plate
         # map is drawn), which Kivy's tooltips agree with and its icons do
@@ -293,11 +308,13 @@ class MotionPanel(Panel):
                     _button(
                         f'Set {axis}',
                         f'Save current {axis} position',
+                        f'SET_{axis}_BOOKMARK',
                         lambda a=axis: self._set_bookmark((a,)),
                     ),
                     _button(
                         f'Go to {axis}',
                         f'Return to saved {axis} position',
+                        f'GOTO_{axis}_BOOKMARK',
                         lambda a=axis: self._go_to_bookmark((a,)),
                     ),
                 )
@@ -308,6 +325,7 @@ class MotionPanel(Panel):
                 button = icon_button(
                     f'{icon}_normal',
                     tooltip,
+                    _jog_name(axis, direction, coarse),
                     down=f'{icon}_down',
                     size=QSize(30 if coarse else 25, 30),
                 )
@@ -346,7 +364,13 @@ class MotionPanel(Panel):
             ('D', 'Fine Down', -1, False),
             ('DD', 'Coarse Down', -1, True),
         ):
-            button = icon_button(f'{icon}_normal', tooltip, down=f'{icon}_down', size=_Z_JOG_SIZE)
+            button = icon_button(
+                f'{icon}_normal',
+                tooltip,
+                _jog_name('Z', direction, coarse),
+                down=f'{icon}_down',
+                size=_Z_JOG_SIZE,
+            )
             button.clicked.connect(
                 lambda _checked=False, d=direction, c=coarse: self._jog('Z', d, c)
             )
@@ -368,6 +392,7 @@ class MotionPanel(Panel):
             cursor_size=(30, 40),
             page_keys=False,
         )
+        name_control(self._z_slider, 'Z_POSITION_SLIDER')
         # The travel is display: a move past it is the API's refusal,
         # whatever the slider offers.
         travel = self.session.scope.motion.axis_limits('Z')
@@ -386,25 +411,36 @@ class MotionPanel(Panel):
         stored = QVBoxLayout()
         stored.setContentsMargins(5, 5, 5, 5)
         stored.addWidget(QLabel('Z-Position (um)'), 0, Qt.AlignmentFlag.AlignHCenter)
-        self._z_box = _position_box('-14000.00')
+        self._z_box = _position_box('-14000.00', 'Z_POSITION')
         self._z_box.committed.connect(self._z_typed)
         stored.addWidget(centered(self._z_box))
         buttons = QHBoxLayout()
         z_buttons = (
-            _button('Home', 'Lower focus completely', self._home_z),
+            _button('Home', 'Lower focus completely', 'HOME_Z', self._home_z),
             _button(
                 'Set Z',
                 'Store this Z;\none stored Z is shared\nby every channel',
+                'SET_Z_BOOKMARK',
                 lambda: self._set_bookmark(('Z',)),
             ),
-            _button('Set All Z', 'Store Z-value\nfor all channels', self._set_all_bookmarks),
+            _button(
+                'Set All Z',
+                'Store Z-value\nfor all channels',
+                'SET_ALL_BOOKMARKS',
+                self._set_all_bookmarks,
+            ),
         )
         crowded(*z_buttons)
         for button in z_buttons:
             buttons.addWidget(button)
         stored.addLayout(buttons)
         stored.addWidget(
-            _button('Go to Set Z', 'Go to stored Z-value', lambda: self._go_to_bookmark(('Z',))),
+            _button(
+                'Go to Set Z',
+                'Go to stored Z-value',
+                'GOTO_Z_BOOKMARK',
+                lambda: self._go_to_bookmark(('Z',)),
+            ),
             0,
             Qt.AlignmentFlag.AlignHCenter,
         )
@@ -513,12 +549,7 @@ class MotionPanel(Panel):
     # -- requests ----------------------------------------------------------------
 
     def _jog(self, axis: str, direction: int, coarse: bool) -> None:
-        if axis == 'Z':
-            label = f'Z_{"COARSE" if coarse else "FINE"}_{"UP" if direction > 0 else "DOWN"}'
-        else:
-            names = {('X', 1): 'RIGHT', ('X', -1): 'LEFT', ('Y', 1): 'FWD', ('Y', -1): 'BACK'}
-            label = f'XY_{"COARSE" if coarse else "FINE"}_{names[(axis, direction)]}'
-        gui_logger.button(label)
+        gui_logger.button(_jog_name(axis, direction, coarse))
         gestures.jog(self.session, axis, direction, coarse, self.redraw)
 
     def _plate_typed(self, axis: str, box: CommitBox, text: str) -> None:

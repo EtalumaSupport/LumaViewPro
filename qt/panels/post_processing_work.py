@@ -25,6 +25,7 @@ from _lumascope.modules.image_utils import IMAGE_SUFFIXES
 from _lumascope.modules.operation import Operation
 from _lumascope.modules.post_processing_api import BuildResult, BuildsResult, CellCountResult
 from _lumascope.modules.scope_session import ScopeSession
+from qt.control_names import name_control
 from qt.progress_dialog import ProgressDialog
 
 
@@ -37,9 +38,9 @@ Start = Callable[[pathlib.Path, Callable[..., None]], Operation]
 _IMAGES = f'Images ({" ".join(f"*{suffix}" for suffix in sorted(IMAGE_SUFFIXES))})'
 
 
-def button(text: str, tip: str, pressed: Callable[[], None]) -> QPushButton:
-    """A push button that calls ``pressed`` with no arguments."""
-    made = QPushButton(text)
+def button(text: str, tip: str, name: str, pressed: Callable[[], None]) -> QPushButton:
+    """The push button ``name`` that calls ``pressed`` with no arguments."""
+    made = name_control(QPushButton(text), name)
     made.setToolTip(tip)
     made.clicked.connect(lambda checked=False: pressed())
     return made

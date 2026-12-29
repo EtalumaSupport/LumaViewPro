@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from _lumascope.modules import gui_logger
+from qt.control_names import name_control
 from qt.style import FOLD_HEADER_NAME, KIVY_LAYOUT_PX, TOOL_HEADERS, triangle
 
 # Kivy's section headings (Adjust Focus, Turret Selection, Acquire Z Stack): in its cyan, one size over its 16 sp.
@@ -65,10 +66,10 @@ def fold(title: str, body: QWidget, log_name: str) -> QWidget:
     """``body`` under a header titled ``title``, drawn as a tool header, closed until a person opens it.
 
     Each press on the header opens or closes the body, recorded as a toggle
-    under ``log_name``. A header that closes, where a section's tool box
+    under ``log_name``, the header's name too. A header that closes, where a section's tool box
     always holds one page open.
     """
-    header = QPushButton(title)
+    header = name_control(QPushButton(title), log_name)
     header.setObjectName(FOLD_HEADER_NAME)
     TOOL_HEADERS.dress(header)
     header.setCheckable(True)

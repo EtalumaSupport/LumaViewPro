@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 from _lumascope.modules.channel_record import SliderSpan
 from qt.armed_slider import ArmedSlider
 from qt.commit_box import CommitBox
+from qt.control_names import name_control
 
 
 # PgUp and PgDn move this many presses, Qt's own ratio of page to step.
@@ -135,6 +136,11 @@ class ValueRow(QWidget):
     def set_track(self, color: tuple[float, float, float]) -> None:
         """Draw the slider's value track in ``color``, as Kivy's in its channel's."""
         self._slider.set_track(color)
+
+    def name_parts(self, *, box: str, slider: str) -> None:
+        """Name the box and the slider (``qt.control_names``)."""
+        name_control(self._box, box)
+        name_control(self._slider, slider)
 
     def set_tooltip(self, text: str) -> None:
         for widget in (self._label, self._slider, self._box):

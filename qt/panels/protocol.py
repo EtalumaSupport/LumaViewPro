@@ -51,6 +51,7 @@ from _lumascope.modules.protocol import schedule_from_parts, schedule_parts
 from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
 from qt.commit_box import CommitBox
+from qt.control_names import name_control
 from qt.dispatch import leave_field
 from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
@@ -93,11 +94,16 @@ def _label(text: str, tooltip: str, width: int = 75) -> QLabel:
     return label
 
 
-def _button(text: str, tip: str, pressed: Callable[[], None]) -> QPushButton:
-    button = QPushButton(text)
+def _button(text: str, tip: str, name: str, pressed: Callable[[], None]) -> QPushButton:
+    button = name_control(QPushButton(text), name)
     button.setToolTip(tip)
     button.clicked.connect(lambda _checked=False: pressed())
     return button
+
+
+def _schedule_name(label: str, part: int) -> str:
+    """What box ``part`` of a schedule is recorded and named as: ``PROTOCOL_PERIOD_HOURS``."""
+    return f'{label}_{("HOURS", "MINUTES", "SECONDS")[part]}'
 
 
 class ProtocolPanel(Panel):
@@ -146,7 +152,7 @@ class ProtocolPanel(Panel):
                     packed=True,
                 )
             )
-        self.labware = QComboBox()
+        self.labware = name_control(QComboBox(), 'LABWARE')
         self.labware.setToolTip('Select Labware to be used in the Protocol')
         for plate in session.scope.all_labware:
             self.labware.addItem(plate.id)
@@ -161,12 +167,18 @@ class ProtocolPanel(Panel):
             'New',
             'Create a New Protocol with the existing current Labware, Objective, and Channels '
             'set to acquire',
+            'NEW_PROTOCOL',
             self._new_pressed,
         )
-        self.load_button = _button('Load', 'Load saved Protocol', self._load_pressed)
-        self.save_button = _button('Save', 'Save Protocol', self._save_pressed)
+        self.load_button = _button(
+            'Load', 'Load saved Protocol', 'LOAD_PROTOCOL', self._load_pressed
+        )
+        self.save_button = _button('Save', 'Save Protocol', 'SAVE_PROTOCOL', self._save_pressed)
         self.save_as_button = _button(
-            'Save As', 'Save Protocol with a new filename', self._save_as_pressed
+            'Save As',
+            'Save Protocol with a new filename',
+            'SAVE_PROTOCOL_AS',
+            self._save_as_pressed,
         )
         outer.addWidget(
             _row(self.new_button, self.load_button, self.save_button, self.save_as_button)
@@ -185,14 +197,14 @@ class ProtocolPanel(Panel):
         outer.addWidget(self._map_holder)
 
         # The protocol's file name, shown in a box nobody types in, as Kivy's.
-        self.file_name = TextBox()
+        self.file_name = name_control(TextBox(), 'PROTOCOL_FILE')
         self.file_name.holds_name()
         self.file_name.setObjectName('protocol_file_name')
         self.file_name.setPlaceholderText('Protocol Filename')
         self.file_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.file_name.setEnabled(False)
         outer.addWidget(_row(_label('Protocol', 'Current Protocol loaded'), self.file_name))
-        self.capture_root = CommitBox()
+        self.capture_root = name_control(CommitBox(), 'CAPTURE_ROOT')
         self.capture_root.holds_name()
         self.capture_root.setPlaceholderText('Filename prefix')
         self.capture_root.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -202,7 +214,7 @@ class ProtocolPanel(Panel):
         # ---- the steps ----
         # The step table, the one departure from Kivy's layout Eric chose (P7).
         self.steps_model = StepTableModel()
-        self.steps_view = QTableView()
+        self.steps_view = name_control(QTableView(), 'PROTOCOL_STEP_ROW')
         self.steps_view.setModel(self.steps_model)
         self.steps_view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.steps_view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -215,7 +227,7 @@ class ProtocolPanel(Panel):
         self.steps_view.clicked.connect(self._row_clicked)
         outer.addWidget(self.steps_view)
 
-        self.step_name = CommitBox()
+        self.step_name = name_control(CommitBox(), 'STEP_NAME')
         self.step_name.holds_name()
         self.step_name.setPlaceholderText('Step Name')
         self.step_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -224,21 +236,21 @@ class ProtocolPanel(Panel):
             _row(_label('Step Name', 'Label and Image filename for current Step'), self.step_name)
         )
         self.prev_button = icon_button(
-            'L_normal', 'Move to previous Step', down='L_down', size=_STEP_ARROW
+            'L_normal', 'Move to previous Step', 'PREV_STEP', down='L_down', size=_STEP_ARROW
         )
         self.prev_button.clicked.connect(lambda _checked=False: self._prev_pressed())
         self.next_button = icon_button(
-            'R_normal', 'Move to next Step', down='R_down', size=_STEP_ARROW
+            'R_normal', 'Move to next Step', 'NEXT_STEP', down='R_down', size=_STEP_ARROW
         )
         self.next_button.clicked.connect(lambda _checked=False: self._next_pressed())
-        self.step_number = CommitBox()
+        self.step_number = name_control(CommitBox(), 'STEP_NUMBER')
         self.step_number.holds_number(_MOST_STEPS)
         self.step_number.setValidator(QIntValidator(self))
         self.step_number.validator().setLocale(QLocale.c())
         self.step_number.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.step_number.setToolTip('Enter desired Step ID number')
         self.step_number.committed.connect(self._step_number_typed)
-        self.step_total = TextBox()
+        self.step_total = name_control(TextBox(), 'STEP_TOTAL')
         self.step_total.setText('0')
         self.step_total.holds_number(_MOST_STEPS)
         self.step_total.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -267,25 +279,30 @@ class ProtocolPanel(Panel):
                     self.focus_z,
                 )
             )
-        self.delete_button = _button('Delete', 'Delete current Step', self._delete_pressed)
+        self.delete_button = _button(
+            'Delete', 'Delete current Step', 'DELETE_STEP', self._delete_pressed
+        )
         self.change_button = _button(
             'Change',
             'Update settings for current Step including XYZ location,AF,AG/AE,Channel,turret '
             'position, and Step label',
+            'MODIFY_STEP',
             self._change_pressed,
         )
-        self.add_button = _button('Add', 'Add Step after current Step', self._add_pressed)
+        self.add_button = _button(
+            'Add', 'Add Step after current Step', 'INSERT_STEP', self._add_pressed
+        )
         outer.addWidget(_row(self.delete_button, self.change_button, self.add_button))
 
         # ---- tiling and z-stacking ----
-        self.tiling = QComboBox()
+        self.tiling = name_control(QComboBox(), 'TILING')
         self.tiling.setToolTip('The tile grid New and Apply use')
         tiling_config = session.tiling_config
         self.tiling.addItems(list(tiling_config.available))
         self.tiling.setCurrentText(tiling_config.default)
         self.tiling.activated.connect(self._tiling_picked)
         self.apply_tiling_button = _button(
-            'Apply', 'Tile the steps not yet tiled', self._apply_tiling_pressed
+            'Apply', 'Tile the steps not yet tiled', 'APPLY_TILING', self._apply_tiling_pressed
         )
         tiling_row = _row(
             _label('Tiling', 'The tile grid New and Apply use'),
@@ -299,9 +316,12 @@ class ProtocolPanel(Panel):
             tiling_row.hide()
             self.tiling.setCurrentText('1x1')
         self.apply_zstack_button = _button(
-            'Apply', 'Create Z-stack around unstacked Steps', self._apply_zstacking_pressed
+            'Apply',
+            'Create Z-stack around unstacked Steps',
+            'APPLY_ZSTACKING',
+            self._apply_zstacking_pressed,
         )
-        self.use_zstack = QCheckBox('Enable Z-Stack')
+        self.use_zstack = name_control(QCheckBox('Enable Z-Stack'), 'ACQUIRE_ZSTACK')
         self.use_zstack.setToolTip(
             'Use the Z-stack settings in Objective Control\nwhen New or Add makes steps'
         )
@@ -313,7 +333,9 @@ class ProtocolPanel(Panel):
             outer.addWidget(_row(stacking, QWidget(), self.apply_zstack_button))
             outer.addWidget(self.use_zstack)
         # Engineering mode's switch: a run's frames are taken and shown but no file is written.
-        self.disable_saving = QCheckBox('Disable image saving')
+        self.disable_saving = name_control(
+            QCheckBox('Disable image saving'), 'PROTOCOL_DISABLE_IMAGE_SAVING'
+        )
         self.disable_saving.clicked.connect(
             lambda checked: gui_logger.toggle('PROTOCOL_DISABLE_IMAGE_SAVING', checked)
         )
@@ -732,6 +754,7 @@ class ProtocolPanel(Panel):
         """The hours, minutes and seconds boxes of the period or the duration."""
         boxes = CommitBox(), CommitBox(), CommitBox()
         for part, box in enumerate(boxes):
+            name_control(box, _schedule_name(label, part))
             # No validator: it would drop a wrong key unsaid and keep the
             # rest, so 2,5 would be taken as 25.
             box.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -743,7 +766,7 @@ class ProtocolPanel(Panel):
         return boxes
 
     def _schedule_typed(self, key: str, part: int, text: str, label: str) -> None:
-        gui_logger.text_input(f'{label}_{("HOURS", "MINUTES", "SECONDS")[part]}', text)
+        gui_logger.text_input(_schedule_name(label, part), text)
         protocol = self.protocol
 
         def _reschedule() -> None:

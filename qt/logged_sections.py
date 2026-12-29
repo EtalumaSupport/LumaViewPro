@@ -15,12 +15,16 @@ from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QAbstractButton, QStyle, QToolBox, QWidget
 
 from _lumascope.modules import gui_logger
+from qt.control_names import name_control
 from qt.panels import Section
 from qt.style import SECTION_HEADERS, triangle
 
 
 class LoggedSections(QToolBox):
-    """``sections`` in order, each page ``page(section)``, headed as ``SECTION_HEADERS`` draws; a person's open recorded under ``log_group``."""
+    """``sections`` in order, each page ``page(section)``, headed as ``SECTION_HEADERS`` draws; a person's open recorded under ``log_group``.
+
+    A header is named ``<log_group>_<log_item>``, its page ``<log_item>_PANEL``.
+    """
 
     def __init__(
         self,
@@ -51,13 +55,18 @@ class LoggedSections(QToolBox):
         self._sections.append(section)
         self._choosing = True
         try:
-            self.addItem(self._page(section), section.title)
+            page = name_control(self._page(section), f'{section.log_item}_PANEL')
+            self.addItem(page, section.title)
         finally:
             self._choosing = False
         # The tool box sizes a header to its words alone, whatever its
         # sheet says.
         for header in self.findChildren(QAbstractButton, 'qt_toolbox_toolboxbutton'):
             header.setFixedHeight(SECTION_HEADERS.bar_px)
+            # The tool box does not say which header is a page's: the one it
+            # has just made is the one with no name yet.
+            if not header.accessibleIdentifier():
+                name_control(header, f'{self._log_group}_{section.log_item}')
         self._draw_triangles()
 
     def _draw_triangles(self) -> None:

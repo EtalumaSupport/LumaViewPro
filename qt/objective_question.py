@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.scope_session import ScopeSession
 from qt import modality
+from qt.control_names import name_control
 
 if TYPE_CHECKING:
     from _lumascope.modules.scope_session import ObjectiveQuestion, ObjectiveQuestionChanged
@@ -195,7 +196,8 @@ class _ObjectiveBox(QDialog):
                 item = QStandardItem(objective.id)
                 item.setData(objective.id, Qt.ItemDataRole.UserRole)
                 model.appendRow(item)
-        self._choices = QComboBox()
+        name_control(self, 'OBJECTIVE_QUESTION')
+        self._choices = name_control(QComboBox(), 'OBJECTIVE_CHOICE')
         self._choices.setModel(model)
         # The Session proposes one of its choices: an unknown proposal falls
         # back to the catalogue's default, which the catalogue must hold.

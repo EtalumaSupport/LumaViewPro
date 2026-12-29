@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from _lumascope.modules import gui_logger
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_session import ScopeSession
+from qt.control_names import name_control
 from qt.panels.held_frames import hold_brief
 from qt.panels.run_button import RunButton
 from qt.widths import WordsButton
@@ -35,7 +36,7 @@ class FocusKind:
 
     idle_text: str
     tooltip: str
-    # The press's record, its request's label and its display record's stem.
+    # The press's record, the button's name, its request's label and its display record's stem.
     record: str
     from_the_floor: bool
 
@@ -61,6 +62,7 @@ class FocusButton(WordsButton):
 
     def __init__(self, context: PanelContext, kind: FocusKind) -> None:
         super().__init__(kind.idle_text, 'Focusing...', 'Stopping...')
+        name_control(self, kind.record)
         self.kind = kind
         self.setToolTip(kind.tooltip)
         self._context = context

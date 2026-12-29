@@ -37,6 +37,7 @@ from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.zstack_config import ZStackReference
 from qt.commit_box import CommitBox
+from qt.control_names import name_control
 from qt.panels.held_frames import hold_brief
 from qt.panels.rows import centered, heading
 from qt.panels.run_button import RunButton
@@ -79,7 +80,7 @@ class ZStack(QWidget):
             'Z-stack slice spacing', number, 'step_size_um', 'ZSTACK_STEP_SIZE'
         )
         self.range = self._box('Total stack depth', number, 'range_um', 'ZSTACK_RANGE')
-        self.slices = TextBox()
+        self.slices = name_control(TextBox(), 'ZSTACK_SLICES')
         self.slices.setText('0')
         self.slices.holds_number('9999')
         self.slices.setToolTip('Resulting number of slices in the stack')
@@ -89,14 +90,14 @@ class ZStack(QWidget):
             box.setFixedHeight(BUTTON_PX)
             grid.addWidget(box, 1, place, Qt.AlignmentFlag.AlignHCenter)
         column.addLayout(grid)
-        self.reference = QComboBox()
+        self.reference = name_control(QComboBox(), 'ZSTACK_REFERENCE_POSITION')
         for reference, words in _REFERENCE_WORDS.items():
             self.reference.addItem(words, reference.value)
         self.reference.setToolTip('Position to start Z-Stack')
         self.reference.setFixedHeight(BUTTON_PX)
         self.reference.activated.connect(self._reference_chosen)
         column.addWidget(centered(self.reference))
-        self.acquire = WordsButton('Acquire', 'Stopping...', 'Z 999/999')
+        self.acquire = name_control(WordsButton('Acquire', 'Stopping...', 'Z 999/999'), 'ZSTACK')
         self.acquire.setToolTip('Acquire Z-stack')
         self._run = RunButton(
             self.acquire,
@@ -112,7 +113,7 @@ class ZStack(QWidget):
         self.session.add_settings_listener(self._settings_written)
 
     def _box(self, tooltip: str, number: QDoubleValidator, key: str, name: str) -> CommitBox:
-        box = CommitBox()
+        box = name_control(CommitBox(), name)
         box.holds_number('9999.99')
         box.setValidator(number)
         box.setToolTip(tooltip)

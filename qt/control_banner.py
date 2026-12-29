@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.scope_session import ScopeSession
+from qt.control_names import name_control
 
 
 class ControlBanner(QFrame):
@@ -44,7 +45,7 @@ class ControlBanner(QFrame):
         self.words.setTextFormat(Qt.TextFormat.PlainText)
         self._full_words = ''
         layout.addWidget(self.words)
-        self.take_back_button = QPushButton('Take back control')
+        self.take_back_button = name_control(QPushButton('Take back control'), 'TAKE_BACK_CONTROL')
         self.take_back_button.clicked.connect(self._take_back_control)
         layout.addWidget(self.take_back_button)
         self.hide()

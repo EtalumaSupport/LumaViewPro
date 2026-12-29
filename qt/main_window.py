@@ -45,6 +45,7 @@ from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.scope_parts import Board
 
 from qt.control_banner import ControlBanner
+from qt.control_names import name_control
 from qt.homing_banner import HomingBanner
 from qt.dialog_records import DialogRecords
 from qt.dispatch import QtScheduler
@@ -205,7 +206,8 @@ class SidePanel(QWidget):
             self._icons = {True: 'left_arrow_right_arc.png', False: 'right_arrow_right_arc.png'}
         else:
             self._icons = {True: 'right_arrow_left_arc.png', False: 'left_arrow_left_arc.png'}
-        self.tab = QToolButton()
+        name_control(self, log_name)
+        self.tab = name_control(QToolButton(), f'{log_name}_TAB')
         self.tab.setFixedSize(FOLD_TAB_SIZE)
         self.tab.setIconSize(QSize(FOLD_TAB_SIZE.width(), FOLD_TAB_SIZE.height() // 2))
         self.tab.setAutoRaise(True)

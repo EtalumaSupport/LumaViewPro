@@ -70,6 +70,7 @@ from _lumascope.modules import gui_logger, gui_request, image_utils
 from _lumascope.modules.run_events import FrameCaptured, RunEvents
 from _lumascope.modules.scope_session import ScopeSession
 from qt import modality
+from qt.control_names import name_control
 from qt.icon_button import ICON_SIZE, icon_button
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.held_frames import hold, hold_brief
@@ -161,21 +162,25 @@ class CapturePanel(Panel):
 
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)
+        name_control(self, 'CAMERA_ROW')
 
-        self._open_folder = icon_button('photos', 'Open Last Save Folder')
+        self._open_folder = icon_button('photos', 'Open Last Save Folder', 'OPEN_SAVE_FOLDER')
         self._open_folder.clicked.connect(self._open_last_save_folder)
         self._choose_folder = icon_button(
-            'folder', 'Set destination folder for image & video files'
+            'folder', 'Set destination folder for image & video files', 'CHOOSE_SAVE_FOLDER'
         )
         self._choose_folder.clicked.connect(self._choose_save_folder)
-        self._freeze = icon_button('pause', 'Freeze live image', toggle=True, down='play')
+        self._freeze = icon_button(
+            'pause', 'Freeze live image', 'CAM_PLAY', toggle=True, down='play'
+        )
         self._freeze.clicked.connect(self._freeze_pressed)
-        self._capture = icon_button('capture', 'Snap live image')
+        self._capture = icon_button('capture', 'Snap live image', 'LIVE_CAPTURE')
         self._capture.clicked.connect(self._capture_still)
         self._composite = icon_button(
             'composite',
             'Acquire composite fluorescence image for channels set to acquire\n'
             'including either bright field or phase contrast',
+            'COMPOSITE_CAPTURE',
             toggle=True,
         )
         self._composite_runs = RunButton(
@@ -192,14 +197,15 @@ class CapturePanel(Panel):
             'record',
             'Record live image stream as an mp4 video or as individual frames\n'
             '(time limit set in Advanced Settings)',
+            'RECORD',
             toggle=True,
             down='stop',
         )
         self._record.clicked.connect(self._record_pressed)
-        self._fit = icon_button('fit', 'Fit live image to window')
+        self._fit = icon_button('fit', 'Fit live image to window', 'FIT_IMAGE')
         self._fit.clicked.connect(self._fit_image)
         self._one_to_one = icon_button(
-            'one2one', 'Show live image as\n1 camera pixel to 1 screen pixel'
+            'one2one', 'Show live image as\n1 camera pixel to 1 screen pixel', 'ONE_TO_ONE_IMAGE'
         )
         self._one_to_one.clicked.connect(self._one_to_one_image)
         # Qt names the Command key Ctrl on macOS. The shortcuts are the
@@ -214,7 +220,7 @@ class CapturePanel(Panel):
             shortcut = QShortcut(self)
             shortcut.setKeys([QKeySequence(key) for key in keys])
             shortcut.activated.connect(action)
-        self._stop = StopSign()
+        self._stop = name_control(StopSign(), 'STOP')
         self._stop.setToolTip('Stop the stage and whatever is driving it')
         self._stop.clicked.connect(self._stop_pressed)
         # Live behind every box that holds the window, whenever it is lit.

@@ -31,6 +31,8 @@ What a panel may do, and how (``qt/README.md`` has the example):
 - Log each widget action once, at its handler, through
   ``_lumascope.modules.gui_logger`` (``button``, ``toggle``, ``slider``,
   ``select``, ``text_input``) before calling ``submit``.
+- Name each control as it is built, for what a person does with it
+  (``qt.control_names``).
 - Gray its controls from the session's lock record on each status edge:
   ``session.controls_lock.run_lockout`` for the run surface,
   ``controls_locked`` for the whole surface.
@@ -44,6 +46,8 @@ from typing import TYPE_CHECKING, ClassVar
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QWidget
+
+from qt.control_names import name_control
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -229,16 +233,21 @@ def show_kept_dialog(dialog: QDialog, size: QSize | None = None) -> None:
     dialog.activateWindow()
 
 
-def close_row(dialog: QDialog) -> QDialogButtonBox:
+def close_row(dialog: QDialog, name: str) -> QDialogButtonBox:
     """The row of a panel's kept window that closes it: one Close button, which rejects ``dialog``.
 
     Its Close, Escape and the window's close all end the dialog through
     ``reject``, so ``finished`` is emitted once however it ends.
+
+    Args:
+        dialog: The window its Close closes.
+        name: The Close button's name (``qt.control_names``).
     """
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
     # Return in a typed box commits the box, as Kivy's Enter does: a
     # button in a dialog is auto-default, so a Return the box passes on
     # would press Close.
-    buttons.button(QDialogButtonBox.StandardButton.Close).setAutoDefault(False)
+    close = name_control(buttons.button(QDialogButtonBox.StandardButton.Close), name)
+    close.setAutoDefault(False)
     buttons.rejected.connect(dialog.reject)
     return buttons
