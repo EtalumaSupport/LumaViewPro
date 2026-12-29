@@ -54,12 +54,12 @@ def test_every_label_that_shows_words_from_outside_the_window_shows_them_as_writ
         'closing words': closing._words,
         'protocol advisory': protocol.advisory,
         'session microscope': info._model,
-        'session GPU': info._gl,
     }
     # These wrap anywhere too, so no words of theirs widen their page.
     wrapped = {
         'session controls': info._lock,
         'session work': info._work,
+        'session GPU': info._gl,
         'REST server line': advanced._rest,
     }
     try:

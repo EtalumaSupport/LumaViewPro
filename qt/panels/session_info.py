@@ -33,13 +33,14 @@ class SessionInfoPanel(Panel):
         super().__init__(context)
         layout = QFormLayout(self)
         # A field too wide beside its label goes under it, the whole panel's
-        # width (the GPU's description): the form's own wrap, not a label's.
+        # width: the form's own wrap, not a label's.
         layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self._model = QLabel()
         self._channel = QLabel()
-        # The holder and the work can be wider than the panel. No label's word
-        # wrap in these form rows: on the native macOS style a wrapped label
-        # in a form row is laid out one line tall and its further lines
+        # The holder, the work and the GPU's description, whose driver version
+        # can run to 50 characters, can be wider than the panel. No label's
+        # word wrap in these form rows: on the native macOS style a wrapped
+        # label in a form row is laid out one line tall and its further lines
         # clipped. Several pieces of work start a line each.
         self._lock = WrappedText()
         self._work = WrappedText()
@@ -47,11 +48,10 @@ class SessionInfoPanel(Panel):
         self._heard = QLabel()
         self._swap = QLabel()
         self._paint = QLabel()
-        self._gl = QLabel()
-        # Shown as written: the model and the GPU are words from outside the
-        # window and may hold < or &.
-        for words in (self._model, self._gl):
-            words.setTextFormat(Qt.TextFormat.PlainText)
+        self._gl = WrappedText()
+        # Shown as written: the model is words from outside the window and may
+        # hold < or &.
+        self._model.setTextFormat(Qt.TextFormat.PlainText)
         layout.addRow('Microscope', self._model)
         layout.addRow('Shown channel', self._channel)
         layout.addRow('Controls', self._lock)
