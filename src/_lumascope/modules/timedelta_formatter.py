@@ -52,9 +52,10 @@ def strfdelta(tdelta, fmt='{D:02}d {H:02}h {M:02}m {S:02}s', inputtype='timedelt
     return f.format(fmt, **values)
 
 
-def hours_and_minutes(seconds: float) -> str:
-    """A length of time to the minute, as a status line shows it: ``'31h 52m'``, ``'36m'``."""
-    return strfdelta(seconds, '{H}h {M:02}m' if seconds >= 3600 else '{M}m', inputtype='seconds')
+def short_duration(seconds: float) -> str:
+    """A length of time as a status line shows it: ``'31h 52m'``, or under an hour ``'1m 59s'``."""
+    fmt = '{H}h {M:02}m' if seconds >= 3600 else '{M}m {S:02}s'
+    return strfdelta(seconds, fmt, inputtype='seconds')
 
 
 def duration_in_words(seconds: float) -> str:

@@ -48,7 +48,7 @@ from _lumascope.modules.axes import Axis, AxisState, HomeTarget, StageAxis, axis
 from _lumascope.modules.caller import Caller
 from _lumascope.modules.live_work import SCOPE_HOLDERS
 from _lumascope.modules.scope_parts import MISSING_PART_REASONS, Board, Part
-from _lumascope.modules.timedelta_formatter import duration_in_words, hours_and_minutes
+from _lumascope.modules.timedelta_formatter import duration_in_words, short_duration
 from _lumascope.modules.run_outcome import (
     ENDING_TITLES,
     RUNNING_FAILURE_REASONS,
@@ -491,7 +491,7 @@ class RunBehindScheduleNotice(Notice, Exception):  # noqa: N818 -- a notice, not
 
     def __init__(self, *, behind_schedule_s: float, period_s: float):
         super().__init__(
-            f'This run fell {hours_and_minutes(behind_schedule_s)} behind its schedule. That '
+            f'This run fell {short_duration(behind_schedule_s)} behind its schedule. That '
             f'happens when a scan takes longer than the interval ({duration_in_words(period_s)}). '
             'To keep to the schedule, please set a longer interval or image fewer steps.'
         )

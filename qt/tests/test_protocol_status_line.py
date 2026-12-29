@@ -42,9 +42,9 @@ def test_a_run_behind_its_schedule_says_by_how_much():
 
 
 def test_the_last_scan_says_it_too():
-    text, _stage = _line(behind_schedule_s=2160.0, scans_remaining=1)
+    text, _stage = _line(behind_schedule_s=119.9, scans_remaining=1)
 
-    assert text == '1 scan remaining, Scanning, 36m behind schedule'
+    assert text == '1 scan remaining, Scanning, 1m 59s behind schedule'
 
 
 def test_a_run_on_schedule_says_nothing_of_it():

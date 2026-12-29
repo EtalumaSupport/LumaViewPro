@@ -178,3 +178,14 @@ def test_the_notice_says_how_far_the_period_and_what_to_change():
         'image fewer steps.'
     )
     assert notice.behind_schedule_s == 114_740.0
+
+
+def test_the_notice_of_a_run_under_an_hour_behind_says_the_seconds():
+    said = [
+        str(RunBehindScheduleNotice(behind_schedule_s=s, period_s=1200.0)).split(' behind')[0]
+        for s in (60.0, 65.0, 119.9, 3599.9, 3600.0)
+    ]
+
+    assert said == [
+        f'This run fell {t}' for t in ('1m 00s', '1m 05s', '1m 59s', '59m 59s', '1h 00m')
+    ]

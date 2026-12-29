@@ -35,7 +35,7 @@ from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 from _lumascope.lib.build_files import build_file
 from _lumascope.modules import gui_logger, wall_time
 from _lumascope.modules.run_events import RunEvents
-from _lumascope.modules.timedelta_formatter import hours_and_minutes, strfdelta
+from _lumascope.modules.timedelta_formatter import short_duration, strfdelta
 from qt.panels.held_frames import hold_brief
 from qt.panels.rows import centered, heading, stacked
 from qt.panels.run_button import Press, RunButton
@@ -129,7 +129,7 @@ def _protocol_status_text(run: Operation | None) -> tuple[str, str]:
         else:
             parts.append('Next scan starting now')
     if progress.behind_schedule_s is not None:
-        parts.append(f'{hours_and_minutes(progress.behind_schedule_s)} behind schedule')
+        parts.append(f'{short_duration(progress.behind_schedule_s)} behind schedule')
         stage += ', behind schedule'
     return ', '.join(parts), stage
 
