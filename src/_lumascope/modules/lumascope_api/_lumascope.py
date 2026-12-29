@@ -1432,7 +1432,9 @@ class Lumascope:
         # A firmware update asked for in an earlier session is installed
         # here, with the lock held and no board open, so no driver holds the
         # port it writes. A simulated scope's LED board is built first, so
-        # the step finds its port as a real scope's finds the machine's.
+        # the step finds its port as a real scope's finds the machine's; its
+        # motor board has no bootloader to be updated through, so it is on
+        # no port here.
         sim_led_backend = (
             self._simulated_led_backend(
                 model, sim_tier, sim_led_firmware, Board.LED not in sim_boards_without_firmware
@@ -1444,7 +1446,10 @@ class Lumascope:
 
         self.firmware = FirmwareAPI(self)
         self.firmware._install_at_start(
-            sim_led_backend if simulate else PYSERIAL,
+            {
+                Board.LED: sim_led_backend if simulate else PYSERIAL,
+                Board.MOTOR: None if simulate else PYSERIAL,
+            },
             lambda board: report_step(
                 on_progress, connecting(Board.MOTOR), words=UPDATING_FIRMWARE[board]
             ),
@@ -2507,8 +2512,13 @@ class Lumascope:
         notice tells; a client wanting the whole list reads the record's
         ``missing``. When nothing was found the person is told once, not
         once per part. A simulated scope is told as the scope it stands in
-        for.
+        for. A motor board's update that has not finished, or whose record
+        cannot say, is told whatever came up, and in place of that board's
+        absence, whose advice is for a board nobody was updating.
         """
+        unfinished = self.firmware.unfinished_motor_update(self._motion_driver)
+        if unfinished is not None:
+            notifications.report_outcome(unfinished, solicited=False, category='Firmware')
         parts = self._bring_up_parts
         parts[Board.MOTOR] = dataclasses.replace(parts[Board.MOTOR], expected=config.expects_motion)
         parts[Board.LED] = dataclasses.replace(parts[Board.LED], expected=config.expects_led)
@@ -2539,7 +2549,7 @@ class Lumascope:
                 LedSafetyOffNotTakenError(led.detail), solicited=False, category='Illumination'
             )
         motor = parts[Board.MOTOR]
-        if motor.missing:
+        if motor.missing and unfinished is None:
             notifications.report_outcome(
                 MotorBoardUnavailableError(motor.reason), solicited=False, category='Motion'
             )

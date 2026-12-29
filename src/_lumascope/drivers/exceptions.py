@@ -2,6 +2,7 @@
 
 """Driver-layer exception classes (raised from src/_lumascope/drivers/, caught at module/API)."""
 
+import pathlib
 from collections.abc import Mapping
 from typing import ClassVar
 
@@ -534,7 +535,7 @@ _UPDATE_FAILED_WORDS: Mapping[str, str] = {
 BOARD_NAMED: Mapping[str, str] = {'led': 'LED', 'motor': 'motor'}
 
 
-def _backup_words(backup) -> str:
+def backup_words(backup: pathlib.Path | None) -> str:
     """What a failure says of the folder the board's files are kept in."""
     return '' if backup is None else f" The board's files as they were are in {backup}."
 
@@ -611,7 +612,7 @@ class FirmwareUpdateFailedError(Fault, Exception):
 
     def __init__(self, reason: str, detail: str, *, board: str, backup=None):
         words = _UPDATE_FAILED_WORDS[reason].format(board=BOARD_NAMED[board], detail=detail)
-        super().__init__(words + _backup_words(backup))
+        super().__init__(words + backup_words(backup))
         self.reason = reason
         self.detail = detail
         self.board = board
@@ -736,7 +737,7 @@ class BoardBootloaderError(Fault, Exception):
 
     def __init__(self, reason: str, detail: str, *, backup=None):
         words = _BOOTLOADER_FAILED_WORDS[reason].format(detail=detail)
-        super().__init__(words + _backup_words(backup))
+        super().__init__(words + backup_words(backup))
         self.reason = reason
         self.detail = detail
         self.backup = backup

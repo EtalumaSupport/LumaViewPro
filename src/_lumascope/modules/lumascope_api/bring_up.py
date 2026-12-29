@@ -40,7 +40,10 @@ STEPS = (*(connecting(board) for board in Board), CONFIGURING)
 # before the first board connects: a step only some starts take, so it
 # moves no start's shares.
 UPDATING_FIRMWARE: Mapping[Board, str] = MappingProxyType(
-    {Board.LED: "Updating the LED board's firmware"}
+    {
+        Board.LED: "Updating the LED board's firmware",
+        Board.MOTOR: "Updating the motor board's firmware",
+    }
 )
 
 # The words of the plugins' load, once the scope is configured, in a start

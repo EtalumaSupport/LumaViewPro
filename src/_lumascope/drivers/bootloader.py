@@ -246,6 +246,16 @@ def _listed(backend: SerialBackend, board: str) -> list[ListPortInfo]:
     return [p for p in backend.comports() if (p.vid, p.pid) == BOARD_USB_ID[board]]
 
 
+def motor_board_found(backend: SerialBackend) -> bool:
+    """Whether a motor board lists its port, or a board waits in its
+    bootloader, which may be it, since a drive states no id.
+
+    Raises:
+        BoardBootloaderError: ``drive_not_read``.
+    """
+    return bool(_listed(backend, 'motor') or bootloader_drives())
+
+
 def _uid_of(listed: ListPortInfo) -> str | None:
     """The chip id a board lists as its USB serial number, in the lower case
     its ``INFO`` states it in, whatever the system gives; None when the

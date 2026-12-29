@@ -29,7 +29,7 @@ A name in a signature with no section of its own is a type alias: it stands for 
 - <a id="SettableAutoMode"></a>`SettableAutoMode`: `Literal[CameraAutoMode.OFF, CameraAutoMode.CONTINUOUS]`
 - <a id="SettingValue"></a>`SettingValue`: `str | int | float | bool | list | dict | None`
 - <a id="UpdatableBoard"></a>`UpdatableBoard`: `Literal[Board.LED]`
-- <a id="UpdateAtStart"></a>`UpdateAtStart`: `FirmwareUpdatedNotice | FirmwareUpdateFailedError | FirmwareUpdateRefusedError | InstallationFileError`
+- <a id="UpdateAtStart"></a>`UpdateAtStart`: `FirmwareUpdatedNotice | FirmwareUpdateFailedError | BoardBootloaderError | FirmwareUpdateRefusedError | FirmwareUpdateRecordError | InstallationFileError`
 
 <a id="to_dict"></a>A **record** crosses the wire as its data, unless its entry says it is in-process only; a property it publishes, unless marked in-process, crosses with its fields under its own name. A field shown with `= value` takes that value when it is left out, by a Python maker and in a wire body alike, and one shown with `= ...` a value the record makes as it is built, as its description says; every other field is required. In the same process every record also answers `to_dict()`, *in-process*, for a caller that takes a dict and not a record, such as MATLAB's `struct()`:
 
@@ -328,6 +328,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`AxisMovingError`](#AxisMovingError)
 - [`AxisStateUnknownError`](#AxisStateUnknownError)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError)
+- [`BoardBootloaderError`](#BoardBootloaderError)
 - [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError)
 - [`BoardNoReplyError`](#BoardNoReplyError)
 - [`BoardPortFailedError`](#BoardPortFailedError)
@@ -12774,13 +12775,16 @@ A record ([`to_dict()`](#to_dict)).
 Returned by: [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update).  
 Held in: [`FirmwareOffer.waiting`](#FirmwareOffer.waiting).
 
-An update asked for, as recorded for the next start.
+An update asked for, as recorded for the next start, and how far a motor board's has come.
 
 **Fields**
 
+- <a id="FirmwareUpdateRequest.backup"></a>`backup`: `pathlib.Path | None = None` -- The folder holding the motor board's files as they were; None until an update has kept them.
+- <a id="FirmwareUpdateRequest.begun"></a>`begun`: `bool = False` -- Whether a start has begun the motor board's update. One begun and still recorded did not finish, and no start installs it until it is asked for again.
 - <a id="FirmwareUpdateRequest.build"></a>`build`: `str` -- The build the update installs, as the package states it.
-- <a id="FirmwareUpdateRequest.port"></a>`port`: `str` -- The serial port the board was on when it was asked for.
-- <a id="FirmwareUpdateRequest.uid"></a>`uid`: `str | None` -- The board's `uid` as a 5.0 board states it; None for a board on the field or 3.0 firmware, which states none.
+- <a id="FirmwareUpdateRequest.changed"></a>`changed`: `bool = False` -- Whether the motor board was changed, or was about to be, so it may not work until its update finishes.
+- <a id="FirmwareUpdateRequest.port"></a>`port`: `str | None` -- The serial port the LED board was on when it was asked for; None for the motor board, which is known by its `uid`.
+- <a id="FirmwareUpdateRequest.uid"></a>`uid`: `str | None` -- The board's `uid` as a 5.0 board states it; None for an LED board on the field or 3.0 firmware, which states none, and for a motor board not yet known by one.
 
 <a id="FocusFailure"></a>
 ## `lumascope.FocusFailure`
@@ -18047,6 +18051,26 @@ as it was documented.
 
 Reasons `blocking_inline`, `blocking_on_worker`, `swap_in_delivery`, `wait_on_motion_monitor`, `wait_on_ui_thread`: cause request, REST 422.
 
+<a id="BoardBootloaderError"></a>
+### `lumascope.BoardBootloaderError`
+
+A fault; bases `Fault`, `Exception`.  
+Returned by: [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start).  
+Held in: [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
+
+A board's trip through its bootloader failed, at the step its reason
+names: reaching the bootloader, or a firmware image copied to it.
+
+Not a `HardwareError`: a copy to a drive on this computer fails it too.
+
+**Attributes**
+
+- `reason`: `'two_bootloader_drives'` -- more than one board is in its bootloader. `'two_boards'` -- more than one board of the kind sought is listed. `'another_board_in_its_bootloader'` -- a drive is mounted while the motor board lists its port, so the drive is another's. `'drive_not_read'` -- a mounted drive could not be read to tell whether it is a board's bootloader. `'port_held'` -- the board's port could not be opened. `'no_bootloader_drive'` -- no board came up in its bootloader in the wait's bound. `'uf2_not_taken'` -- the copy failed, or the drive stayed after it. `'drive_did_not_return'` -- an erase image ended and the board did not come back in its bootloader. `'board_did_not_return'` -- a MicroPython image ended and the board's port did not come back. `'two_boards_after_the_copy'` -- a MicroPython image was copied and more than one motor board is then listed. `'another_board_after_the_copy'` -- a MicroPython image was copied and the motor board then listed is not the one being updated, by its chip's id. `'not_a_uf2'` -- the image given is not a UF2 file; judged before any board is touched. `'image_for_another_chip'` -- the image holds no block for the RP2040. `'runtime_not_the_builds'` -- the MicroPython image states another MicroPython than the build needs, or none. `'not_an_erase_image'` -- the image given as an erase image states a MicroPython.
+- `detail`: What was found, in the drivers' words.
+- `backup`: The folder holding the board's files as they were, or None when the step failed with none taken.
+
+Reasons `another_board_after_the_copy`, `another_board_in_its_bootloader`, `board_did_not_return`, `drive_did_not_return`, `drive_not_read`, `image_for_another_chip`, `no_bootloader_drive`, `not_a_uf2`, `not_an_erase_image`, `port_held`, `runtime_not_the_builds`, `two_boards`, `two_boards_after_the_copy`, `two_bootloader_drives`, `uf2_not_taken`: no cause, REST 500.
+
 <a id="BoardFirmwareStoppedError"></a>
 ### `lumascope.BoardFirmwareStoppedError`
 
@@ -18608,7 +18632,9 @@ Reasons `backup_damaged`, `backup_failed`, `board_holds_a_folder`, `calibration_
 <a id="FirmwareUpdateRecordError"></a>
 ### `lumascope.FirmwareUpdateRecordError`
 
-A fault; bases `Fault`, `Exception`.
+A fault; bases `Fault`, `Exception`.  
+Returned by: [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start).  
+Held in: [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
 
 The record of a firmware update waiting for the next start could not be written, read or removed.
 
@@ -20091,8 +20117,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-activity_ended"></a>`activity_ended` | refusal | request | REST 422 | Microscope Busy | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) | -- |
 | <a id="reason-already_running"></a>`already_running` | refusal | state | REST 409 | Already Running | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
 | <a id="reason-already_tiled"></a>`already_tiled` | refusal | request | REST 422 | Protocol Already Tiled | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
-| <a id="reason-another_board_after_the_copy"></a>`another_board_after_the_copy` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | A MicroPython image was copied and the motor board then listed is not the one being updated, by its chip's id. |
-| <a id="reason-another_board_in_its_bootloader"></a>`another_board_in_its_bootloader` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | A drive is mounted while the motor board lists its port, so the drive is another's. |
+| <a id="reason-another_board_after_the_copy"></a>`another_board_after_the_copy` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
+| <a id="reason-another_board_in_its_bootloader"></a>`another_board_in_its_bootloader` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
 | <a id="reason-argument_not_on_board"></a>`argument_not_on_board` | refusal | request | REST 422 | Fault Not Injectable | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-auto_exposure_unsupported"></a>`auto_exposure_unsupported` | refusal | request | REST 422 | Not Available on This Camera | -- | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) | -- |
 | <a id="reason-auto_gain_not_settled"></a>`auto_gain_not_settled` | fault | -- | reported, never an answer | Auto-Gain Did Not Settle | -- | -- | Auto-gain locked with no usable exposure or gain from the camera. |
@@ -20117,7 +20143,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-blocking_inline"></a>`blocking_inline` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) | -- |
 | <a id="reason-blocking_on_worker"></a>`blocking_on_worker` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) | -- |
 | <a id="reason-board_absent"></a>`board_absent` | refusal | state | REST 409 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) | -- |
-| <a id="reason-board_did_not_return"></a>`board_did_not_return` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | A MicroPython image ended and the board's port did not come back. |
+| <a id="reason-board_did_not_return"></a>`board_did_not_return` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
 | <a id="reason-board_holds_a_folder"></a>`board_holds_a_folder` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-board_lost"></a>`board_lost` | fault | -- | REST 500 | Motor Board Disconnected | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) | -- |
 | <a id="reason-board_no_reply"></a>`board_no_reply` | fault | -- | REST 500 | Board Did Not Answer | -- | [`BoardNoReplyError`](#BoardNoReplyError) | -- |
@@ -20204,8 +20230,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-disk_space_critical"></a>`disk_space_critical` | fault | -- | reported, never an answer | Disk Space Critical | -- | -- | Free disk at the save location fell below what the recording or run needs, so it stopped to save what it has. |
 | <a id="reason-disk_space_insufficient"></a>`disk_space_insufficient` | refusal | state | REST 409 | Not Enough Disk Space | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) | -- |
 | <a id="reason-dispatch_refused"></a>`dispatch_refused` | fault | -- | reported, never an answer | Run Failed to Start | -- | -- | The run loop was refused when it was dispatched, so it never ran. |
-| <a id="reason-drive_did_not_return"></a>`drive_did_not_return` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | An erase image ended and the board did not come back in its bootloader. |
-| <a id="reason-drive_not_read"></a>`drive_not_read` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | A mounted drive could not be read to tell whether it is a board's bootloader. |
+| <a id="reason-drive_did_not_return"></a>`drive_did_not_return` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
+| <a id="reason-drive_not_read"></a>`drive_not_read` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
 | <a id="reason-driver_already_ours"></a>`driver_already_ours` | refusal | request | REST 422 | Camera Driver Not Repaired | -- | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) | -- |
 | <a id="reason-driver_declined"></a>`driver_declined` | fault | -- | reported, never an answer | Driver Not Loaded | -- | -- | A driver found, when tried, that this installation cannot run it. |
 | <a id="reason-driver_failed"></a>`driver_failed` | fault | -- | REST 500 | Motor Command Failed | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) | -- |
@@ -20239,6 +20265,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-firmware_mismatch"></a>`firmware_mismatch` | fault | -- | reported, never an answer | Firmware Mismatch | -- | -- | The board works, and no driver in this LumaViewPro speaks its firmware. |
 | <a id="reason-firmware_stopped"></a>`firmware_stopped` | fault | -- | REST 500 | Board Firmware Stopped | -- | [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError) | -- |
 | <a id="reason-firmware_update_record_unusable"></a>`firmware_update_record_unusable` | fault | -- | REST 500 | Firmware Update Not Recorded | -- | [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError) | -- |
+| <a id="reason-firmware_update_unfinished"></a>`firmware_update_unfinished` | fault | -- | reported, never an answer | Board Firmware Update Not Finished | -- | -- | A board's firmware update was begun and has not finished. |
 | <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice) | A board's firmware was updated, and the board answers as the build installed. |
 | <a id="reason-fit_impossible"></a>`fit_impossible` | refusal | request | REST 422 | Fit Not Possible | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) | -- |
 | <a id="reason-focus_kept"></a>`focus_kept` | notice | -- | reported, never an answer | Autofocus Scan Ended Early | caution | -- | An Autofocus All Steps scan ended before it finished: how many steps keep the focus it found. |
@@ -20268,7 +20295,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-hyperstacks_saved"></a>`hyperstacks_saved` | notice | -- | reported, never an answer | Hyperstacks Saved | none | -- | Every hyperstack was built as asked, or there was nothing to stack. |
 | <a id="reason-hyperstacks_saving"></a>`hyperstacks_saving` | notice | -- | reported, never an answer | Saving Hyperstacks | none | -- | A run's hyperstacks are being built, which can take minutes. |
 | <a id="reason-idempotency_key_reused"></a>`idempotency_key_reused` | refusal | request | REST 422, the server | Idempotency Key Reused | -- | -- | -- |
-| <a id="reason-image_for_another_chip"></a>`image_for_another_chip` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | The image holds no block for the RP2040. |
+| <a id="reason-image_for_another_chip"></a>`image_for_another_chip` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
 | <a id="reason-image_save_failed"></a>`image_save_failed` | fault | -- | REST 500 | Image Save Failed | -- | [`ImageSaveError`](#ImageSaveError) | -- |
 | <a id="reason-image_unreadable"></a>`image_unreadable` | refusal | request | REST 422 | Image Not Readable | -- | [`InputFramesUnusableError`](#InputFramesUnusableError), [`PostProcessingRefusedError`](#PostProcessingRefusedError) | -- |
 | <a id="reason-images_not_one_shape"></a>`images_not_one_shape` | refusal | request | REST 422 | Images Not One Shape | -- | [`InputFramesUnusableError`](#InputFramesUnusableError) | -- |
@@ -20326,7 +20353,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-needs_simulated_firmware"></a>`needs_simulated_firmware` | refusal | request | REST 422 | Needs a Simulated Firmware | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-needs_simulated_scope"></a>`needs_simulated_scope` | refusal | request | REST 422 | Needs a Simulated Scope | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-no_acquiring_channel"></a>`no_acquiring_channel` | refusal | state | REST 409 | No Channel Set to Acquire | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
-| <a id="reason-no_bootloader_drive"></a>`no_bootloader_drive` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | No board came up in its bootloader in the wait's bound. |
+| <a id="reason-no_bootloader_drive"></a>`no_bootloader_drive` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
 | <a id="reason-no_channel_selected"></a>`no_channel_selected` | refusal | request | REST 422 | No Channel Selected | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-no_classic_bindings"></a>`no_classic_bindings` | refusal | request | REST 422 | Camera Driver Not Repaired | -- | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) | -- |
 | <a id="reason-no_classic_plugged_in"></a>`no_classic_plugged_in` | refusal | state | REST 409 | Camera Driver Not Repaired | -- | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) | -- |
@@ -20357,9 +20384,9 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-not_a_number"></a>`not_a_number` | refusal | request | REST 422 | Not a Number | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) | -- |
 | <a id="reason-not_a_setting"></a>`not_a_setting` | refusal | request | REST 422 | Not a Setting | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) | -- |
 | <a id="reason-not_a_tab"></a>`not_a_tab` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) | -- |
-| <a id="reason-not_a_uf2"></a>`not_a_uf2` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | The image given is not a UF2 file; judged before any board is touched. |
+| <a id="reason-not_a_uf2"></a>`not_a_uf2` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
 | <a id="reason-not_allowed_on_this_server"></a>`not_allowed_on_this_server` | refusal | request | REST 403, the server | Not Allowed on This Server | -- | -- | -- |
-| <a id="reason-not_an_erase_image"></a>`not_an_erase_image` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | The image given as an erase image states a MicroPython. |
+| <a id="reason-not_an_erase_image"></a>`not_an_erase_image` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
 | <a id="reason-not_an_installation"></a>`not_an_installation` | refusal | request | REST 422 | Not an Installation | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-not_connected"></a>`not_connected` | refusal | restart | REST 503 | Not Connected | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
 | <a id="reason-not_detected"></a>`not_detected` | fault | -- | reported, never an answer | Not Found | -- | -- | No driver found the part on USB. |
@@ -20404,7 +20431,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-plugin_unloaded"></a>`plugin_unloaded` | refusal | restart | REST 503 | Plugin Run Not Started | -- | [`PluginRunRefusedError`](#PluginRunRefusedError) | -- |
 | <a id="reason-plugins_loaded"></a>`plugins_loaded` | refusal | request | REST 422 | Already Started | -- | [`AlreadyStartedError`](#AlreadyStartedError) | -- |
 | <a id="reason-port"></a>`port` | refusal | request | reported, never an answer | Camera Setting Not Readable | -- | -- | The port the nodes are read through. |
-| <a id="reason-port_held"></a>`port_held` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | The board's port could not be opened. |
+| <a id="reason-port_held"></a>`port_held` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
 | <a id="reason-port_in_use"></a>`port_in_use` | fault | -- | reported, never an answer | Port in Use | -- | -- | The part was found and its port could not be opened, most often because another program holds it. |
 | <a id="reason-position_lost"></a>`position_lost` | fault | -- | reported, never an answer | Run Failed -- Position Lost | -- | -- | An axis lost its position during a scan, and nothing in a run homes it again. |
 | <a id="reason-position_not_recorded"></a>`position_not_recorded` | notice | -- | reported, never an answer | Position Not Recorded | caution | -- | A still was saved, without its well or position, because X or Y is unknown. A frames recording started that cannot yet record where its frames are. |
@@ -20450,7 +20477,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-runtime_differs"></a>`runtime_differs` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-runtime_not_changed"></a>`runtime_not_changed` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-runtime_not_supported"></a>`runtime_not_supported` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
-| <a id="reason-runtime_not_the_builds"></a>`runtime_not_the_builds` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | The MicroPython image states another MicroPython than the build needs, or none. |
+| <a id="reason-runtime_not_the_builds"></a>`runtime_not_the_builds` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
 | <a id="reason-safety_off_failed"></a>`safety_off_failed` | fault | -- | reported, never an answer | LED Safety Off Not Confirmed | -- | -- | The LED board connected but did not confirm the LEDs-off sent on connect. |
 | <a id="reason-save_stalled"></a>`save_stalled` | fault | -- | reported, never an answer | Save Stalled | -- | -- | A still's save to the capture folder did not finish, so the run could not start behind it. |
 | <a id="reason-schedule_not_runnable"></a>`schedule_not_runnable` | refusal | request | REST 422 | Protocol Refused | -- | [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError) | -- |
@@ -20506,10 +20533,10 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-travel_exhausted"></a>`travel_exhausted` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- | A window the sweep reached after it moved the stage reaches past Z's travel; refused before the stage moves there. |
 | <a id="reason-turret_objectives_unassigned"></a>`turret_objectives_unassigned` | refusal | state | REST 409 | Turret Configuration Required | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
 | <a id="reason-turret_slot_reassigned"></a>`turret_slot_reassigned` | refusal | state | REST 409 | Turret Slot Reassigned | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
-| <a id="reason-two_boards"></a>`two_boards` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | More than one board of the kind sought is listed. |
-| <a id="reason-two_boards_after_the_copy"></a>`two_boards_after_the_copy` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | A MicroPython image was copied and more than one motor board is then listed. |
-| <a id="reason-two_bootloader_drives"></a>`two_bootloader_drives` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | More than one board is in its bootloader. |
-| <a id="reason-uf2_not_taken"></a>`uf2_not_taken` | fault | -- | reported, never an answer | Board Firmware Not Updated | -- | -- | The copy failed, or the drive stayed after it. |
+| <a id="reason-two_boards"></a>`two_boards` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
+| <a id="reason-two_boards_after_the_copy"></a>`two_boards_after_the_copy` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
+| <a id="reason-two_bootloader_drives"></a>`two_bootloader_drives` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
+| <a id="reason-uf2_not_taken"></a>`uf2_not_taken` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
 | <a id="reason-unexpected_error"></a>`unexpected_error` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- | The sweep raised; its cause is chained. |
 | <a id="reason-unit_file_not_made"></a>`unit_file_not_made` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-unit_file_not_taken"></a>`unit_file_not_taken` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |

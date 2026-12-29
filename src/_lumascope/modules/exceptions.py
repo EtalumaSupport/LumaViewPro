@@ -40,6 +40,7 @@ from _lumascope.drivers.exceptions import (
     CameraRunningLumaViewFirmwareError,
     CameraSetupFailedError,
     MotionInterlockError,
+    backup_words,
 )
 from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules import scope_parts
@@ -2238,6 +2239,37 @@ class MotorBoardUnavailableError(Fault, BringUpError):
 
     def __init__(self, reason: str):
         super().__init__(f'{self._ADVICE[reason]} The rest of the microscope is working.', reason)
+
+
+class FirmwareUpdateUnfinishedError(Fault, BringUpError):
+    """A board's firmware update was begun and has not finished.
+
+    Said at every start until the update is asked for again and finishes, or
+    is withdrawn, whether or not the board came up: a board cut off part way
+    can be waiting in its bootloader or run no firmware, and its absence's
+    own advice, a cable or support, would not bring it back.
+
+    Attributes:
+        reason: ``'firmware_update_unfinished'``.
+        board: The board the update is of.
+        backup: The folder holding the board's files as they were, or None
+            when the update was cut off before it held them.
+    """
+
+    title = 'Board Firmware Update Not Finished'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'firmware_update_unfinished': None}
+
+    def __init__(self, *, board: Board, backup: pathlib.Path | None):
+        super().__init__(
+            f"The {BOARD_NAMED[board]} board's firmware update was begun and did not finish, so "
+            'the board may not work until it does. Please ask for the update again, then close '
+            'LumaViewPro and start it again to finish it. If that fails, switch the microscope off '
+            'and unplug its USB cable, wait a few seconds, connect both again, and ask once more.'
+            f'{backup_words(backup)}',
+            'firmware_update_unfinished',
+        )
+        self.board = board
+        self.backup = backup
 
 
 class LedSafetyOffNotTakenError(Fault, BringUpError):

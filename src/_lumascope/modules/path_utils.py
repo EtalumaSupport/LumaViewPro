@@ -459,10 +459,12 @@ def write_whole(file: str | os.PathLike, data: dict, *, indent: int) -> None:
 
     Flushed to the drive before it takes the name, so a power cut mid-save
     leaves the previous file whole, or no file where there was none. Its
-    two writers: the live settings, the user's only copy of their
+    three writers: the live settings, the user's only copy of their
     configuration, read as UTF-8 by ``settings_init.read_settings_json``;
-    and a recording's manifest, the only carrier of its color and measured
-    rate, which a later video build refuses when it finds one cut short.
+    a recording's manifest, the only carrier of its color and measured
+    rate, which a later video build refuses when it finds one cut short;
+    and a board's firmware update request, which says where the files of a
+    board cut off part way through its update are kept.
     The text is encoded before the file is opened: ``json.dump``'s
     streaming encoder took about seven times as long on an hour-long
     recording's manifest, written while the recording engine holds the
@@ -472,7 +474,7 @@ def write_whole(file: str | os.PathLike, data: dict, *, indent: int) -> None:
         file: The file to write.
         data: What it holds.
         indent: The JSON indent its readers and the files already on disk
-            use: 4 for the settings, 2 for a manifest.
+            use: 4 for the settings, 2 for a manifest and a request.
 
     Raises:
         OSError: the write or the replace failed; the file is unchanged and
