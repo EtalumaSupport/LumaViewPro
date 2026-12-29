@@ -489,12 +489,15 @@ class ProtocolVideoStep:
             clock=self._clock,
             steady_clock=self._steady_clock,
         )
-        engine.start(lambda: (config, self._mapping))
+        self._engine = engine
         try:
-            self._engine = engine
+            # Heard before the engine reads the recording's start: a frame
+            # delivered between the two would be lost uncounted. The engine
+            # takes none until it has started.
             scope.imaging.add_frame_listener(
                 self._on_camera_frame, name=f'protocol_video:{self._name}'
             )
+            engine.start(lambda: (config, self._mapping))
         except BaseException:
             # The nested claim leaks nothing to the session, but a step left
             # recording never satisfies the runner's end-of-run wait, so the
@@ -801,7 +804,7 @@ class ProtocolVideoStep:
     # ------------------------------------------------------------------
 
     def _unwind_failed_start(self, engine: VideoRecordingEngine) -> None:
-        """Undo a step start that raised after the engine committed.
+        """Undo a step start that raised, whether or not the engine committed.
 
         Order matters: stop delivering frames, then end the recording so
         the writer lane drains, and only then dispose the artifact --

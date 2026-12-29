@@ -776,6 +776,10 @@ class VideoRecordingEngine:
         mapping the caller times every frame through, or None for a camera
         without one, whose frames are timed on the host's wall clock.
 
+        The caller is hearing the camera's frames by the time ``make_config``
+        returns: every frame started from the start on is the recording's,
+        and one delivered before the caller listens is lost uncounted.
+
         The start is read on the clock the frames are: through the mapping,
         as a frame's time is, so the start and every frame share its one
         wall read and its rounding, and a step of the wall clock, or its
@@ -841,6 +845,12 @@ class VideoRecordingEngine:
             try:
                 config, mapping = make_config()
                 take.config = config
+                # Open before the start is read: a frame arriving from here on
+                # waits for the lock this start holds and is then judged by
+                # its own time, where one offered to a closed selection is
+                # dropped uncounted, however long the host pauses here.
+                take.selection_closed.clear()
+                take.drained.clear()
                 if mapping is not None:
                     start_ts = mapping.wall_time_at(
                         mapping.camera_ticks_at(self._steady_clock())
@@ -851,8 +861,6 @@ class VideoRecordingEngine:
                     fps=config.fps, max_frames=config.frame_budget, start_ts=start_ts
                 )
                 take.start_ts = start_ts
-                take.selection_closed.clear()
-                take.drained.clear()
                 for lane_number in range(self._writers):
                     lane = threading.Thread(
                         target=self._drain_under,

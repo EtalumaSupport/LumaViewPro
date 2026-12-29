@@ -590,7 +590,54 @@ class ManualRecordingController:
                     'recording_manifest.json' if recording_format.writes_frames else None
                 ),
             )
+            _publish_and_listen()
             return claimed['config'], mapping
+
+        def _publish_and_listen() -> None:
+            # Everything a frame needs is in place, then the camera is heard,
+            # then the engine reads the recording's start: a frame delivered
+            # between the start and the listening would be lost uncounted.
+            # The engine takes none until it has started.
+            config = claimed['config']
+            recording.plan = plan = _RecordingPlan(
+                recording_format=recording_format,
+                save_folder=save_folder,
+                channel=claimed['channel'],
+                false_color_on=claimed['false_color'],
+                channel_colors=self._channel_colors(),
+                save_encoding=capture_config.save_encoding,
+                camera=claimed['camera'],
+                objective_id=claimed['objective'],
+                labware=claimed['labware'],
+                to_plate=claimed['to_plate'],
+            )
+            if not recording_format.writes_frames:
+                save_folder.mkdir(exist_ok=True, parents=True)
+                recording.writer = VideoWriter(
+                    output_path=save_folder / f'Video_{start_time_str}.mp4',
+                    fps=effective_fps,
+                    width=claimed['frame_size'].width,
+                    height=claimed['frame_size'].height,
+                    # Rendering: grey keeps the encoder gray, which is what a
+                    # recording with the channel's false colour off must produce.
+                    color=channel_record.shown_color(
+                        plan.channel, plan.false_color_on, plan.channel_colors
+                    ),
+                    include_timestamp_overlay=config.timestamp_overlay,
+                    vfr=True,
+                )
+            recording.hyperstack_rows = [] if hyperstack else None
+            with self._state_lock:
+                self._config = config
+                self._recording = recording
+                self._start_ts = self._elapsed_clock()
+                self._effective_fps = effective_fps
+                self._stall_watch = StallWatch(self._stall_threshold_now(effective_fps))
+                self._mapping = claimed['mapping']
+                self._frames_delivered = 0
+                self._operation = operation
+                self._failed_start_reason = None
+            scope.imaging.add_frame_listener(self._on_camera_frame, name='manual_recording')
 
         recording = _Recording(disk_check=DiskCheckInterval(self._elapsed_clock))
         engine = VideoRecordingEngine(
@@ -613,69 +660,27 @@ class ManualRecordingController:
         operation = Operation(stop=lambda: engine.stop(RecordingEndReason.STOPPED))
 
         # Engine start is the commit point: it acquires the claim or
-        # raises. Assign the rest of the controller's state only after it
-        # succeeds. The engine itself is stored first: it announces the
+        # raises. The rest of the controller's state is assigned from inside
+        # it, once the claim is held and nothing is left to refuse the start
+        # (_make_config). The engine itself is stored first: it announces the
         # recording live from inside start, and a listener told of that
-        # edge reads is_recording through this controller. A start that
-        # raises puts back the engine that was there.
+        # edge reads is_recording through this controller. A start refused
+        # before then puts back the engine that was there.
         with self._state_lock:
             previous_engine, self._engine = self._engine, engine
         try:
             engine.start(_make_config)
         except BaseException:
-            with self._state_lock:
-                self._engine = previous_engine
-            _discard_if_empty(frames_folder)
-            raise
-        writer = None
-        try:
-            config = claimed['config']
-            plan = _RecordingPlan(
-                recording_format=recording_format,
-                save_folder=save_folder,
-                channel=claimed['channel'],
-                false_color_on=claimed['false_color'],
-                channel_colors=self._channel_colors(),
-                save_encoding=capture_config.save_encoding,
-                camera=claimed['camera'],
-                objective_id=claimed['objective'],
-                labware=claimed['labware'],
-                to_plate=claimed['to_plate'],
-            )
-            if recording_format.writes_frames:
-                _say_what_the_frames_cannot_record(scope, plan.to_plate)
+            if 'config' in claimed:
+                self._unwind_failed_start(recording, frames_folder)
             else:
-                save_folder.mkdir(exist_ok=True, parents=True)
-                writer = VideoWriter(
-                    output_path=save_folder / f'Video_{start_time_str}.mp4',
-                    fps=effective_fps,
-                    width=claimed['frame_size'].width,
-                    height=claimed['frame_size'].height,
-                    # Rendering: grey keeps the encoder gray, which is what a
-                    # recording with the channel's false colour off must produce.
-                    color=channel_record.shown_color(
-                        plan.channel, plan.false_color_on, plan.channel_colors
-                    ),
-                    include_timestamp_overlay=config.timestamp_overlay,
-                    vfr=True,
-                )
-            with self._state_lock:
-                self._config = config
-                recording.plan = plan
-                recording.writer = writer
-                recording.hyperstack_rows = [] if hyperstack else None
-                self._recording = recording
-                self._start_ts = self._elapsed_clock()
-                self._effective_fps = effective_fps
-                self._stall_watch = StallWatch(self._stall_threshold_now(effective_fps))
-                self._mapping = claimed['mapping']
-                self._frames_delivered = 0
-                self._operation = operation
-                self._failed_start_reason = None
-            # The frames folder was reserved before the commit point; nothing
-            # to create here.
-
-            scope.imaging.add_frame_listener(self._on_camera_frame, name='manual_recording')
+                with self._state_lock:
+                    self._engine = previous_engine
+                _discard_if_empty(frames_folder)
+            raise
+        try:
+            if recording_format.writes_frames:
+                _say_what_the_frames_cannot_record(scope, claimed['to_plate'])
             self._finish_thread = threading.Thread(
                 target=self._finish_after_drain, name='ManualRecordingFinish', daemon=True
             )
@@ -693,7 +698,7 @@ class ManualRecordingController:
             # Past the commit point the engine holds the claim, and this is
             # the only frame holding the writer -- the engine is handed a
             # write_frame callable and can never close it.
-            self._unwind_failed_start(recording, writer, frames_folder)
+            self._unwind_failed_start(recording, frames_folder)
             raise
         rate = (
             'every delivered frame' if effective_fps is None else f'{effective_fps:.2f} fps limit'
@@ -705,10 +710,8 @@ class ManualRecordingController:
         )
         return operation
 
-    def _unwind_failed_start(
-        self, recording: '_Recording', writer: Any, frames_folder: Path | None
-    ) -> None:
-        """Undo a start that raised after the engine committed.
+    def _unwind_failed_start(self, recording: '_Recording', frames_folder: Path | None) -> None:
+        """Undo a start that raised after the recording took the scope.
 
         Order matters: stop delivering frames, then end the recording so
         the writer lanes drain and free the claim, and only then dispose
@@ -718,9 +721,7 @@ class ManualRecordingController:
         # Idempotent no-op when the failure preceded the arming.
         self._disarm_health_check()
         self._failed_start_reason = RecordingEndReason.START_FAILED
-        # The listener registers late in start(), so an earlier failure
-        # unwinds without one ever having been added: the removal is then a
-        # no-op.
+        # A failure before the listener was added makes this a no-op.
         self._scope.imaging.remove_frame_listener(self._on_camera_frame)
 
         # Deliberately does not wait for the drain: the lane only has to pop
@@ -732,6 +733,7 @@ class ManualRecordingController:
         except Exception:
             logger.exception('[ManualRecord] engine did not end cleanly during start unwind')
 
+        writer = recording.writer
         if writer is not None:
             try:
                 writer.close()

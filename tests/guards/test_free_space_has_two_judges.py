@@ -147,7 +147,7 @@ _JUDGED = {
     ): ("its own room_to_write, and the run's room_to_start"),
     (
         'src/_lumascope/modules/manual_recording.py',
-        'ManualRecordingController.start',
+        'ManualRecordingController.start._publish_and_listen',
         'VideoWriter',
     ): ("the recording's room_to_start, then its room_to_write before each frame"),
     ('src/_lumascope/modules/quick_enhance.py', 'QuickEnhancer.export_file', 'write_tiff'): _OWN,
