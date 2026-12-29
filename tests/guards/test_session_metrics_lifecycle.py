@@ -220,31 +220,31 @@ def test_the_close_stops_the_metrics_only_once_it_has_waited_for_the_startup_mot
     assert stops and all(i > wait for i in stops), statements
 
 
-def test_each_lvp_host_loads_its_plugins_before_its_startup_motion():
+def test_each_lvp_host_asks_for_its_plugins_at_its_bring_up():
     """The motion's end reads the cadence once, so a plugin that turns engineering mode on has done it first.
 
-    Scanned: each host's order is the contract, and a plugin that turns the
-    mode on is the engineering plugin, which no test environment installs.
+    Bring-up ends before any startup motion, and a window that loaded them
+    after it would hold its UI thread. Scanned: a plugin that turns the mode
+    on is the engineering plugin, which no test environment installs.
     """
     hosts = {
-        'lumaviewpro.py': 'ctx.session.start_startup_motion',
-        'src/_lumascope/rest/headless.py': 'session.startup_motion',
+        'lumaviewpro.py': 'ScopeSession.start_window_bring_up',
+        'qt/host.py': 'ScopeSession.start_window_bring_up',
+        'src/_lumascope/rest/headless.py': 'ScopeSession.create',
     }
-    out_of_order = {}
-    for path, motion in hosts.items():
-        calls = sorted(
-            (
-                (node.lineno, ast.unparse(node.func))
-                for node in ast.walk(ast_seams.parse_module(path))
-                if isinstance(node, ast.Call)
-            ),
-        )
-        loads = [line for line, callee in calls if callee.endswith('session.load_plugins')]
-        moves = [line for line, callee in calls if callee == motion]
-        if not (loads and moves and max(loads) < min(moves)):
-            out_of_order[path] = (loads, moves)
+    wrong = {}
+    for path, bring_up in hosts.items():
+        calls = [
+            (ast.unparse(node.func), {keyword.arg for keyword in node.keywords})
+            for node in ast.walk(ast_seams.parse_module(path))
+            if isinstance(node, ast.Call)
+        ]
+        asks = ['plugins' in passed for callee, passed in calls if callee == bring_up]
+        late = [callee for callee, _passed in calls if callee.endswith('.load_plugins')]
+        if asks != [True] or late:
+            wrong[path] = (asks, late)
 
-    assert out_of_order == {}, out_of_order
+    assert wrong == {}, wrong
 
 
 class TestCtxMirrorStaysRetired:

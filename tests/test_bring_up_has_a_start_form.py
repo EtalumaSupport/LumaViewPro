@@ -43,6 +43,7 @@ from _lumascope.modules.gui_request import run_unasked
 from _lumascope.modules.lumascope_api.bring_up import STEPS
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.operation import join_callback_thread
+from _lumascope.modules.plugins import PluginsToLoad
 from _lumascope.modules.scope_session import ScopeSession
 from tests.ast_seams import find_def
 from tests.installation_fixtures import an_installation_holding
@@ -501,6 +502,8 @@ def _window(
         'simulated_scope': SimulatedScope(),
         'logger': logging.getLogger('LVP'),
         'live_work': live_work,
+        'no_engineering': False,
+        'PluginsToLoad': PluginsToLoad,
         'run_unasked': run_unasked,
         'typing': typing,
     }

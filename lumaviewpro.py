@@ -337,6 +337,7 @@ from _lumascope.modules import gui_logger, live_work
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.host_resources import DrawingGpu
+from _lumascope.modules.plugins import PluginsToLoad
 
 # Kivy Factory imports: the classes below are referenced from ui/lumaviewpro.kv
 # (and other .kv files Kivy loads at startup). Kivy's Builder.apply() resolves
@@ -826,6 +827,12 @@ class LumaViewProApp(TooltipMixin, App):
                 outcome_listener=notification_popup_bridge,
                 on_progress=on_progress,
                 drawing_gpu=self._drawing_gpu,
+                # The installed ones (the engineering plugin, dev/bench-only;
+                # customer installs find nothing in the group), then the
+                # built-ins.
+                plugins=(
+                    PluginsToLoad.ALL_BUT_ENGINEERING if no_engineering else PluginsToLoad.ALL
+                ),
             )
         self._bring_up.add_done_callback(
             lambda done: ScopeSession.post_to_ui(lambda: self._hand_over(done))
@@ -949,11 +956,6 @@ class LumaViewProApp(TooltipMixin, App):
 
         # Creates and manages Tooltips
         self.init_tooltips(lumaview)
-
-        # The session's plugins: the installed ones (the engineering plugin,
-        # dev/bench-only; customer installs find nothing in the group), then
-        # the built-ins. Each is handed the session.
-        ctx.session.load_plugins(no_engineering=no_engineering)
 
         # The Kivy event loop's one exception handler: what no call caught.
         # A plugin exception must not take down the host: plugins are

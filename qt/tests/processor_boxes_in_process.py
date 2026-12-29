@@ -123,12 +123,14 @@ class _EntryPoint:
 
 @pytest.fixture(scope='module')
 def started():
+    from _lumascope.modules.plugins import PluginsToLoad
+
     with started_session(_INSTALLATION) as (app, session):
         # Built before the discovery is patched: the API's first import reads
         # the entry points too, which the patch would answer.
         entry_points = [_EntryPoint(module) for module in _modules()]
         with patch('importlib.metadata.entry_points', return_value=entry_points):
-            session.load_plugins(no_engineering=True)
+            session._load_plugins(PluginsToLoad.ALL_BUT_ENGINEERING)
         yield app, session
 
 

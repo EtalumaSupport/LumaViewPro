@@ -295,6 +295,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Part`](#Part)
 - [`PartReason`](#PartReason)
 - [`PlateAxis`](#PlateAxis)
+- [`PluginsToLoad`](#PluginsToLoad)
 - [`PositionUnit`](#PositionUnit)
 - [`PostProcessingOperation`](#PostProcessingOperation)
 - [`RecordingEndReason`](#RecordingEndReason)
@@ -491,7 +492,7 @@ Session things are its members; hardware is `scope`
 | [`live_folder_path`](#ScopeSession.live_folder_path) | The absolute path that `name`, a name under the live folder, names. |
 | [`live_folder_preview`](#ScopeSession.live_folder_preview) | The saved image `name` under the live folder as it is shown: 2-D 8-bit gray, for display only. |
 | [`live_work`](#ScopeSession.live_work) | Everything the session is still doing, each piece from its owner. |
-| [`load_plugins`](#ScopeSession.load_plugins) | Load the installed plugins and the built-ins into this session. |
+| [`load_plugins`](#ScopeSession.load_plugins) | Deprecated, removed in 5.0.0: load the installed plugins and the built-ins into this session. |
 | [`load_protocol`](#ScopeSession.load_protocol) | Load the protocol at `file_path` and put the scope on its plate. |
 | [`load_user_settings`](#ScopeSession.load_user_settings) | The user's configuration, as the GUI would configure a scope from it. |
 | [`make_logs_zip`](#ScopeSession.make_logs_zip) | Zip the logs, the data folder, the settings the session runs on, the recent protocols and the recent recordings' records. |
@@ -1452,6 +1453,7 @@ def create(
     settings_file: FilePath | None = None,
     on_progress: ProgressCallback | None = None,
     drawing_gpu: DrawingGpu | None = None,
+    plugins: PluginsToLoad | None = None,
 ) -> ScopeSession
 ```
 
@@ -1489,12 +1491,13 @@ bring-up would hold, this is refused.
 - `settings`: The user configuration the session configures the scope from (`load_user_settings` reads the installation's). The session holds its own copy: the dict stays the caller's, unchanged, and a write into it afterwards changes no setting (`set_setting` does). The copy is completed from the shipped template as a stored file is, and every value in it is held to the ranges a write is.
 - `installation_path`: The installation folder this call builds the scope on, the one holding `data/`; None (the default) is the installation LumaViewPro runs from: for a program run from the source, the checkout it imports `lumascope` from, whatever folder it runs in.
 - `simulate`: Build a simulated scope (the model from `settings['microscope']`, the motor board's tier from `settings['simulator_tier']`, the firmware it runs there from `settings['simulator_firmware']`, the LED board's from `settings['simulator_led_firmware']`).
-- `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
+- `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on as it loads (`plugins`).
 - `simulated_scope`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
 - `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. When this call raises, it takes the listener back once the listener has heard the raise; otherwise the session's `shutdown()` does.
 - `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)` on a scope, and none when simulating. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved while the settings are provisional, and the session says so once (`'settings_provisional'`), and when the scope found no hardware at bring-up, which it logs. Saving starts once the scope is up, so a factory that raises writes no file.
-- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, and the step's words: 0, 25, 50 and 75 for the four steps, since each is told as it begins; no 100 is told, as this call's return is bring-up's end. On this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `concurrent.futures.CancelledError` is logged and never shown (`start_window_bring_up`'s `stop()` raises one). None (the default) reports the steps to the log only.
+- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, and the step's words: 0, 25, 50 and 75 for the four steps, since each is told as it begins, the plugins' load (`plugins`) at 75 too; no 100 is told, as this call's return is bring-up's end. On this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `concurrent.futures.CancelledError` is logged and never shown (`start_window_bring_up`'s `stop()` raises one). None (the default) reports the steps to the log only.
 - `drawing_gpu`: The GPU the host's window draws on, as its OpenGL context names it, read on the thread that owns the context; the startup reading judges it against the discrete GPU of a PC Windows types as hybrid. None (the default) for a host with no window: nothing drawn is judged.
+- `plugins`: The plugins to load into the session, once its scope is up and before this returns (`PluginsToLoad`): the installed ones, then the built-ins. Each plugin's `register` is handed the session as its ctx, on this call's thread. A plugin that does not load is reported and the rest load; `plugin_health` keeps why. None (the default) loads none, and the session has none (`session.plugins` is None).
 
 **Raises**
 
@@ -2353,13 +2356,18 @@ def load_plugins(self, *, no_engineering: bool = False) -> None
 
 Marks: in-process.
 
-Load the installed plugins and the built-ins into this session.
+Deprecated, removed in 5.0.0: load the installed plugins and the built-ins into this session.
 
-The host's one call to have plugins; a session it is never made on
-has none. Each plugin's `register` is handed this session as its
+Ask for them where the session is brought up instead: `create`'s
+and `start_window_bring_up`'s `plugins`. Called on a window's UI
+thread, this holds the window until every plugin has loaded. Until
+its removal it works as it did in 4.0, and each call gives a
+`FutureWarning`.
+
+Each plugin's `register` is handed this session as its
 ctx. A plugin that does not load is reported and the rest load;
 nothing here raises for a plugin.
-Call it once, after `create`.
+Call it once, after `create`, on a session brought up with none.
 
 **Args**
 
@@ -2817,7 +2825,7 @@ Raises nothing.
 
 The loaded plugins, the ones that did not load, and their runtime errors.
 
-None on a session whose host never asked for plugins (`load_plugins`).
+None on a session brought up with no plugins asked for (`create`'s `plugins`).
 
 <a id="ScopeSession.plugin_run_in_flight"></a>
 ### `ScopeSession.plugin_run_in_flight`
@@ -2857,7 +2865,7 @@ Raises nothing.
 
 The plugin contract: the namespaces a plugin registers into, as `ctx.plugins`.
 
-None until the host asks for plugins (`load_plugins`).
+None on a session brought up with no plugins asked for (`create`'s `plugins`).
 
 <a id="ScopeSession.point_steps_at_turret_slot"></a>
 ### `ScopeSession.point_steps_at_turret_slot`
@@ -4500,6 +4508,7 @@ def start_window_bring_up(
     settings_file: FilePath | None = None,
     on_progress: ProgressCallback | None = None,
     drawing_gpu: DrawingGpu | None = None,
+    plugins: PluginsToLoad | None = None,
 ) -> Operation[ScopeSession]
 ```
 
@@ -4544,7 +4553,8 @@ bring-up included: the operation settles with
 what bring-up had started is torn down, with no settings file
 written. A stop after bring-up's last step changes nothing: the
 operation settles with the session, which the caller then closes
-(`shutdown()`), as a stop only asks.
+(`shutdown()`), as a stop only asks. The plugins' load is one step:
+a stop during it is one after the last step, once the load ends.
 
 **Args**
 
@@ -4557,6 +4567,7 @@ operation settles with the session, which the caller then closes
 - `settings_file`: As `create`'s, with `settings` handed in.
 - `on_progress`: As `create`'s, told on the bring-up thread, from 0 again for the defaults' bring-up; a step after `stop()` is not told.
 - `drawing_gpu`: As `create`'s.
+- `plugins`: As `create`'s, each `register` called on the bring-up thread, so a window draws and answers while they load.
 
 **Raises**
 
@@ -14422,7 +14433,7 @@ registry registers and checks panels and runs none; the session builds
 its own with the starter its panels' runs run through.
 
 The session builds it when its host asks for plugins
-(`ScopeSession.load_plugins`) and loads every installed plugin into
+(`ScopeSession.create`'s `plugins`) and loads every installed plugin into
 it; the plugins are unloaded in reverse order when the host asks
 (`ScopeSession.unload_plugins`) or the session shuts down.
 
@@ -17303,6 +17314,21 @@ Z has a position but no plate coordinate: a `PlateLocation`'s
 
 - `X`
 - `Y`
+
+<a id="PluginsToLoad"></a>
+### `lumascope.PluginsToLoad`
+
+Taken by: [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up).
+
+Which plugins a host asks its session to load as it brings it up (`ScopeSession.create`'s `plugins`).
+
+**Attributes**
+
+- `ALL`: Every installed plugin, then the built-ins.
+- `ALL_BUT_ENGINEERING`: For Etaluma's own builds; a caller asks for `ALL`. Leaves out the installed plugin named `etaluma_engineering`, unreported, as if it were not installed.
+
+- `all`
+- `all_but_engineering`
 
 <a id="PositionUnit"></a>
 ### `lumascope.PositionUnit`

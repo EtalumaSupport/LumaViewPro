@@ -348,6 +348,7 @@ from _lumascope.modules.plugins import (
     PluginRuntimeFailure,
     PluginSpec,
     PluginStatus,
+    PluginsToLoad,
     PostProcessingRegistry,
     ProcessorResult,
 )
@@ -739,6 +740,7 @@ __all__ = [
     'PluginRuntimeFailure',
     'PluginSpec',
     'PluginStatus',
+    'PluginsToLoad',
     'PositionChanged',
     'PositionOutOfRangeError',
     'PositionUnit',

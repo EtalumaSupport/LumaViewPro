@@ -32,6 +32,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.plugins import (
     PluginRegistrationError,
     PluginRegistry,
+    PluginsToLoad,
     PluginSpec,
     ProcessorResult,
 )
@@ -80,7 +81,7 @@ def _load(session, *, auto_run=False, **processors):
         )
         eps.append(_EntryPoint(module))
     with patch('importlib.metadata.entry_points', return_value=eps):
-        session.load_plugins(no_engineering=True)
+        session._load_plugins(PluginsToLoad.ALL_BUT_ENGINEERING)
     assert not session.plugin_health.not_loaded
 
 

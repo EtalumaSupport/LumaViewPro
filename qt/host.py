@@ -53,6 +53,7 @@ from _lumascope.modules import gui_logger, gui_request, live_work
 from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.host_resources import DrawingGpu
+from _lumascope.modules.plugins import PluginsToLoad
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.served import ServedBeside
 from qt.live_view import GL_VERSION_NEEDED
@@ -88,7 +89,7 @@ class HostOptions:
             declared model with none.
         skip_motion: Run no startup motion.
         no_engineering: Leave out the engineering plugin, as if it were
-            not installed (``load_plugins``).
+            not installed (``PluginsToLoad.ALL_BUT_ENGINEERING``).
     """
 
     installation_path: str
@@ -262,6 +263,9 @@ class QtHost:
             outcome_listener=self.presenter.listener,
             on_progress=on_progress,
             drawing_gpu=self._gpu,
+            plugins=(
+                PluginsToLoad.ALL_BUT_ENGINEERING if options.no_engineering else PluginsToLoad.ALL
+            ),
         )
         self.bring_up.add_done_callback(
             lambda done: ScopeSession.post_to_ui(lambda: self._hand_over(done))
@@ -308,12 +312,12 @@ class QtHost:
         )
 
     def _fit(self, session: ScopeSession) -> None:
-        # The plugins first: the engineering plugin's load turns engineering
-        # mode on, which the panels read as they are built, and a plugin may
-        # set the metrics cadence the startup motion's end reads. The
-        # session's close unloads them, as its first step; no plugin widget
-        # lives on this window's thread to be let go of sooner.
-        session.load_plugins(no_engineering=self.options.no_engineering)
+        # The session came up with its plugins loaded: the engineering
+        # plugin's load turns engineering mode on, which the panels read as
+        # they are built. The session's close unloads them, as its first
+        # step; no plugin widget lives on this window's thread to be let go
+        # of sooner.
+        #
         # Every mount is the Kivy window's (its builder answers a Kivy
         # widget), so this window attaches none; a plugin that registered no
         # described panel is named in the log so its author finds why its

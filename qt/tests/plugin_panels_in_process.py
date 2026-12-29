@@ -187,7 +187,7 @@ class _EntryPoint:
 
 def _load(session) -> None:
     """The plugin loaded through the session's own discovery, as pip installs one."""
-    from _lumascope.modules.plugins import PluginSpec
+    from _lumascope.modules.plugins import PluginSpec, PluginsToLoad
 
     module = types.ModuleType(_PLUGIN)
     module.spec = PluginSpec(
@@ -199,7 +199,7 @@ def _load(session) -> None:
     module.register = lambda ctx: ctx.plugins.panels.register(module.spec, panel)
     module.unregister = lambda ctx: None
     with patch('importlib.metadata.entry_points', return_value=[_EntryPoint(module)]):
-        session.load_plugins(no_engineering=True)
+        session._load_plugins(PluginsToLoad.ALL_BUT_ENGINEERING)
 
 
 @pytest.fixture(scope='module')

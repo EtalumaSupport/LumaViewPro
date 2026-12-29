@@ -43,6 +43,10 @@ UPDATING_FIRMWARE: Mapping[Board, str] = MappingProxyType(
     {Board.LED: "Updating the LED board's firmware"}
 )
 
+# The words of the plugins' load, once the scope is configured, in a start
+# whose host asked for plugins.
+LOADING_PLUGINS = 'Loading the plugins'
+
 
 def report_step(
     on_progress: ProgressCallback | None, step: str, *, words: str | None = None
@@ -52,7 +56,7 @@ def report_step(
     The percentage is the share of bring-up's steps already done, not a
     time estimate. Called before the step, on bring-up's own thread; a
     raise from ``on_progress`` is a raise from bring-up. ``words`` names
-    work that runs before ``step`` in only some starts, reported at
+    work beside ``step`` that only some starts do, reported at
     ``step``'s share in place of its words.
     """
     percent = 100 * STEPS.index(step) / len(STEPS)

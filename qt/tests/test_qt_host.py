@@ -697,6 +697,20 @@ def test_a_close_asked_during_bring_up_shows_bring_ups_step_in_the_closing_box()
     assert report['exit'] == 0
 
 
+def test_a_close_asked_while_a_plugin_loads_is_answered_while_it_loads():
+    """The window draws and answers while its plugins load, however long one takes, and the close unloads them."""
+    installation = make_installation(prefix='lvp_qt_close_during_plugin_load_test_')
+    try:
+        done = installation.run_drive('close_during_plugin_load_drive', timeout_s=300)
+        report = drive_report(done, 'CLOSE_DURING_PLUGIN_LOAD_REPORT ')
+    finally:
+        installation.remove()
+    assert report['answered_while_loading'] is True, report
+    assert report['words'] == 'Closing LumaViewPro once the scope is up.\nLoading the plugins'
+    assert report['unregistered'] == 1
+    assert report['exit'] == 0
+
+
 def _close_again(mode: str) -> dict:
     installation = make_installation(prefix='lvp_qt_close_again_test_')
     try:

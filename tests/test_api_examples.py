@@ -1103,6 +1103,7 @@ def test_the_hello_postproc_plugin_writes_its_summary_into_a_full_protocols_fold
     import importlib.util
     from unittest.mock import patch
 
+    from _lumascope.modules.plugins import PluginsToLoad
     from tests.test_composite_run_e2e import headless_settings, open_composite_session
     from tests.test_the_session_hosts_the_plugins import _drain_lane, _EntryPoint, _run_protocol
 
@@ -1112,7 +1113,7 @@ def test_the_hello_postproc_plugin_writes_its_summary_into_a_full_protocols_fold
     spec.loader.exec_module(plugin)
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
         with patch('importlib.metadata.entry_points', return_value=[_EntryPoint(plugin)]):
-            session.load_plugins()
+            session._load_plugins(PluginsToLoad.ALL)
         assert 'hello_postproc' in session.plugins.post_processing.names(), (
             session.plugin_health.not_loaded
         )

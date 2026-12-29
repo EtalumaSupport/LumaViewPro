@@ -289,17 +289,18 @@ def live_objects(tmp_path_factory):
 
     # The reference's `scope` is a session's: a scope reads the labware,
     # offset, turret map, objective and scale bar from its session's settings.
-    session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path_factory.mktemp('live'))), simulate=True
-    )
+    # The namespaces a plugin is handed (`ctx.plugins`) exist once the host
+    # asks for plugins. A stand-in by design: no installed plugin is discovered,
+    # since what is installed in this environment is not what the docs teach.
+    with mock.patch('importlib.metadata.entry_points', return_value=[]):
+        session = ScopeSession.create(
+            complete_settings(live_folder=str(tmp_path_factory.mktemp('live'))),
+            simulate=True,
+            plugins='all',
+        )
     # Homed, so a documented held read of a position resolves to its answer:
     # it refuses on a scope that has not placed its axes.
     session.scope.motion.home()
-    # The namespaces a plugin is handed (`ctx.plugins`) exist once the host
-    # loads plugins. A stand-in by design: no installed plugin is discovered,
-    # since what is installed in this environment is not what the docs teach.
-    with mock.patch('importlib.metadata.entry_points', return_value=[]):
-        session.load_plugins()
     scope = session.scope
     yield {
         'scope': scope,

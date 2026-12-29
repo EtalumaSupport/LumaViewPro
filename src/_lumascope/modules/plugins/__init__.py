@@ -20,9 +20,9 @@ Plugin authors implement:
     def register(ctx): ...
     def unregister(ctx): ...                    # optional
 
-``ctx`` is the ScopeSession hosting the plugin. A host asks its session
-for plugins (``session.load_plugins()``); the session discovers them via
-entry_points group 'lvp.plugins'.
+``ctx`` is the ScopeSession hosting the plugin. A host asks for plugins
+where it brings its session up (``ScopeSession.create``'s ``plugins``); the
+session discovers them via entry_points group 'lvp.plugins'.
 """
 
 from __future__ import annotations
@@ -112,7 +112,22 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # it runs on as its module's PLUGIN_API_LEVEL_NEEDED, a constant and not a
 # PluginSpec field: a host that does not know a field fails the plugin's
 # import with a TypeError, before it can say which LumaViewPro it needs.
-PLUGIN_API_LEVEL = 406
+PLUGIN_API_LEVEL = 407
+
+
+class PluginsToLoad(enum.StrEnum):
+    """Which plugins a host asks its session to load as it brings it up (``ScopeSession.create``'s ``plugins``).
+
+    Attributes:
+        ALL: Every installed plugin, then the built-ins.
+        ALL_BUT_ENGINEERING: For Etaluma's own builds; a caller asks for
+            ``ALL``. Leaves out the installed plugin named
+            ``etaluma_engineering``, unreported, as if it were not
+            installed.
+    """
+
+    ALL = 'all'
+    ALL_BUT_ENGINEERING = 'all_but_engineering'
 
 
 class UIMountPoint(enum.StrEnum):
@@ -1117,7 +1132,7 @@ class PluginRegistry:
     its own with the starter its panels' runs run through.
 
     The session builds it when its host asks for plugins
-    (``ScopeSession.load_plugins``) and loads every installed plugin into
+    (``ScopeSession.create``'s ``plugins``) and loads every installed plugin into
     it; the plugins are unloaded in reverse order when the host asks
     (``ScopeSession.unload_plugins``) or the session shuts down.
     """

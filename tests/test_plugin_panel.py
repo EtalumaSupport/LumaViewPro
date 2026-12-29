@@ -31,7 +31,12 @@ from _lumascope.modules.exceptions import (
     RefusalCause,
     SessionClosingError,
 )
-from _lumascope.modules.plugins import PluginRegistrationError, PluginRegistry, PluginSpec
+from _lumascope.modules.plugins import (
+    PluginRegistrationError,
+    PluginRegistry,
+    PluginsToLoad,
+    PluginSpec,
+)
 from _lumascope.modules.plugins.panel import (
     Check,
     Choice,
@@ -75,7 +80,7 @@ def _load(session, *panels: tuple[str, Panel], unregister: bool = True):
             module.unregister = lambda ctx: None
         eps.append(_EntryPoint(module))
     with patch('importlib.metadata.entry_points', return_value=eps):
-        session.load_plugins(no_engineering=True)
+        session._load_plugins(PluginsToLoad.ALL_BUT_ENGINEERING)
     return session.plugins.panels
 
 
@@ -341,7 +346,7 @@ def test_a_runs_task_declares_no_slow_task_budget(sim_session):
 def test_a_start_after_the_close_began_is_refused_naming_the_run_and_leaves_nothing_live(
     sim_session,
 ):
-    sim_session.load_plugins(no_engineering=True)
+    sim_session._load_plugins(PluginsToLoad.ALL_BUT_ENGINEERING)
     # Registered with no plugin loaded, so the close unloads nothing and the
     # closing refusal is the one that answers.
     run = _Held()

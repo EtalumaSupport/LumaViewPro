@@ -144,7 +144,7 @@ from _lumascope.modules.lumascope_api._constants import (
     refuse_unless_turret_slot,
 )
 from _lumascope.modules.objectives_loader import OBJECTIVE_CONFIRMED_ON_A_TURRET
-from _lumascope.modules.lumascope_api.bring_up import CONFIGURING, report_step
+from _lumascope.modules.lumascope_api.bring_up import CONFIGURING, LOADING_PLUGINS, report_step
 from _lumascope.modules.lumascope_api.illumination import (
     LedBoardIdentity,
     LedState,
@@ -180,7 +180,7 @@ from _lumascope.modules.closed_sets import refuse_unless_offered
 from _lumascope.modules.video_cadence import video_sizing_fps
 import _lumascope.modules.write_size as write_size
 from _lumascope.modules.metrics_logger import ENGINEERING_METRICS_INTERVAL_S, MetricsLogger
-from _lumascope.modules.plugins import PLUGIN_API_LEVEL, PluginRegistry
+from _lumascope.modules.plugins import PLUGIN_API_LEVEL, PluginRegistry, PluginsToLoad
 from _lumascope.modules.python_values import python_values
 from _lumascope.modules.scheduler import Scheduler, ThreadingTimerScheduler
 from _lumascope.modules.settings_saver import SettingsSaver
@@ -2614,6 +2614,7 @@ class ScopeSession:
         settings_file: FilePath | None = None,
         on_progress: ProgressCallback | None = None,
         drawing_gpu: DrawingGpu | None = None,
+        plugins: PluginsToLoad | None = None,
     ) -> 'ScopeSession':
         """Build a session and bring its scope up.
 
@@ -2661,7 +2662,7 @@ class ScopeSession:
                 from ``settings['simulator_firmware']``, the LED board's
                 from ``settings['simulator_led_firmware']``).
             engineering_mode: The session's engineering mode to begin with;
-                a plugin may turn it on when the host loads plugins.
+                a plugin may turn it on as it loads (``plugins``).
             simulated_scope: The scope a simulated session is built as and the
                 faults it shows from bring-up on (``SimulatedScope``, the
                 simulator surface's); None (the default) is the declared
@@ -2685,7 +2686,8 @@ class ScopeSession:
             on_progress: Told before each of bring-up's steps (each part
                 connected, then the scope configured), with the share of
                 the steps already done, and the step's words: 0, 25, 50 and
-                75 for the four steps, since each is told as it begins; no
+                75 for the four steps, since each is told as it begins, the
+                plugins' load (``plugins``) at 75 too; no
                 100 is told, as this call's return is bring-up's end. On
                 this call's thread, so a caller running this off its UI
                 thread can say what bring-up is doing. A raise from it is a
@@ -2698,6 +2700,13 @@ class ScopeSession:
                 the startup reading judges it against the discrete GPU of a
                 PC Windows types as hybrid. None (the default) for a host with no
                 window: nothing drawn is judged.
+            plugins: The plugins to load into the session, once its scope is
+                up and before this returns (``PluginsToLoad``): the installed
+                ones, then the built-ins. Each plugin's ``register`` is
+                handed the session as its ctx, on this call's thread. A
+                plugin that does not load is reported and the rest load;
+                ``plugin_health`` keeps why. None (the default) loads none,
+                and the session has none (``session.plugins`` is None).
 
         Raises:
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
@@ -2777,6 +2786,7 @@ class ScopeSession:
             outcome_listener=outcome_listener,
             on_progress=on_progress,
             drawing_gpu=drawing_gpu,
+            plugins=plugins,
         )
 
     @staticmethod
@@ -2816,6 +2826,7 @@ class ScopeSession:
         outcome_listener: Callable[['Notification'], None] | None,
         on_progress: ProgressCallback | None,
         drawing_gpu: DrawingGpu | None,
+        plugins: PluginsToLoad | None,
     ) -> 'ScopeSession':
         """``create``'s bring-up, from what ``source`` gives for the installation's root.
 
@@ -2972,13 +2983,16 @@ class ScopeSession:
             if simulated_scope.file_stall is not None:
                 session._hold_the_file_lane(simulated_scope.file_stall)
             _tell_stored_replacements(replaced)
+            # Past every refusal the GUI's fallback create follows, so that
+            # create still has it, and before the plugins, which may read it.
+            session._firmware_updates_at_start = take_updates_at_start()
+            if plugins is not None:
+                report_step(on_progress, CONFIGURING, words=LOADING_PLUGINS)
+                session._load_plugins(plugins)
             # Last, so a factory that raises has no saver for its teardown's
             # close to save through: a failed create writes no file.
             if settings_file is not None:
                 session._start_saving_to(settings_file)
-            # Taken by the create that returns a session, so the GUI's
-            # fallback create after a refused first one still has it.
-            session._firmware_updates_at_start = take_updates_at_start()
         except BaseException as raised:
             # Before the teardown, which takes back the listeners that hear it.
             # The raise is reported here, once, so every host's listener and
@@ -3022,6 +3036,7 @@ class ScopeSession:
         settings_file: FilePath | None = None,
         on_progress: ProgressCallback | None = None,
         drawing_gpu: DrawingGpu | None = None,
+        plugins: PluginsToLoad | None = None,
     ) -> 'Operation[ScopeSession]':
         """Start a window's bring-up; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
@@ -3062,7 +3077,8 @@ class ScopeSession:
         what bring-up had started is torn down, with no settings file
         written. A stop after bring-up's last step changes nothing: the
         operation settles with the session, which the caller then closes
-        (``shutdown()``), as a stop only asks.
+        (``shutdown()``), as a stop only asks. The plugins' load is one step:
+        a stop during it is one after the last step, once the load ends.
 
         Args:
             settings: As ``create``'s; None (the default) is the
@@ -3081,6 +3097,9 @@ class ScopeSession:
                 0 again for the defaults' bring-up; a step after ``stop()``
                 is not told.
             drawing_gpu: As ``create``'s.
+            plugins: As ``create``'s, each ``register`` called on the
+                bring-up thread, so a window draws and answers while they
+                load.
 
         Raises:
             UiDispatcherNotSetError: ``'no_ui_dispatcher'``, no UI thread
@@ -3116,6 +3135,7 @@ class ScopeSession:
                 outcome_listener=outcome_listener,
                 on_progress=progress,
                 drawing_gpu=drawing_gpu,
+                plugins=plugins,
             )
 
         def refused_now(refusal: Exception) -> None:
@@ -8127,7 +8147,7 @@ class ScopeSession:
     def plugin_health(self) -> 'PluginHealth | None':
         """The loaded plugins, the ones that did not load, and their runtime errors.
 
-        None on a session whose host never asked for plugins (``load_plugins``).
+        None on a session brought up with no plugins asked for (``create``'s ``plugins``).
 
         Raises:
             Nothing.
@@ -8139,7 +8159,7 @@ class ScopeSession:
     def plugins(self) -> 'PluginRegistry | None':
         """The plugin contract: the namespaces a plugin registers into, as ``ctx.plugins``.
 
-        None until the host asks for plugins (``load_plugins``).
+        None on a session brought up with no plugins asked for (``create``'s ``plugins``).
 
         Raises:
             Nothing.
@@ -8148,13 +8168,18 @@ class ScopeSession:
 
     @api(in_process=True)
     def load_plugins(self, *, no_engineering: bool = False) -> None:
-        """Load the installed plugins and the built-ins into this session.
+        """Deprecated, removed in 5.0.0: load the installed plugins and the built-ins into this session.
 
-        The host's one call to have plugins; a session it is never made on
-        has none. Each plugin's ``register`` is handed this session as its
+        Ask for them where the session is brought up instead: ``create``'s
+        and ``start_window_bring_up``'s ``plugins``. Called on a window's UI
+        thread, this holds the window until every plugin has loaded. Until
+        its removal it works as it did in 4.0, and each call gives a
+        ``FutureWarning``.
+
+        Each plugin's ``register`` is handed this session as its
         ctx. A plugin that does not load is reported and the rest load;
         nothing here raises for a plugin.
-        Call it once, after ``create``.
+        Call it once, after ``create``, on a session brought up with none.
 
         Args:
             no_engineering: For Etaluma's own builds; a caller leaves it
@@ -8166,10 +8191,26 @@ class ScopeSession:
             AlreadyStartedError: ``'plugins_loaded'``, this session already
                 loaded its plugins. Still a ``RuntimeError``.
         """
+        # Level 3 is the caller's own line: this body, then the ``@api``
+        # wrapper, stand between.
+        warnings.warn(
+            'ScopeSession.load_plugins is deprecated and is removed in 5.0.0: ask for the '
+            "plugins at the session's bring-up, ScopeSession.create(..., plugins='all').",
+            FutureWarning,
+            stacklevel=3,
+        )
+        self._load_plugins(
+            PluginsToLoad.ALL_BUT_ENGINEERING if no_engineering else PluginsToLoad.ALL
+        )
+
+    def _load_plugins(self, plugins: PluginsToLoad) -> None:
+        """Load ``plugins`` into this session, handed to each as its ctx; once."""
         version, _build_timestamp = path_utils.read_version()
         if self._plugins is None:
             self._plugins = PluginRegistry(self.scope, run_starter=self._start_plugin_run)
-        self._plugins.load(self, version, no_engineering=no_engineering)
+        self._plugins.load(
+            self, version, no_engineering=plugins == PluginsToLoad.ALL_BUT_ENGINEERING
+        )
 
     @api(in_process=True)
     def unload_plugins(self) -> None:

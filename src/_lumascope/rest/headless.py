@@ -2,8 +2,8 @@
 """The headless REST server, run as ``python -m lumascope.rest [--simulate] [--installation FOLDER]``.
 
 Brings the scope up as the GUI does -- the single-instance lock, the
-prepared settings, ``ScopeSession.create``, the startup motion, the
-plugins, the metrics -- and serves the declared API through
+prepared settings, ``ScopeSession.create`` with the plugins, the startup
+motion, the metrics -- and serves the declared API through
 ``_lumascope.rest.server.build_server`` on ``rest_api.address`` and ``rest_api.port``
 (shipped ``127.0.0.1:8000``, this computer only). ``--installation`` names
 the installation folder it runs on, its ``data/`` the settings and the
@@ -95,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     # loaded the whole API, the server's dependencies with it, before this runs.
     from _lumascope.modules.exceptions import CatalogNameRefusedError, RestServerNotStartedError
     from _lumascope.modules.notification_center import notifications
+    from _lumascope.modules.plugins import PluginsToLoad
     from _lumascope.modules.scope_session import ScopeSession
     from _lumascope.modules.settings_init import SettingsFileError
     from _lumascope.rest.server import build_server
@@ -119,6 +120,7 @@ def main(argv: list[str] | None = None) -> int:
             settings=settings,
             installation_path=str(installation_path),
             simulate=args.simulate,
+            plugins=PluginsToLoad.ALL,
             settings_file=(
                 None if args.simulate else ScopeSession.user_settings_file(installation_path)
             ),
@@ -135,10 +137,6 @@ def main(argv: list[str] | None = None) -> int:
             print(e, file=sys.stderr)
             _close(session)
             return 1
-        # Before the motion, whose end starts the metrics at the cadence the
-        # session reads then: a plugin that turns engineering mode on has
-        # done it first.
-        session.load_plugins()
         # A failed home is reported and the motion ends; the server still
         # serves, so a client can home again.
         session.startup_motion()

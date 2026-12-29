@@ -92,10 +92,11 @@ class _BrokenEntryPoint:
 
 
 def test_a_plugin_that_did_not_load_is_in_the_zip(tmp_path):
-    session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
+    with patch('importlib.metadata.entry_points', return_value=[_BrokenEntryPoint()]):
+        session = ScopeSession.create(
+            complete_settings(live_folder=str(tmp_path)), simulate=True, plugins='all'
+        )
     try:
-        with patch('importlib.metadata.entry_points', return_value=[_BrokenEntryPoint()]):
-            session.load_plugins()
         saved = session.make_logs_zip(output_dir=tmp_path / 'out')
     finally:
         session.shutdown()

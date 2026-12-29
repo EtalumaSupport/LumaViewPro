@@ -21,6 +21,7 @@ import datetime
 import os
 import threading
 import types
+import warnings
 from unittest.mock import patch
 
 import pandas as pd
@@ -30,8 +31,14 @@ from _lumascope.modules.exceptions import ProtocolRunRefusedError
 
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules.caller import Caller
+from _lumascope.modules.live_work import SessionLifecycle
 import _lumascope.modules.stack_builder as stack_builder
-from _lumascope.modules.plugins import ENGINEERING_PLUGIN, PluginSpec, ProcessorResult
+from _lumascope.modules.plugins import (
+    ENGINEERING_PLUGIN,
+    PluginsToLoad,
+    PluginSpec,
+    ProcessorResult,
+)
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.scope_session import ScopeSession
 from tests.test_a_late_write_records_its_frame import _step
@@ -80,7 +87,7 @@ def _plugin(name, *, processor=None, auto_run=False, on_register=None):
 
 def _load(session, *modules):
     with patch('importlib.metadata.entry_points', return_value=[_EntryPoint(m) for m in modules]):
-        session.load_plugins()
+        session._load_plugins(PluginsToLoad.ALL)
 
 
 def _recording_processor():
@@ -456,8 +463,7 @@ class TestOneEngineeringMode:
 
 class TestNoEngineering:
     def test_the_engineering_plugin_is_left_out_as_if_not_installed(self, tmp_path):
-        """A host that loads its plugins with no_engineering never imports the engineering
-        plugin: no version check, no register, no report, nothing in health;
+        """A host that asks for all but the engineering plugin never imports it: no version check, no register, no report, nothing in health;
         another installed plugin still loads."""
         imported = []
 
@@ -471,15 +477,15 @@ class TestNoEngineering:
         heard = []
         live = tmp_path / 'live'
         live.mkdir()
-        session = ScopeSession.create(
-            complete_settings(live_folder=str(live)),
-            simulate=True,
-            outcome_listener=heard.append,
-        )
+        entry_points = [_Imported(engineering), _Imported(other)]
+        with patch('importlib.metadata.entry_points', return_value=entry_points):
+            session = ScopeSession.create(
+                complete_settings(live_folder=str(live)),
+                simulate=True,
+                outcome_listener=heard.append,
+                plugins=PluginsToLoad.ALL_BUT_ENGINEERING,
+            )
         try:
-            entry_points = [_Imported(engineering), _Imported(other)]
-            with patch('importlib.metadata.entry_points', return_value=entry_points):
-                session.load_plugins(no_engineering=True)
             health = session.plugin_health
             named = [s.name for ns in health.namespaces for s in ns.loaded]
             named += [p.name for p in session.plugins.not_loaded()]
@@ -490,6 +496,96 @@ class TestNoEngineering:
             assert other.calls == [('register', session)]
         finally:
             session.shutdown()
+
+
+def _discovering(*modules):
+    return patch('importlib.metadata.entry_points', return_value=[_EntryPoint(m) for m in modules])
+
+
+class TestPluginsAskedForAtBringUp:
+    def test_create_returns_with_them_loaded_after_the_scope_is_up(self, tmp_path):
+        found_up = []
+        plugin = _plugin(
+            'asked',
+            on_register=lambda ctx: found_up.append(ctx.scope.motion.axis_limits('Z').max_um > 0),
+        )
+        steps = []
+
+        with _discovering(plugin):
+            session = ScopeSession.create(
+                complete_settings(live_folder=str(tmp_path)),
+                simulate=True,
+                plugins='all',
+                on_progress=lambda percent, step: steps.append((percent, step)),
+            )
+        try:
+            assert plugin.calls == [('register', session)]
+            assert found_up == [True]
+            assert steps[-1] == (75.0, 'Loading the plugins'), steps
+        finally:
+            session.shutdown()
+
+    def test_a_session_nobody_asked_plugins_for_has_none(self, tmp_path):
+        plugin = _plugin('unasked')
+
+        with _discovering(plugin):
+            session = ScopeSession.create(
+                complete_settings(live_folder=str(tmp_path)), simulate=True
+            )
+        try:
+            assert session.plugins is None
+            assert plugin.calls == []
+        finally:
+            session.shutdown()
+
+    def test_a_raise_no_plugin_catch_takes_closes_the_session_and_writes_no_settings_file(
+        self, tmp_path
+    ):
+        """A plugin that ends the program as it loads: the one loaded before it is unloaded, and
+        the settings file is not written, as for any create that raises."""
+
+        def exits(_ctx):
+            raise SystemExit(3)
+
+        loaded = _plugin('loaded')
+        settings_file = tmp_path / 'current.json'
+
+        with (
+            _discovering(loaded, _plugin('exits', on_register=exits)),
+            pytest.raises(SystemExit),
+        ):
+            ScopeSession.create(
+                complete_settings(live_folder=str(tmp_path)),
+                simulate=True,
+                settings_file=str(settings_file),
+                plugins='all',
+            )
+
+        (_, session), (last, _) = loaded.calls
+        assert last == 'unregister'
+        assert session.live_work.lifecycle == SessionLifecycle.CLOSED
+        assert not settings_file.exists()
+
+
+class TestTheDeprecatedLoadPlugins:
+    def test_it_still_loads_them_and_warns_at_its_callers_line(self, tmp_path):
+        plugin = _plugin('by_the_old_call')
+        session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
+        try:
+            with _discovering(plugin), pytest.warns(FutureWarning, match='5.0.0') as warned:
+                session.load_plugins()
+            assert plugin.calls == [('register', session)]
+            assert [w.filename for w in warned] == [__file__]
+        finally:
+            session.shutdown()
+
+    def test_a_bring_up_that_loads_them_warns_nobody(self, tmp_path):
+        with _discovering(), warnings.catch_warnings():
+            warnings.simplefilter('error', FutureWarning)
+            session = ScopeSession.create(
+                complete_settings(live_folder=str(tmp_path)), simulate=True, plugins='all'
+            )
+        session.shutdown()
 
 
 def test_a_session_loads_its_plugins_once(tmp_path):

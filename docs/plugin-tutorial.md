@@ -252,12 +252,12 @@ A single scan, an autofocus or a z-stack is handed to no processor
 ## Testing your plugin
 
 A test loads your plugin as LumaViewPro does: a session on the simulated
-scope's `fast` tier, then `session.load_plugins()`, which finds your plugin by
+scope's `fast` tier, created with `plugins="all"`, which finds your plugin by
 its entry point, reads its `spec`, checks `requires_lvp_version` and
 `PLUGIN_API_LEVEL_NEEDED`, and calls
 your `register` with the session. So install the plugin first
 (`pip install -e`, [Project layout and registration](#project-layout-and-registration)).
-`load_plugins` loads every other plugin installed in that Python too, and the
+`"all"` loads every other plugin installed in that Python too, and the
 built-ins. A plugin that does not load is not raised: the test reads why in
 `session.plugin_health.not_loaded`. The session's settings are the shipped
 ones, and nothing it writes is saved ([the simulator's
@@ -285,9 +285,9 @@ def session(tmp_path):
     session = ScopeSession.create(
         {"simulator_tier": "fast", "live_folder": str(tmp_path / "capture")},
         simulate=True,
+        plugins="all",
     )
     try:
-        session.load_plugins()
         yield session
     finally:
         session.shutdown()
@@ -534,9 +534,9 @@ def session(tmp_path):
     session = ScopeSession.create(
         {"simulator_tier": "fast", "live_folder": str(tmp_path / "capture")},
         simulate=True,
+        plugins="all",
     )
     try:
-        session.load_plugins()
         yield session
     finally:
         session.shutdown()
@@ -725,9 +725,9 @@ def session(tmp_path):
     session = ScopeSession.create(
         {"simulator_tier": "fast", "live_folder": str(tmp_path / "capture")},
         simulate=True,
+        plugins="all",
     )
     try:
-        session.load_plugins()
         yield session
     finally:
         session.shutdown()
@@ -781,9 +781,14 @@ def test_a_box_holding_no_number_is_refused_before_the_run(session):
 
 ### Load
 
-A host asks its session for plugins with `session.load_plugins()`;
-LumaViewPro does at startup. A script's or a test's session that never
-asks has none: `session.plugins` is None until `load_plugins()`. For each entry point in `lvp.plugins`, and then for each
+A host asks for plugins where it brings its session up,
+`ScopeSession.create(..., plugins="all")` or a window's
+`start_window_bring_up(..., plugins="all")`; LumaViewPro does at startup. A
+script's or a test's session created without it has none: `session.plugins`
+is None. They load once the scope is up, on bring-up's own thread, which in a
+window is never the UI thread, so `register` builds no widget.
+`session.load_plugins()`, the call that did this in 4.0, is deprecated: it
+works through 4.x with a `FutureWarning` and is removed in 5.0.0. For each entry point in `lvp.plugins`, and then for each
 built-in:
 
 1. Import the module. Import failure -> not loaded.
