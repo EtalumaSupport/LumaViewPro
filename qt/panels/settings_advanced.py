@@ -6,18 +6,22 @@ Camera / Protocol sections, in a non-modal dialog opened from the settings
 panel or Settings... in the macOS application menu. A row the attached hardware lacks is hidden,
 read from the scope's capabilities: the low-noise modes where the camera
 answered it has none, acceleration and the stage rows with no XY stage,
-stimulation with no firmware stimulation.
+stimulation with no firmware stimulation, each fan the motor board does not
+drive.
 
 Each row shows what is stored, read again at each redraw, and a change
 goes to its writer: ``set_setting`` for a plain setting, the camera's
 members for the low-noise modes, the session's for the model and the
 acceleration limit. Slider travel is the store's range, for display; the
 store or the member judges what is written and the redraw shows what it
-kept.
+kept. The fans' rows alone show no stored value: they show what the board
+says the fans are doing, from the session's fan watch, which runs while the
+dialog is open.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
@@ -34,6 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from _lumascope.lib.fans import PWM_PERCENT_RANGE, Fan, FanSpeed
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
@@ -55,6 +60,8 @@ from qt.widths import TextBox
 
 if TYPE_CHECKING:
     from _lumascope.rest.served import ServedBeside
+    from _lumascope.modules.lumascope_api.motion import FanState
+    from _lumascope.modules.operation import Operation
     from lumascope import SettingsChanged
 
 
@@ -91,6 +98,155 @@ class _CapSlider(QWidget):
         self.value_label.setText(self._words(self.slider.value()))
 
 
+# The on/off fan's speeds as its picker names them, in its order.
+_FAN_SPEED_WORDS = {FanSpeed.HIGH: 'High', FanSpeed.LOW: 'Low', FanSpeed.OFF: 'Off'}
+
+
+def tachometer_words(state: FanState | None, shared: bool | None) -> str:
+    """The tachometer as the board counts it: a speed for one fan, and only whether pulses arrive for two sharing its line."""
+    if state is None:
+        return '--'
+    if shared:
+        return 'Pulses arriving' if state.tachometer_rpm else 'No pulses'
+    return f'{state.tachometer_rpm} rpm'
+
+
+class _FanRows:
+    """The on/off fan's picker, the PWM fan's slider and the tachometer, as the board states them while watched.
+
+    ``open`` starts the session's fan watch and ``close`` stops it. A set
+    starts a new watch once it is answered, taken or refused, so the board
+    is read at once rather than at the running watch's next second. A
+    control the person is moving, or whose set is not answered yet, is left
+    as they put it: a read made before the set would put it back.
+    """
+
+    def __init__(self, session: ScopeSession) -> None:
+        self._session = session
+        self._open = False
+        self._sets_out = 0
+        self._state: FanState | None = None
+        # The request that started the running watch, and the mark its answers
+        # carry: one from a watch since replaced or stopped is not shown.
+        self._request: Operation | None = None
+        self._mark: object = None
+
+        self.on_off = QComboBox()
+        self.on_off.addItems(list(_FAN_SPEED_WORDS.values()))
+        self.on_off.setPlaceholderText('--')
+        self.on_off.activated.connect(self._speed_picked)
+        self.pwm = QWidget()
+        row = QHBoxLayout(self.pwm)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.pwm_slider = ArmedSlider(Qt.Orientation.Horizontal)
+        self.pwm_slider.setRange(*PWM_PERCENT_RANGE)
+        self.pwm_slider.set_by_hand.connect(self._percent_released)
+        self.pwm_value = QLabel()
+        self.pwm_value.setMinimumWidth(32)
+        self.pwm_slider.valueChanged.connect(lambda v: self.pwm_value.setText(str(v)))
+        row.addWidget(self.pwm_slider, 1)
+        row.addWidget(self.pwm_value)
+        self.tachometer = QLabel()
+        self._draw()
+
+    def open(self) -> None:
+        self._open = True
+        self._watch()
+
+    def close(self) -> None:
+        self._open = False
+        self._stop()
+
+    def show_fitted(self) -> None:
+        """Show a row for each fan the unit has: none where it has none, or its fans are not known."""
+        fitted = self._session.scope.capabilities.fans or ()
+        show_row(self.on_off, Fan.ON_OFF in fitted)
+        show_row(self.pwm, Fan.PWM in fitted)
+        show_row(self.tachometer, bool(fitted))
+
+    # ---- the watch ----
+
+    def _watch(self) -> None:
+        self._stop()
+        session = self._session
+        if not session.scope.capabilities.fans:
+            return
+        self._mark = mark = object()
+        # Not drawn until the watch answers or its start fails.
+        self._state = None
+
+        def shown(state: FanState | None) -> None:
+            ScopeSession.post_state_to_ui((mark, 'fans'), lambda: self._answered(mark, state))
+
+        def start() -> Operation[None]:
+            watch = session.start_fan_watch(shown)
+            watch.add_done_callback(lambda _ended: shown(None))
+            return watch
+
+        # On the diagnostics executor, never the motion lane, which a home
+        # holds: the read answers off the lane, and the window does not wait
+        # on the board's exchange.
+        self._request = gui_request.submit_reported(
+            start, self._draw, 'FAN_WATCH', lane=session.executor_bundle.diagnostics_executor
+        )
+
+    def _stop(self) -> None:
+        request, self._request, self._mark = self._request, None, None
+        if request is not None:
+            request.stop()
+
+    def _answered(self, mark: object, state: FanState | None) -> None:
+        if mark is self._mark:
+            self._state = state
+            self._draw()
+
+    # ---- what a person does ----
+
+    def _speed_picked(self, index: int) -> None:
+        speed, word = list(_FAN_SPEED_WORDS.items())[index]
+        gui_logger.select('ON_OFF_FAN', word)
+        motion = self._session.scope.motion
+        self._set(lambda: motion.set_on_off_fan(speed), 'ON_OFF_FAN')
+
+    def _percent_released(self) -> None:
+        pct = self.pwm_slider.value()
+        gui_logger.slider('PWM_FAN_PCT', pct)
+        motion = self._session.scope.motion
+        self._set(lambda: motion.set_pwm_fan_pct(pct), 'PWM_FAN_PCT')
+
+    def _set(self, call: Callable[[], object], label: str) -> None:
+        self._sets_out += 1
+        gui_request.submit_reported(
+            call, self._set_answered, label, lane=self._session.motion_executor
+        )
+
+    def _set_answered(self) -> None:
+        self._sets_out -= 1
+        if self._open and not self._sets_out:
+            self._watch()
+
+    # ---- drawing ----
+
+    def _draw(self) -> None:
+        state = self._state
+        shared = self._session.scope.capabilities.tachometer_shared
+        self.tachometer.setText(tachometer_words(state, shared))
+        if self._sets_out:
+            return
+        speed = None if state is None else state.on_off_fan
+        self.on_off.setCurrentIndex(-1 if speed is None else list(_FAN_SPEED_WORDS).index(speed))
+        if self.pwm_slider.isSliderDown():
+            return
+        pct = None if state is None else state.pwm_fan_pct
+        if pct is None:
+            self.pwm_value.setText('--')
+            return
+        self.pwm_slider.blockSignals(True)
+        self.pwm_slider.setValue(pct)
+        self.pwm_slider.blockSignals(False)
+        self.pwm_value.setText(str(pct))
+
+
 class AdvancedSettingsDialog(QDialog):
     """The dialog; ``redraw`` shows every row's stored value and the hardware's gates."""
 
@@ -102,6 +258,7 @@ class AdvancedSettingsDialog(QDialog):
         self.setModal(False)
         self.setMinimumWidth(460)
         self._rows = SettingRows(session, self.redraw)
+        self._fans = _FanRows(session)
         self._models: list[str] = []
         self._hearing = False
 
@@ -156,6 +313,25 @@ class AdvancedSettingsDialog(QDialog):
             form, 'Acceleration max (%)', 'Maximum acceleration percentage for the X-Y stage', accel
         )
         self._accel_row = accel
+        for text, tip, field in (
+            (
+                'On/off fan',
+                'The fan that cools the electronics: high, low or off.\n'
+                'Kept, and set again at each start.',
+                self._fans.on_off,
+            ),
+            (
+                'PWM fan (%)',
+                'The speed of the fan that cools the electronics.\nKept, and set again at each start.',
+                self._fans.pwm,
+            ),
+            (
+                'Fan tachometer',
+                'What the motor controller counts from the fans, read once a second',
+                self._fans.tachometer,
+            ),
+        ):
+            self._labeled(form, text, tip, field)
         for row in GENERAL_ROWS:
             self._labeled(form, row.text, row.tip, self._rows.widget(row))
         self._labeled(
@@ -251,6 +427,7 @@ class AdvancedSettingsDialog(QDialog):
             self._hearing = True
             self.session.add_settings_listener(self._settings_changed)
             self.session.add_status_listener(self._status_edge)
+            self._fans.open()
         self.redraw()
         super().showEvent(event)
 
@@ -259,6 +436,7 @@ class AdvancedSettingsDialog(QDialog):
             self._hearing = False
             self.session.remove_settings_listener(self._settings_changed)
             self.session.remove_status_listener(self._status_edge)
+            self._fans.close()
         gui_logger.dialog_closed('Advanced Settings')
 
     def _settings_changed(self, changed: SettingsChanged) -> None:
@@ -397,6 +575,8 @@ class AdvancedSettingsDialog(QDialog):
         self._accel_slider.blockSignals(False)
         if not self._accel_text.isModified():
             self._accel_text.setText(str(session.acceleration_limit_pct))
+
+        self._fans.show_fitted()
 
         stim = caps.has_firmware_stim
         show_row(self._rows.widget(STIMULATION_ROW), stim)
