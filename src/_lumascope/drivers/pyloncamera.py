@@ -182,50 +182,34 @@ _EMULATOR_DEVICE_CLASS = 'BaslerCamEmu'
 
 # Pylon SDK error code returned by grabResult.GetErrorCode() when a
 # buffer is cancelled by StopGrabbing in flight. Value 0xE2000102.
-# USB3-Vision transport namespace (high byte 0xE2). Per Basler
-# stream-grabber-parameters.html the transport split is "0xE1000014
-# on GigE cameras and 0xE2000212 on USB 3.0 cameras"; on GigE the
-# cancel code may differ. pypylon does not expose this as a named
-# constant; if a future version adds pylon.GENERIC_BUFFER_CANCELED
-# or similar, replace this.
+# USB3-Vision transport namespace (high byte 0xE2); on GigE the cancel
+# code may differ, as other codes do (Basler stream-grabber-parameters).
+# pypylon does not expose this as a named constant.
 _PYLON_ERR_BUFFER_CANCELED = 3791651074
 
 # Camera-side FIFO overflow: payload dropped before transmission because
-# the host stalled long enough that the camera's internal buffer filled.
-# In AF-heavy protocols, SetValue for gain/exposure inside an AF cycle
-# stalls the host briefly; with MaxNumBuffer at its default the camera-
-# side FIFO can overflow during the stall. The next frame is invalidated
-# via frame_validity, so consumers already wait for a clean frame -- the
-# dropped frame is one the AF runner would have rejected anyway.
-# Value 0xE2000212 (decimal 3791651346) -- the USB3-Vision payload-discard
-# code per Basler's stream-grabber-parameters.html, bench-confirmed on a
-# daA3840 dart. (Earlier this read 0xE2050012, a value no hardware emits,
-# so the benign branch below never matched and every camera-side discard
-# fell through to the generic path: logged as a WARNING and counted toward
-# MAX_CONSECUTIVE_FAILURES.)
+# the host stalled long enough that the camera's internal buffer filled,
+# as SetValue for gain/exposure inside an AF cycle can do. The next frame
+# is invalidated via frame_validity, so consumers already wait for a clean
+# frame -- the dropped frame is one the AF runner would have rejected
+# anyway. The USB3-Vision payload-discard code per Basler's
+# stream-grabber-parameters, bench-confirmed on a daA3840 dart.
 _PYLON_ERR_PAYLOAD_DISCARDED = 0xE2000212
 
 # Device-not-found: USB-Vision transport returns this when the device
 # handle no longer resolves on the bus (cable unplug, USB hub power
-# loss, OS-level device removal). Bench-witnessed value 433 (decimal,
-# from the LVP_Logbumped.wire bench session): "A device which does not
-# exist was specified". Cascade rate observed at ~100+ events in <2s
-# after disconnect, which would take ~4.3s to trip the slow-path
-# MAX_CONSECUTIVE_FAILURES auto-disconnect (128 frames at 30fps). Fast
-# classification short-circuits the cascade so the disconnect surfaces
-# in 1 frame instead of 128, and the user notification (driven by
-# _mark_disconnected -> API layer) fires immediately
-# instead of 4 seconds late behind a wall of WARNING log lines.
+# loss, OS-level device removal): "A device which does not exist was
+# specified". 100 or more arrive within 2 s of a disconnect, so the first
+# one marks the removal and the user is told at once, where waiting for
+# MAX_CONSECUTIVE_FAILURES would take about 4 s of WARNING lines.
 _PYLON_ERR_DEVICE_NOT_FOUND = 433
 
 
 # MaxNumBuffer applied by connect()'s init_camera_config(). 10 is the pylon SDK /
-# Pylon Viewer default. A 3-buffer cap was tried to cut RAM, but on a slow
-# host the small pool let the grab worker fall behind under CPU load: the
-# camera discarded payloads ("bandwidth insufficient") and, once the
-# matching grab-result pool filled, dropped the connection entirely. More
-# buffers absorb the host stall for a few MB of RAM; revisit under a RAM /
-# buffer-reuse audit. connect() is the node's one writer: the InstantCamera
+# Pylon Viewer default. With 3 buffers a slow host's grab worker fell behind
+# under CPU load: the camera discarded payloads ("bandwidth insufficient")
+# and then dropped the connection. More buffers absorb the host stall for a
+# few MB of RAM. connect() is the node's one writer: the InstantCamera
 # node goes read-only once grabbing has begun, so it is set with the grab
 # stopped, after the start gate stops the auto-start.
 _DEFAULT_MAX_NUM_BUFFER = 10
@@ -287,14 +271,10 @@ class PylonCamera(NamedNodeCamera):
 
         super().__init__()
 
-    # _mark_disconnected() inherited from Camera base class
-
-    # _schedule_async_teardown() inherited from Camera: the Pylon callback
-    # thread must never call StopGrabbing on itself -- it deadlocks or aborts
-    # natively (pypylon issue #225) -- so OnImageGrabbed and the removal
-    # callback hand the teardown to the base's thread. disconnect() then runs
-    # stop_grabbing -> wait_for_acquisition_idle -> Close -> DetachDevice ->
-    # DestroyDevice, each independently guarded.
+    # The Pylon callback thread must never call StopGrabbing on itself -- it
+    # deadlocks or aborts natively (pypylon issue #225) -- so OnImageGrabbed
+    # and the removal callback hand the teardown to the base's thread
+    # (Camera._schedule_async_teardown).
 
     def _query_dynamic_capabilities(self):
         """Query the Pylon SDK for the camera's formats and pixel pitch, and log its ranges."""
@@ -435,7 +415,7 @@ class PylonCamera(NamedNodeCamera):
                     # Drain in-flight frames after StopGrabbing before releasing
                     # the device handle (Basler `acquisition-status.html`). Bounded.
                     self._wait_for_acquisition_idle(timeout_s=2.0)
-                    # Stage B worker stop AFTER stop_grabbing + idle-wait
+                    # The worker stops AFTER stop_grabbing + idle-wait
                     # (so SDK has stopped firing callbacks and in-flight
                     # frames have drained from the SDK side) and BEFORE
                     # Close() / DetachDevice() / DestroyDevice() (so the
@@ -444,11 +424,6 @@ class PylonCamera(NamedNodeCamera):
                     # this order silently drops grabResults without release
                     # per `class_pylon_1_1_c_grab_result_ptr.html`.
                     worker_ended = self._stop_image_grab_worker()
-                    # Each teardown step is independently guarded so a failure on
-                    # one (e.g. Close on an already-removed device) does not
-                    # prevent the others from running. The behaviour the caller
-                    # expects after disconnect() returns is "self.active is None"
-                    # regardless of whether the SDK calls themselves succeeded.
                     # A removal latched since the check at entry -- during the
                     # StopGrabbing or the idle wait -- is asked again here, so
                     # Close() never meets a handle marked removed.
@@ -525,17 +500,13 @@ class PylonCamera(NamedNodeCamera):
             # repopulates it via init_camera_config -> set_pixel_format.
             self._pixel_format_cache = None
 
-    # __del__() inherited from Camera base class
-
     # Periodic Pylon SDK statistics + thread-count daemon poller.
     # No-op when profile_trace_enabled is false in settings.json.
     #
     # 5.0s interval: long enough that CPU + trace-CSV row volume stay
     # negligible during a multi-hour bench run; short enough that
     # under-run / missed-frame / resync transitions land in the same
-    # row their root cause did. Falsify: if an event class shows up
-    # in the user log faster than the poller can catch the underlying
-    # counter delta, drop the interval.
+    # row their root cause did.
     _STATS_POLLER_INTERVAL_S = 5.0
     _UNDERRUN_NODE_NAME = 'Statistic_Buffer_Underrun_Count'
     _RESYNC_NODE_NAME = 'Statistic_Resynchronization_Count'
@@ -550,26 +521,17 @@ class PylonCamera(NamedNodeCamera):
     def _start_stats_poller(self):
         if not profile_trace.ENABLE_PROFILE_TRACE:
             return
-        # Active poller cleanup before fresh start. Naive code that
-        # returns early on existing.is_alive() loses the poller across
-        # rapid stop/start_grabbing cycles: between _stop_stats_poller
-        # setting the event and the daemon thread actually exiting, a
-        # fresh start_grabbing skips starting a new poller, then the
-        # old thread exits on its already-set event -- leaving no
-        # poller running. Actively join the prior thread (with bounded
-        # timeout) before starting a new one. Idempotent if no prior
-        # poller.
+        # The prior thread is joined, not just checked for: one already told
+        # to stop is still alive for a moment, and returning early for it
+        # would leave no poller running once it exits.
         existing = getattr(self, '_stats_poller_thread', None)
         existing_ev = getattr(self, '_stats_poller_stop', None)
         if existing is not None and existing.is_alive():
             if existing_ev is not None:
                 existing_ev.set()
-            # 10.0s is far more than the ~5s _STATS_POLLER_INTERVAL_S
-            # tick the daemon may be sleeping inside; bounded so a
-            # stuck thread can't deadlock start_grabbing. Falsify: if
-            # this timeout fires routinely, the thread is genuinely
-            # stuck (not just slow-waking) and the start-side log
-            # warning surfaces it.
+            # Longer than the _STATS_POLLER_INTERVAL_S tick the daemon may be
+            # sleeping inside; bounded so a stuck thread can't deadlock
+            # start_grabbing.
             existing.join(timeout=10.0)
             if existing.is_alive():
                 _cam_log.warning(
@@ -586,24 +548,15 @@ class PylonCamera(NamedNodeCamera):
         t.start()
 
     def _stop_stats_poller(self):
-        # Capture the thread reference before signalling so we can join
-        # it. Without the join, the thread may still be sleeping inside
-        # ev.wait(_STATS_POLLER_INTERVAL_S) when a fresh _start_stats_poller
-        # fires, briefly leaving two pollers writing to the same trace
-        # CSV. _start_stats_poller also joins on entry; this is the
-        # symmetric stop-side guard.
+        # Joined, so a fresh _start_stats_poller does not leave two pollers
+        # writing to the same trace CSV.
         t = getattr(self, '_stats_poller_thread', None)
         ev = getattr(self, '_stats_poller_stop', None)
         if ev is not None:
             ev.set()
         if t is not None and t.is_alive():
-            # 2.0s: stop is the fast path -- the daemon's longest
-            # blocking call is ev.wait(_STATS_POLLER_INTERVAL_S=5.0)
-            # but ev.set() above breaks it immediately; 2s covers any
-            # in-progress node-read jitter. Symmetric with start-side
-            # 10s join (which had to tolerate a fresh tick already in
-            # flight). Falsify: if this fires, the daemon is wedged
-            # in a long node-read or thread-rename block.
+            # ev.set() ends the daemon's wait at once; 2 s covers a node read
+            # in progress.
             t.join(timeout=2.0)
             if t.is_alive():
                 _cam_log.warning(
@@ -631,7 +584,6 @@ class PylonCamera(NamedNodeCamera):
                     if self.active is not None:
                         for name in self._STATS_NODE_NAMES:
                             stats[name] = self._read_first_offered((name,), 'stream')
-                        # Read the canonical underrun counter directly.
                         underrun_value = self._read_first_offered(
                             (self._UNDERRUN_NODE_NAME,), 'stream'
                         )
@@ -724,14 +676,11 @@ class PylonCamera(NamedNodeCamera):
                 )
 
                 # --- Thread counts ---
-                # Post-split: PylonImageGrab is the SDK native grab thread
-                # (renamed by OnImageGrabbed Stage A); PylonImageGrabWorker
-                # is the daemon that drains Stage B. Counted separately so
-                # the bench trace can distinguish a leaked native thread
-                # (SDK didn't tear down cleanly) from a leaked worker (our
-                # disconnect path missed worker.stop). The earlier prefix-
-                # match conflated both into a single column and silently
-                # absorbed worker leakage.
+                # PylonImageGrab is the SDK's native grab thread;
+                # PylonImageGrabWorker is the daemon that drains its queue.
+                # Counted separately so the trace can distinguish a leaked
+                # native thread (SDK didn't tear down cleanly) from a leaked
+                # worker (our disconnect path missed worker.stop).
                 threads = threading.enumerate()
                 n_pylon_native = sum(1 for t in threads if t.name == 'PylonImageGrab')
                 n_pylon_worker = sum(1 for t in threads if t.name == 'PylonImageGrabWorker')
@@ -967,14 +916,10 @@ class PylonCamera(NamedNodeCamera):
         Per Basler ``stream-grabber-parameters.html`` the read-only
         ``Status`` node reflects grabber lifecycle state (Closed,
         Open, Grabbing, OutOfMemory, BufferAllocFailed,
-        BufferRequestFailed, OutOfResources, ...). Logging the value
-        at lifecycle transitions (e.g. before StartGrabbing) gives
-        post-mortem analysis a concrete entry-state for
-        STALL-1-class investigations.
+        BufferRequestFailed, OutOfResources, ...).
 
-        No-op when the camera is inactive. Older
-        firmware / non-Basler cameras that do not expose the node
-        log a missing-node line and continue (no failure).
+        No-op when the camera is inactive. A camera that does not expose
+        the node logs a missing-node line and continues (no failure).
 
         Args:
             label: Short tag identifying the lifecycle point (e.g.
@@ -997,10 +942,9 @@ class PylonCamera(NamedNodeCamera):
 
         Idempotent: if grabbing already started (pypylon 26.4.x's
         ``AcquireContinuousConfiguration + Open()`` triggers an implicit
-        StartGrabbing), this method returns early. Snapshots StreamGrabber
-        Status into the trace log per B23. A GigE camera's started grab
-        logs its stream (``_log_gige_stream_state``). Starts the optional
-        stats poller (no-op when profile_trace_enabled is false).
+        StartGrabbing), this method returns early. A GigE camera's started
+        grab logs its stream (``_log_gige_stream_state``). Starts the
+        optional stats poller (no-op when profile_trace_enabled is false).
 
         A start that does not take raises: the grab-state read and
         ``StartGrabbing`` itself each fail the start with the library's
@@ -1014,23 +958,15 @@ class PylonCamera(NamedNodeCamera):
         camera = self.active
         if camera is None:
             return
-        # Idempotent guard (B35). pypylon 26.4.x: AcquireContinuousConfiguration
-        # + Open() triggers an implicit StartGrabbing before connect()'s
-        # explicit start_grabbing() runs. Bench evidence 2026-05-08 (Mac +
-        # Windows): a second StartGrabbing raises RuntimeException
-        # "Grabbing has already been started" -- caught but logs spurious
-        # WARNING on every connect.
+        # A second StartGrabbing raises RuntimeException "Grabbing has already
+        # been started", which every connect would log on pypylon 26.4.x.
         try:
             # A failed read is not "not grabbing": it fails the start.
             if self._is_grabbing():
                 _cam_log.info('start_grabbing: already grabbing, skipping')
                 return
-            # B20 / B23: snapshot StreamGrabber.Status into the trace
-            # log before StartGrabbing so post-mortem analysis can
-            # correlate "weird StartGrabbing behavior" with the entry
-            # state. Per Basler stream-grabber-parameters.html the node
-            # is read-only and reflects grabber lifecycle state
-            # (Closed / Open / Grabbing / OutOfMemory / etc.).
+            # The stream grabber's state on entry, to set beside a start that
+            # misbehaves.
             self._log_stream_grabber_status('pre-StartGrabbing')
             # The counts at the start, against the pre-stop line's, give how
             # long the camera ran before its next stop and what it delivered.
@@ -1052,13 +988,9 @@ class PylonCamera(NamedNodeCamera):
             _cam_log.warning(f'pylon StartGrabbing FAILED: {e}')
             raise CameraStreamStartFailedError(f'The camera stream did not start: {e}') from e
         else:
-            # Mirror the IDS free-run delivered-depth line so an 8-bit run on
-            # either camera prints the same "delivers=" fact: Pylon Mono8 is
-            # delivered as uint8, Mono10/Mono12 as uint16 (the GetArray dtype).
-            # A bundle then states the delivered dtype, not just the wire format.
-            # The cache is what get_pixel_format answers after any good read or
-            # set; a log line asks the camera nothing, so a format read cannot
-            # fail a grab that started.
+            # The delivered dtype, stated as the IDS driver states it, not just
+            # the wire format. From the cache: a log line asks the camera
+            # nothing, so a format read cannot fail a grab that started.
             _fmt = self._pixel_format_cache
             if _fmt is None:
                 _cam_log.info(
@@ -1078,8 +1010,6 @@ class PylonCamera(NamedNodeCamera):
                     f'[CAM Class ] Grabbing: pixel_format={_fmt} delivers={_bits}-bit ({_dtype})'
                 )
             self._log_gige_stream_state(camera)
-            # Start the periodic Pylon stats + thread-count poller.
-            # No-op when profile_trace_enabled is false.
             self._start_stats_poller()
 
     def _log_gige_stream_state(self, camera) -> None:
@@ -1260,12 +1190,9 @@ class PylonCamera(NamedNodeCamera):
                 ) from e
 
             self.cam_image_handler = ImageHandler(self)
-            # Cleanup_Delete: SDK takes ownership of the handler and
-            # deletes it when the InstantCamera is destroyed. No
-            # explicit DeregisterImageEventHandler / Deregister-
-            # Configuration call is needed in disconnect() -- the
-            # SDK lifecycle handles it. Same pattern for the two
-            # RegisterConfiguration calls above.
+            # Cleanup_Delete: the SDK owns the handler and deletes it with the
+            # InstantCamera, so disconnect() deregisters nothing. The same holds
+            # for the two RegisterConfiguration calls above.
             camera.RegisterImageEventHandler(
                 self.cam_image_handler, pylon.RegistrationMode_Append, pylon.Cleanup_Delete
             )
@@ -1281,15 +1208,11 @@ class PylonCamera(NamedNodeCamera):
             camera.Open()
             fault = CameraSetupFailedError
 
-            # Start gate, SDK-side enforcement: pypylon 26.4.x's
+            # connect() must return NOT grabbing, and pypylon 26.4.x's
             # AcquireContinuousConfiguration can auto-StartGrabbing from
-            # inside Open(). connect() must return NOT grabbing, so stop it
-            # immediately -- one rule, every SDK. Doing it here also means
-            # init_camera_config()'s buffer and transfer writes land while
-            # stopped, which is where the SDK wants them. IsGrabbing/StopGrabbing are core
-            # InstantCamera methods present on every transport (unlike the
-            # optional nodes), so no node-availability guard is needed;
-            # a genuine SDK failure propagates to connect()'s own handler.
+            # inside Open(), so stop it immediately. init_camera_config()'s
+            # buffer and transfer writes then land while stopped, which is
+            # where the SDK wants them.
             step = 'its post-open configuration'
             if camera.IsGrabbing():
                 self._timed_stop_grabbing(camera, 'post-Open')
@@ -1341,9 +1264,8 @@ class PylonCamera(NamedNodeCamera):
                         f'[CAM Class ] Camera Firmware Version: {self._device_firmware}'
                     )
 
-                # Current pixel format + resolution + binning drive
-                # the DMA buffer footprint -- critical context for
-                # memory / throughput analysis.
+                # These set the DMA buffer footprint, for memory and
+                # throughput analysis.
                 try:
 
                     def _node_text(name, absent):
@@ -1371,7 +1293,6 @@ class PylonCamera(NamedNodeCamera):
             except (HardwareError, *_PYLON_ERRORS) as e:
                 _cam_log.error(f'[CAM Class ] Failed to read device info nodes: {e}', exc_info=True)
 
-            # Load camera profile and query dynamic capabilities
             self._load_profile()
             self._query_dynamic_capabilities()
 
@@ -1379,8 +1300,7 @@ class PylonCamera(NamedNodeCamera):
             self.cam_image_handler.reset()
 
             self.init_camera_config()
-            # connect() returns CONFIGURED but NOT grabbing; the single
-            # start fires later via open_and_start() (the start gate).
+            # Not grabbing: the one start is open_and_start()'s.
 
             log_camera_event('[CAM Class ] Connected to Pylon camera')
             return True
@@ -1549,13 +1469,11 @@ class PylonCamera(NamedNodeCamera):
     def init_camera_config(self) -> None:
         """Apply Etaluma's canonical camera configuration once on connect.
 
-        Loads the `Default` user set, sets a GigE camera's stream grabber
-        to keep its stream open (``_keep_the_gige_stream_open``), sets pixel format to Mono8, sets
-        explicit gain (0 dB), sets the image orientation (`ReverseY` and
-        `ReverseX`, ``orientation_owed``), enables validity
-        chunks (B28-guarded), runs the auto-gain init defaults, and sets
-        the stop mode that finishes the exposure in flight.
-        Wrapped in `update_camera_config()` so the caller does not
+        Loads the `Default` user set, then runs the steps below: the stream
+        settings, free-run acquisition, the validity chunks, Mono8, explicit
+        gain and exposure, the image orientation (`ReverseY` and `ReverseX`,
+        ``orientation_owed``), the auto-gain defaults, the frame size and the
+        stop mode. Wrapped in `update_camera_config()` so the caller does not
         need a separate stop/start cycle.
 
         Each step runs whatever an earlier one did: a step the camera did
@@ -1578,13 +1496,9 @@ class PylonCamera(NamedNodeCamera):
         self.owed_reverse = NOTHING_OWED
 
         def load_default_user_set():
-            # Per Basler doc user-sets.html: "Loading a user set is
-            # only possible when the camera is idle, i.e., not
-            # acquiring images." update_camera_config() stops the
-            # grab loop, but on slow hosts SDK StopGrabbing may not
-            # have fully settled by the time we arrive here. Bounded
-            # poll surfaces the condition in logs (warning, not
-            # silent failure inside the outer try/except).
+            # "Loading a user set is only possible when the camera is idle,
+            # i.e., not acquiring images" (Basler user-sets), and on a slow
+            # host StopGrabbing may not have settled yet.
             for _ in range(20):
                 if not self.is_grabbing():
                     break
@@ -1599,13 +1513,9 @@ class PylonCamera(NamedNodeCamera):
             self.write_node('UserSetLoad', self.RUN)
 
         def free_run():
-            # Defense in depth -- 'Default' user set is documented to
-            # leave AcquisitionMode=Continuous + TriggerMode=Off
-            # (free-run is the Basler default). Re-assert explicitly
-            # so a firmware bug, factory misconfig, or future user-set
-            # change that leaks a different default surfaces here
-            # rather than silently breaking free-run acquisition.
-            # A camera model that does not expose a node skips it.
+            # The 'Default' user set is documented to leave the camera in
+            # free-run; re-asserted so firmware that leaks another default
+            # does not silently stop acquisition.
             self.write_node('AcquisitionMode', 'Continuous', if_present=True)
             if self._node('TriggerSelector') is None:
                 return
@@ -1632,12 +1542,9 @@ class PylonCamera(NamedNodeCamera):
             ('the Default user set', load_default_user_set),
             ('free-run acquisition', free_run),
             ('the GigE firewall traversal interval', self._keep_the_gige_stream_open),
-            # Enable per-frame chunks for gain/exposure/identity/timestamp.
             # Must happen here -- ChunkModeActive is locked while grabbing
-            # (genicam.AccessException). Settings persist across
-            # subsequent stop/start cycles.
-            # The timestamp tick frequency is read with them, for a camera
-            # whose Timestamp chunk turned on.
+            # (genicam.AccessException). Settings persist across later
+            # stop/start cycles.
             ('the validity chunks', self._enable_validity_chunks),
             ('the Mono8 pixel format', lambda: self.set_pixel_format(pixel_format='Mono8')),
             ('auto-gain off', lambda: self.auto_gain(state=False)),
@@ -1658,13 +1565,8 @@ class PylonCamera(NamedNodeCamera):
         steps_after = [
             ('the auto-gain and focus defaults', auto_gain_defaults),
             ('exposure 10 ms', lambda: self.exposure_t(exposure_ms=10)),
-            # 1900x1900: bench-witnessed driver-init default. Both
-            # production cameras (a2A3536 ace 2 and daA3840 dart)
-            # support this size. It is the default, not a ceiling:
-            # any size up to the full sensor can be set after
-            # bring-up. Falsify: if a future
-            # camera body's sensor doesn't reach 1900 in either
-            # axis, the SetValue will clamp + warn from set_frame_size.
+            # The default, not a ceiling: any size up to the full sensor can
+            # be set after bring-up.
             ('the 1900x1900 frame', lambda: self.set_frame_size(w=1900, h=1900)),
             ('the stop mode', self._stop_after_the_exposure),
         ]
@@ -1735,11 +1637,10 @@ class PylonCamera(NamedNodeCamera):
     def _pin_the_usb_transfer_size(self) -> None:
         """Pin ``MaxTransferSize`` at ``_DEFAULT_MAX_TRANSFER_SIZE``, before any grab.
 
-        The per-USB-transfer byte budget, so it does not fall back to a
-        platform default that is unstable here (OSX / Pylon Viewer uses
-        256 KB). The StreamGrabber doc requires it before grab; the
-        requested-vs-actual readback is the tell that it landed. USB3-only:
-        a GigE camera, which lacks the node, writes nothing.
+        A platform default can be unstable here (macOS's is 256 KB). It must
+        be set before a grab; the requested-vs-actual readback is the tell
+        that it landed. USB3-only: a GigE camera, which lacks the node,
+        writes nothing.
 
         Raises:
             CameraWriteFailedError, CameraNoAnswerError: As ``write_node``.
@@ -1817,11 +1718,9 @@ class PylonCamera(NamedNodeCamera):
         _cam_log.info("pylon BslAcquisitionStopMode.SetValue('CompleteExposure')")
         self.write_node('BslAcquisitionStopMode', 'CompleteExposure')
 
-    # Frame-identity chunk candidates in preference order. Different
-    # Basler models advertise different per-frame identity chunks
-    # (data-chunks.html). We probe ChunkSelector and enable the first
-    # candidate the camera advertises; the read-side alias maps both
-    # back to the same 'FrameID' dict key for the trace.
+    # Models advertise different per-frame identity chunks (Basler
+    # data-chunks.html), here in preference order; both read back under the
+    # one 'FrameID' key.
     _FRAME_IDENTITY_CHUNK_CANDIDATES = ('FrameID', 'Framecounter')
 
     # Always-enable chunks (no per-camera fallback; both production
@@ -1837,10 +1736,8 @@ class PylonCamera(NamedNodeCamera):
         validity.
 
         MUST be called while the camera is NOT grabbing (ChunkModeActive
-        is locked while grabbing). Canonical caller is
-        init_camera_config() inside update_camera_config(); B28 adds a
-        runtime guard below so a future caller violating the contract
-        gets a logged warning instead of a silent SDK lock error.
+        is locked while grabbing); called while grabbing, it writes nothing
+        and logs a warning.
 
         Idempotent: safely re-asserts settings if chunks were already
         enabled. A chunk the camera does not advertise, or a chunk node it
@@ -1860,12 +1757,8 @@ class PylonCamera(NamedNodeCamera):
                 node's read or write; each chunk is still tried, and the
                 step is then named in ``config_not_applied``.
         """
-        # B28: ChunkModeActive is locked while grabbing per Basler
-        # data-chunks.html. The caller contract (docstring above)
-        # requires "not grabbing", but a future caller could violate
-        # it. Guard rather than silently corrupt -- frame_validity
-        # falls back to skip_frames calibration when chunks aren't
-        # enabled, so refusing the write is the safe default.
+        # Refused rather than attempted: frame_validity falls back to its
+        # skip_frames calibration when chunks aren't enabled.
         if self.is_grabbing():
             # The chunks, and so the tick frequency, are left as they were.
             _cam_log.warning(
@@ -2003,7 +1896,7 @@ class PylonCamera(NamedNodeCamera):
 
         Raises:
             CameraReadFailedError: The camera did not answer the read.
-            CameraNoAnswerError: Nor in time.
+            CameraNoAnswerError: The camera did not answer in time.
         """
         if self._node('ChunkSelector') is None:
             _cam_log.warning(
@@ -2164,9 +2057,8 @@ class PylonCamera(NamedNodeCamera):
             raise CameraWriteFailedError(
                 f'The camera does not offer the pixel format {pixel_format}; nothing was written'
             )
-        # Short-circuit redundant SetValue: update_camera_config() bounces
-        # the grab loop. init_camera_config + channel-select hit this
-        # setter multiple times with the same target across threads.
+        # Skipped when already set: update_camera_config() bounces the grab
+        # loop, and several callers write the same format.
         if self._already('PixelFormat', pixel_format):
             _cam_log.info(
                 f'pylon PixelFormat.SetValue({pixel_format!r}) short-circuited (already active)'
@@ -2266,9 +2158,8 @@ class PylonCamera(NamedNodeCamera):
                 self.write_node('BslLineNoiseReduction', strength)
 
     # The three feature probes. A failed probe raises and does not tear the
-    # camera down: latching device-removed on a transient probe read killed
-    # the stream; removal is owned by the SDK removal callback + the grab
-    # loop's definitive paths.
+    # camera down: one transient read is not a removal, which the SDK removal
+    # callback and the grab loop's definitive paths own.
 
     def supports_conversion_gain_mode(self) -> bool:
         """True if the camera exposes the conversion-gain-mode node.
@@ -2334,14 +2225,10 @@ class PylonCamera(NamedNodeCamera):
     ) -> None:
         """Configure the AutoFunctionROI + auto-gain limits for AF use.
 
-        Sets ROI to a 50%x50% centered crop (avoids plate-edge + dust +
-        uneven-illumination contributions that caused BF AG/AE
-        oscillation), picks the `MinimizeGain` profile (stable
-        brightness on BF where light is bright + consistent; longer
-        exposure / lower noise on fluorescence is also the right
-        tradeoff), and applies caller-supplied gain bounds (or the
-        camera's reported min/max when `None`) through the setters that
-        write them at any other time.
+        Sets ROI to a 50%x50% centered crop, and applies the target
+        brightness and the caller's gain bounds (or the camera's reported
+        min/max when `None`) through the setters that write them at any
+        other time.
 
         Args:
             auto_target_brightness: Target brightness in 0..1, fed to
@@ -2358,13 +2245,10 @@ class PylonCamera(NamedNodeCamera):
                 write is not evidence it is gone.
         """
 
-        # AG/AE BF stability fix (#551): shrink AutoFunction ROI to
-        # ~50%x50% centered. Full-frame ROI samples plate edges + dust
-        # + uneven illumination on BF, which drives the auto-gain
-        # controller into oscillation. A 50% centered crop keeps the
-        # controller focused on the well center where illumination is
-        # uniform. Width / Height steps on Basler ace 2 / dart are
-        # multiples of 16 -- _align_down enforces.
+        # A full-frame ROI samples plate edges, dust and uneven illumination
+        # in brightfield, which drives the auto-gain controller into
+        # oscillation; a 50% centered crop keeps it on the well center.
+        # Width / Height steps on Basler ace 2 / dart are multiples of 16.
         def _align_down(value: int, granularity: int = 16) -> int:
             return (max(int(value), granularity) // granularity) * granularity
 
@@ -2413,11 +2297,11 @@ class PylonCamera(NamedNodeCamera):
     ) -> None:
         """Update `AutoTargetBrightness` without an over-stop cycle.
 
-        Live-writable per Basler -- no `update_camera_config()` wrap
-        needed. The previous wrap forced a stop/start cycle on every
-        call (the same anti-pattern as STALL-1). A write that would change
-        nothing is skipped, which avoids redundant writes serialized
-        against the grab thread during LED-toggle storms.
+        Live-writable per Basler, so it is not wrapped in
+        `update_camera_config()`, whose stop/start would interrupt the
+        stream. A write that would change nothing is skipped, which avoids
+        redundant writes serialized against the grab thread during
+        LED-toggle storms.
 
         Args:
             auto_target_brightness: Target brightness in 0..1.
@@ -2444,10 +2328,9 @@ class PylonCamera(NamedNodeCamera):
 
         Live-writable per Basler: AutoGainLowerLimit / AutoGainUpperLimit
         can be changed while grabbing, so no ``update_camera_config()``
-        wrap (auto_gain() calls this and the target setter, and a wrap here
-        stop/started the grab twice per arm). A bound that is ``None`` is
-        the camera's own end of the limit's range, read live. A write that
-        would change neither bound is skipped.
+        wrap, which would stop and start the grab on every arm. A bound that
+        is ``None`` is the camera's own end of the limit's range, read live.
+        A write that would change neither bound is skipped.
 
         Args:
             min_gain_db: Lower bound in dB, or ``None`` for the camera's
@@ -2499,10 +2382,8 @@ class PylonCamera(NamedNodeCamera):
         NOT the sensor max.
         Capping the upper bound keeps AG from driving exposure to the
         sensor maximum on dim scenes -- which washes out brightfield
-        and makes the live auto loop hunt (the flicker / "both go to
-        1000 ms" reports). When `max_exposure_ms` is None the upper
-        bound opens to the node max (legacy behavior for callers that
-        do not supply a ceiling).
+        and makes the live auto loop hunt. When `max_exposure_ms` is None
+        the upper bound opens to the node max.
 
         Pylon AutoExposureTime nodes are in microseconds. Live-writable
         per Basler; no stop_grabbing wrap needed. A sensor without these
@@ -2575,8 +2456,6 @@ class PylonCamera(NamedNodeCamera):
         first()
         second()
 
-    # grab() and grab_new_capture() inherited from Camera base class
-
     def _frame_grid(self) -> FrameGrid | None:
         """The Width / Height nodes' grid at the current binning.
 
@@ -2621,11 +2500,9 @@ class PylonCamera(NamedNodeCamera):
                 out; the camera is not marked disconnected.
         """
         width, height = plan.acq_width, plan.acq_height
-        # Short-circuit when geometry already matches: Width/Height SetValue
-        # requires update_camera_config() buffer realloc + grab-loop bounce.
-        # init + bring-up call this multiple times with the same clamped
-        # dims. BslCenterX/Y.Execute is also skipped because we don't write
-        # OffsetX/OffsetY directly elsewhere, so the ROI stays centered.
+        # Skipped when the geometry already matches: a write needs a buffer
+        # realloc and a grab-loop bounce. The recenter is skipped with it:
+        # nothing else writes OffsetX/OffsetY, so the ROI stays centered.
         if self._already('Width', width) and self._already('Height', height):
             _cam_log.log(
                 VERBOSE,
@@ -2661,9 +2538,9 @@ class PylonCamera(NamedNodeCamera):
                 'height': self._node('Height').GetMax(),
             }
         except _PYLON_ERRORS as e:
-            # Intentionally NO disconnect teardown (latching device-removed on
-            # a transient node read killed the stream); removal is owned by
-            # the SDK removal callback + the grab loop's definitive paths.
+            # Intentionally NO disconnect teardown, as for the other node
+            # reads: removal is owned by the SDK removal callback and the grab
+            # loop's definitive paths.
             raise CameraReadFailedError(
                 f'The camera did not answer a read of the Width/Height maximum: {e}'
             ) from e
@@ -2751,10 +2628,8 @@ class PylonCamera(NamedNodeCamera):
             self.write_node('AutoFunctionProfile', node_value)
         self.update_auto_gain_target_brightness(auto_target_brightness=target_brightness)
         self.update_auto_gain_min_max(min_gain_db=min_gain_db, max_gain_db=max_gain_db)
-        # Bound AutoExposureTime before enabling AG. Upper bound is the
-        # per-class AG/AE ceiling, not the sensor max -- an uncapped bound
-        # lets AG drive exposure to the sensor maximum on dim scenes, washing
-        # out brightfield and making the live auto loop hunt (issue #655).
+        # Bound AutoExposureTime before enabling AG. The upper bound is the
+        # per-class AG/AE ceiling (_set_auto_exposure_time_bounds says why).
         # The lower bound is the arm's: the sensor minimum, so AG can still
         # drop exposure on saturating scenes, or the class floor of a
         # gain-first arm, which would otherwise spend gain before exposure
@@ -3131,12 +3006,7 @@ class PylonCamera(NamedNodeCamera):
 
     def read_diagnostic_snapshot(
         self,
-        # 3.0s default: matches the bench probe shape used to
-        # characterize dart vs ace 2 on Mac. Long enough for
-        # cumulative counters to advance visibly at 18-30 fps without
-        # being so long the operator gets bored. Falsify: if running
-        # this at 3s misses a class of error that only shows up over
-        # longer windows, callers raise the value explicitly per-call.
+        # Long enough for the counters to advance visibly at 18-30 fps.
         duration_s: float = 3.0,
         drain_camera_side_errors: bool = True,
     ) -> dict:
@@ -3162,8 +3032,7 @@ class PylonCamera(NamedNodeCamera):
         rates are ``_sample_stream_counters``'s.
 
         Args:
-            duration_s: Sampling window in seconds. Default 3.0 matches
-                the bench probe shape used to characterize dart vs ace 2.
+            duration_s: Sampling window in seconds.
             drain_camera_side_errors: When True, drain ``BslErrorPresent``
                 queue (capped at 64 iterations as a defensive bound) and
                 return the list of opaque error codes. Per Basler docs,
@@ -3210,7 +3079,6 @@ class PylonCamera(NamedNodeCamera):
             result['errors'].append(f'nodemap fetch failed: {type(e).__name__}: {e}')
             return result
 
-        # Camera identity
         for genicam_name, key in (
             ('DeviceModelName', 'model_name'),
             ('DeviceSerialNumber', 'serial'),
@@ -3219,11 +3087,7 @@ class PylonCamera(NamedNodeCamera):
         ):
             result['camera'][key] = self._safe_node(nm, genicam_name)
 
-        # Camera-nodemap configuration. Tuple-of-names entries probe
-        # each name in order until one resolves -- ace 2 / dart M/R
-        # expose Bsl-prefixed canonical nodes for what legacy ace
-        # exposes unprefixed (per Basler doc resulting-acquisition-
-        # frame-rate.html and exposure-time.html).
+        # The names in each tuple are tried in order (``_safe_node``).
         for names, key in (
             (('PixelFormat',), 'pixel_format'),
             (('Width',), 'width'),
@@ -3274,8 +3138,7 @@ class PylonCamera(NamedNodeCamera):
             lambda: {name: self._safe_node(sg, name) for name in self._DIAG_STAT_NODES},
         )
 
-        # Camera-side error log drain (capped to prevent runaway loop
-        # on a malformed firmware response)
+        # The camera-side error log.
         if drain_camera_side_errors:
             try:
                 err_present = self._node_in(nm, 'BslErrorPresent')
@@ -3285,14 +3148,9 @@ class PylonCamera(NamedNodeCamera):
                     # The codes drained before a failed read are kept,
                     # and the failure is recorded beside them.
                     errs = result['camera_side_errors'] = []
-                    # 64-iteration cap: bound the drain so a wedged
-                    # firmware that reports BslErrorPresent=True
-                    # forever can't infinite-loop the snapshot. 64 is
-                    # far more than any expected error queue depth on
-                    # ace 2 / dart M/R (typical: 0-3 entries per
-                    # session). Falsify: if a real run actually drains
-                    # 64 errors, the camera is in a catastrophic state
-                    # AND the snapshot logs the truncation.
+                    # Bounded so firmware that reports BslErrorPresent=True
+                    # forever can't loop the snapshot; a queue typically
+                    # holds 0-3 entries.
                     for _ in range(64):
                         if not err_present.GetValue():
                             break
@@ -3314,12 +3172,9 @@ class PylonCamera(NamedNodeCamera):
 # ChunkFrameID + ChunkFramecounter both map to 'FrameID' (camera advertises one;
 # read side tries both, the active one returns a value).
 #
-# Module-level so both the SDK callback (ImageHandler.OnImageGrabbed) and
-# the Stage B worker (_PylonImageGrabWorker._process_frame) can call into
-# the same code. Defining it on the ImageHandler class would put it
-# behind a MagicMock-replaced class shim under conftest's mocked pypylon
-# (Python's class statement with a MagicMock base discards class-body
-# attributes), making the worker unreachable from unit tests.
+# Module-level because conftest's mocked pypylon replaces the ImageHandler
+# class (a class statement with a MagicMock base discards its body), which
+# would put these out of the unit tests' reach.
 _CHUNK_GRAB_RESULT_ATTRS = (
     ('ChunkExposureTime', 'ExposureTime'),
     ('ChunkGain', 'Gain'),
@@ -3364,13 +3219,12 @@ def _read_validity_chunks(grabResult, failing: set[str]) -> dict[str, int | floa
 class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
     """Pylon camera image handler -- receives frames via SDK callbacks.
 
-    Inherits ``ImageHandlerBase`` beside the SDK event handler so the whole
-    base surface is present here. ``Camera`` reads its handler through that
-    surface, and a hand-maintained subset of it went stale every time the
-    base grew. The two bases coexist: the SWIG proxy's metaclass is ``type``
-    and it defines none of the base's names (verified on pypylon 26.10).
-    The SDK ``__init__`` does not forward along the MRO, so both bases are
-    initialized explicitly.
+    Inherits ``ImageHandlerBase`` beside the SDK event handler so the
+    whole base surface, which ``Camera`` reads its handler through, is
+    present here. The two bases coexist: the SWIG proxy's metaclass is
+    ``type`` and it defines none of the base's names (verified on pypylon
+    26.10). The SDK ``__init__`` does not forward along the MRO, so both
+    bases are initialized explicitly.
     """
 
     def __init__(self, parent_cam: PylonCamera):
@@ -3573,9 +3427,8 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
                             f'{_dt_ms:.3f}',
                             threading.current_thread().name,
                             _outcome,
-                            # Stage A doesn't copy; bytes are read by
-                            # Stage B if needed. Column kept for CSV
-                            # schema stability.
+                            # Stage A does not copy the frame; the column
+                            # keeps the CSV's schema stable.
                             0,
                         ],
                         recording_id=profile_trace.NO_RECORDING,
@@ -3644,9 +3497,8 @@ class _PylonImageGrabWorker:
     # open, when no pool can be read, so it holds the least a queue can.
     _DEPTH_BEFORE_THE_POOL = 1
 
-    # A stall drops grabs and takes some between them. Closed at the first
-    # grab taken after a drop, a field box's one 1 s stall logged as 5 - 24
-    # bursts of 0.0 - 0.2 s each, each understating the stall it was part of.
+    # A stall drops grabs and takes some between them, so a burst closed at
+    # the first grab taken would log one stall as many short ones.
     _DROP_QUIET_S = 1.0
 
     def __init__(
@@ -4080,12 +3932,9 @@ class _CameraRemovalHandler(pylon.ConfigurationEventHandler):
         Runs inside the camera lock from a separate SDK thread; SDK
         catches and ignores exceptions per the contract.
 
-        This is the LAST diagnostic signal before the SDK tears down
-        its grab loop. If the silent-crash mechanism per
-        PYLON_DISCONNECT_DEFENSE.md ("Pylon's grab thread's OWN
-        internal cleanup after our callback returns") fires, this is
-        the log line we expect to see right before the abort. Worth
-        logging at ERROR so it pops in post-mortem.
+        This is the LAST diagnostic signal before the SDK tears down its
+        grab loop, whose own cleanup can abort the process silently, so it
+        is logged at ERROR.
 
         Args:
             camera: SDK reference (unused; pylon contract).
