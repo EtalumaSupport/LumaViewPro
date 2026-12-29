@@ -8,7 +8,9 @@ end as it was turned on hid every defect of a still taken while it moved.
 
 from __future__ import annotations
 
+import itertools
 import threading
+import time
 
 import pytest
 
@@ -153,3 +155,53 @@ def test_turned_off_it_holds_where_it_was(watched):
     cam.auto_gain(False)
     held = (cam.get_exposure_t(), cam.get_gain())
     assert set(watched.next(20)[2:]) == {held}
+
+
+@pytest.fixture
+def late_host(monkeypatch):
+    """A grabbing camera whose sensor thread is held as each frame starts, by
+    the frame periods ``held_periods`` gives next. The objective is asked on
+    that thread, so a slow answer is a host late to every event after it."""
+    monkeypatch.setattr(SimulatedCamera, '_MAX_DELIVERY_FPS', 200.0)
+
+    class LateHost:
+        held_periods = itertools.repeat(0.0)
+
+    def slow_answer():
+        time.sleep(next(LateHost.held_periods) / SimulatedCamera._MAX_DELIVERY_FPS)
+        return 0.5
+
+    cam = SimulatedCamera(width=64, height=48, numerical_aperture_func=slow_answer)
+    cam.set_illumination(100.0)
+    cam.start_grabbing()
+    LateHost.watched = _Watched(cam)
+    yield LateHost
+    LateHost.held_periods = itertools.repeat(0.0)
+    cam.disconnect()
+
+
+def test_a_late_host_does_not_change_the_loops_path(late_host):
+    """Held past a frame's start by less and by more than a whole frame, the
+    loop still holds each value it moves through for no more than the two
+    frames it holds it for on time."""
+    watched = late_host.watched
+    watched.cam.auto_gain(True, **ARM)
+    watched.next(100)
+    late_host.held_periods = itertools.cycle((0.0, 0.0, 1.5, 0.0, 0.0, 2.5))
+    watched.cam.set_illumination(25.0)
+    frames = watched.next(100)
+
+    held = [len(list(run)) for _, run in itertools.groupby(frames)]
+    # The first is held until the new light arrives, the last for good.
+    moving = held[1:-1]
+    assert len(moving) > 5, f'the loop hardly moved: {held}'
+    assert max(moving) <= 2, f'frames each value was held for: {held}'
+
+
+def test_a_host_late_to_every_frame_still_gets_frames_that_say_where_z_ended(late_host):
+    watched = late_host.watched
+    late_host.held_periods = itertools.repeat(2.5)
+    watched.next(5)
+
+    shown = watched.cam.exposed_under(watched.cam.grab().chunks['FrameID'])
+    assert shown.z_end_um == watched.cam.get_z_position()

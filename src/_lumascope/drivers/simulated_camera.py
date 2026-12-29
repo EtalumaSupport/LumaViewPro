@@ -147,7 +147,8 @@ class SensorExposure:
             with no X axis.
         y_um: The stage's Y, likewise.
         z_um: Z when the exposure started; None on a scope with no focus axis.
-        z_end_um: Z when the exposure ended (the next frame's start); None
+        z_end_um: Z when the exposure ended (the next frame's start, or the
+            frame's own end when the host started the next one late); None
             until then, and on a scope with no focus axis.
         numerical_aperture: The numerical aperture of the objective the
             frame was focused through; None when no objective is known.
@@ -1325,9 +1326,12 @@ class SimulatedCamera(Camera):
             if stalled:
                 stalled = False
                 log_camera_event('[CAM Sim   ] simulated stall: frames resumed')
-            # A start due is taken before a frame leaving: a frame leaves
-            # after its successor starts, which ends its exposure.
-            if now >= next_due:
+            # The sensor's events are taken in the order they were due, so a
+            # thread woken late to several moves the auto loop on the frame
+            # that left before it starts the frame made under that move. Of
+            # two due together the start goes first: it ends the exposure of
+            # the frame leaving.
+            if now >= next_due and not (in_flight and in_flight[0][1] < next_due):
                 with self._lock:
                     started = self._start_exposure(next_due)
                     # The newest frame's exposure ends as this one starts.
@@ -1350,6 +1354,12 @@ class SimulatedCamera(Camera):
                 continue
             with self._lock:
                 exposure, left_at = in_flight.popleft()
+                if exposure.z_end_um is None:
+                    # Its successor starts late, after this exposure ended.
+                    self._read_scope_inputs()
+                    exposure = dataclasses.replace(
+                        exposure, z_end_um=self._input_at('z_um', left_at - readout_ns)
+                    )
                 # The frame is numbered and timed as it leaves the pipeline,
                 # as a camera hands a frame over on its own time, and a write
                 # is placed in the stream by the same count: a frame started
