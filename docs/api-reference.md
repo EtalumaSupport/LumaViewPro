@@ -15293,6 +15293,7 @@ Where one run has got, every field read at the same moment of that one run.
 
 **Fields**
 
+- <a id="RunProgress.behind_schedule_s"></a>`behind_schedule_s`: `float | None = None` -- How far the run has fallen behind its schedule, in seconds: the time its scans have run past the period, added up, so it is how late the last scan started. None while that is under a minute, and once the run is not live, which `is_live` tells apart. It rises only as a late scan starts, and never falls: the time lost is not made up.
 - <a id="RunProgress.files_left"></a>`files_left`: `int | None = None` -- The run's writes handed to the disk and not yet landed -- its images and the rows of its record -- counted from the run's start; None once every one has landed or been counted not written (`RunFiles`). Read from the run's own writes, never a later run's, so a finished run's count is still its own while the next run waits on it.
 - <a id="RunProgress.files_stuck_write"></a>`files_stuck_write`: `str | None = None` -- The write in flight on the file lane, named for a person, while the run has writes waiting and that write is stuck rather than slow: from the moment a new run would be refused `'files_writing_stalled'` for it, never before. It may be another run's write ahead of this run's; the words name its file. None while the run's writes make progress, and whenever `files_left` is None. The same judgment and words as the live work's `WorkItem.stuck_write`.
 - <a id="RunProgress.is_last_run"></a>`is_last_run`: `bool` -- The run is the engine's most recent, live or finished.
@@ -20489,6 +20490,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-rest_server_not_started"></a>`rest_server_not_started` | fault | -- | REST 500 | REST Server Not Started | -- | [`RestServerNotStartedError`](#RestServerNotStartedError) | -- |
 | <a id="reason-results_unreadable"></a>`results_unreadable` | refusal | request | REST 422 | Results File Unreadable | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) | -- |
 | <a id="reason-route_shadowed"></a>`route_shadowed` | fault | -- | REST 500 | Configuration Fault | -- | [`ConfigurationDefectError`](#ConfigurationDefectError) | -- |
+| <a id="reason-run_behind_schedule"></a>`run_behind_schedule` | notice | -- | reported, never an answer | Run Fell Behind Schedule | caution | -- | A run's scans outlasted its period, so it fell behind the schedule it set out on. |
 | <a id="reason-run_dir_init_failed"></a>`run_dir_init_failed` | fault | -- | reported, never an answer | Run Failed to Start | -- | -- | The run's folder was made and could not be initialized. |
 | <a id="reason-run_loop_crashed"></a>`run_loop_crashed` | fault | -- | reported, never an answer | Run Crashed | -- | -- | The run loop raised, or stopped without saying how the run ended. |
 | <a id="reason-run_not_completed"></a>`run_not_completed` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) | -- |

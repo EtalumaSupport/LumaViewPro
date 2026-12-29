@@ -471,6 +471,7 @@ def _cleanup_stub(latched=None, forced_dark=False):
     import _lumascope.modules.sequenced_capture_runner as scr
 
     stub = MagicMock()
+    stub._behind_schedule_s = lambda: None
     # The run this cleanup is for is the runner's current run.
     stub._last_run.return_value = scr.EngineRun(
         stub, PendingRunOutcome(), scr.RunWriteBatch(MagicMock())

@@ -60,6 +60,7 @@ def _make_two_scan_parent():
 
     p._reset_scan_state = _reset_scan_state
     p._is_scanning = False
+    p._time_lost_s = 0.0
     # The scan count, the schedule and the period the events report are the
     # runner's own members over the stub's state.
     for member in (

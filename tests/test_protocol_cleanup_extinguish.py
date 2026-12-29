@@ -67,6 +67,7 @@ def _make_runner_stub(scope, *, lease):
     stub._is_run_live = lambda: True
     stub.LOGGER_NAME = 'TestCleanup'
     stub._start_hyperstack_build = lambda on_end: None
+    stub._behind_schedule_s = lambda: None
     stub._release_scan_led_lease = types.MethodType(
         scr.SequencedCaptureRunner._release_scan_led_lease, stub
     )

@@ -50,3 +50,17 @@ def strfdelta(tdelta, fmt='{D:02}d {H:02}h {M:02}m {S:02}s', inputtype='timedelt
         if field in desired_fields and field in constants:
             values[field], remainder = divmod(remainder, constants[field])
     return f.format(fmt, **values)
+
+
+def hours_and_minutes(seconds: float) -> str:
+    """A length of time to the minute, as a status line shows it: ``'31h 52m'``, ``'36m'``."""
+    return strfdelta(seconds, '{H}h {M:02}m' if seconds >= 3600 else '{M}m', inputtype='seconds')
+
+
+def duration_in_words(seconds: float) -> str:
+    """A length of time in words, its zero parts left out: ``'1 hour 30 minutes'``, ``'0.5 seconds'``."""
+    minutes, rest = divmod(round(seconds, 3), 60)
+    hours, minutes = divmod(int(minutes), 60)
+    parts = [(hours, 'hour'), (minutes, 'minute'), (round(rest, 3), 'second')]
+    said = [f'{n:g} {unit}{"" if n == 1 else "s"}' for n, unit in parts if n]
+    return ' '.join(said) or '0 seconds'

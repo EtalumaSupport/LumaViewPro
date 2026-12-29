@@ -48,6 +48,7 @@ from _lumascope.modules.axes import Axis, AxisState, HomeTarget, StageAxis, axis
 from _lumascope.modules.caller import Caller
 from _lumascope.modules.live_work import SCOPE_HOLDERS
 from _lumascope.modules.scope_parts import MISSING_PART_REASONS, Board, Part
+from _lumascope.modules.timedelta_formatter import duration_in_words, hours_and_minutes
 from _lumascope.modules.run_outcome import (
     ENDING_TITLES,
     RUNNING_FAILURE_REASONS,
@@ -472,6 +473,30 @@ class SlowFileWritesNotice(Notice, Exception):  # noqa: N818 -- a notice, not an
             'Very slow writes are occurring on the save disk. '
             'Please confirm your computer and storage are OK.'
         )
+
+
+class RunBehindScheduleNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """A run's scans outlasted its period, so it fell behind the schedule it set out on.
+
+    Told once, at the run's end, however it ended. The raiser passes the
+    facts; the words are the type's.
+
+    Attributes:
+        behind_schedule_s: How far behind the run had fallen, in seconds.
+    """
+
+    title = 'Run Fell Behind Schedule'
+    notice_level = NoticeLevel.CAUTION
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'run_behind_schedule': None}
+
+    def __init__(self, *, behind_schedule_s: float, period_s: float):
+        super().__init__(
+            f'This run fell {hours_and_minutes(behind_schedule_s)} behind its schedule. That '
+            'happens when a scan takes longer than the capture period '
+            f'({duration_in_words(period_s)}). To keep to the schedule, please set a longer '
+            'period or image fewer steps.'
+        )
+        self.behind_schedule_s = behind_schedule_s
 
 
 class RecordingSavedLateNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error

@@ -116,6 +116,7 @@ def _make_parent(
     p._parent_dir = None
     p._start_t = clock.t  # run() entry semantics (the fallback anchor)
     p._is_scanning = False
+    p._time_lost_s = 0.0
     p._curr_step = 0
     p._af_future = None
     p._scan_first_capture_t = None

@@ -36,6 +36,10 @@ _NOTICES = [
     ),
     (exc.SlowFileWritesNotice(), 'slow_file_writes'),
     (
+        exc.RunBehindScheduleNotice(behind_schedule_s=114_740.0, period_s=1200.0),
+        'run_behind_schedule',
+    ),
+    (
         exc.RecordingSavedLateNotice(save_wait_s=45.0, as_frames=True, protocol_run=False),
         'recording_saved_late',
     ),

@@ -191,7 +191,13 @@ class TestAStopControlCanSayTheRunIsStopping:
             runner._ending.set_if_unset(ending)
         runner._is_live_run_locked = lambda run: live
         runner._run_handle = None
-        for read in ('_step_index', '_num_steps', '_remaining_scans', '_protocol_period_s'):
+        for read in (
+            '_step_index',
+            '_num_steps',
+            '_remaining_scans',
+            '_protocol_period_s',
+            '_behind_schedule_s',
+        ):
             setattr(runner, read, lambda: None)
         runner._scan_schedule = lambda: (False, None)
         run = types.SimpleNamespace(_run_dir=None, _write_batch=RunWriteBatch(MagicMock()))

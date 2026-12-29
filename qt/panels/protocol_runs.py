@@ -6,8 +6,9 @@ calls (``ScopeSession.protocol_runner``), or stops the run it started, as
 every run button does (``RunButton``); every refusal is the engine's
 ``prepare()``, raised and reported by the executor. Four looks, each read
 from the API at each draw: running, stopping, writing the finished run's
-files, idle. A full protocol's scans left and the time to its next scan
-are a status line under its button while it runs.
+files, idle. A full protocol's scans left, the time to its next scan
+and how far it is behind its schedule are a status line under its button while
+it runs.
 
 A run's events (``RunEvents``) draw it here: each step it reaches moves the
 panel's step pointer, and each frame it captures is held on the live view
@@ -34,7 +35,7 @@ from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 from _lumascope.lib.build_files import build_file
 from _lumascope.modules import gui_logger, wall_time
 from _lumascope.modules.run_events import RunEvents
-from _lumascope.modules.timedelta_formatter import strfdelta
+from _lumascope.modules.timedelta_formatter import hours_and_minutes, strfdelta
 from qt.panels.held_frames import hold_brief
 from qt.panels.rows import centered, heading, stacked
 from qt.panels.run_button import Press, RunButton
@@ -105,8 +106,9 @@ def _protocol_status_text(run: Operation | None) -> tuple[str, str]:
     """The Full Protocol's status line, from the run's own record, and its stage.
 
     The line is empty unless the run is live with a count. The stage is what
-    the record compares (``gui_logger.display``): the count and whether a
-    scan runs, so each scan is a line and the countdown's seconds are not.
+    the record compares (``gui_logger.display``): the count, whether a scan
+    runs and whether the run is behind its schedule, so each scan is a line
+    and the countdown's seconds are not.
     """
     progress = None if run is None else run.progress()
     if progress is None or not progress.is_live or progress.is_stopping:
@@ -126,6 +128,9 @@ def _protocol_status_text(run: Operation | None) -> tuple[str, str]:
             parts.append(f'Next scan in {strfdelta(tdelta=left_s, fmt=fmt, inputtype="seconds")}')
         else:
             parts.append('Next scan starting now')
+    if progress.behind_schedule_s is not None:
+        parts.append(f'{hours_and_minutes(progress.behind_schedule_s)} behind schedule')
+        stage += ', behind schedule'
     return ', '.join(parts), stage
 
 

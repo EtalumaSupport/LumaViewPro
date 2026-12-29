@@ -74,6 +74,7 @@ from _lumascope.modules.exceptions import (
     RunFailedToStartError,
     RunImagesNotSavedError,
     FocusKeptNotice,
+    RunBehindScheduleNotice,
     RunEndedByStopNotice,
     RunIncompleteError,
     _RunStartError,
@@ -112,6 +113,11 @@ import _lumascope.modules.stack_builder as stack_builder
 from _lumascope.modules.config_helpers import COMPOSITE_MIN_CHANNELS
 from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules.operation import Operation
+
+# How far behind its schedule a run falls before it says so: under it, a few
+# scans a second or two over their period would be news.
+# PERFORMANCE_BUDGETS.md row run_behind_schedule_told_s.
+BEHIND_SCHEDULE_TOLD_S = 60.0
 
 # How a run ends when STOP is pressed while it is live.
 _ENDED_BY_STOP = RunEnding(RunStatus.ABORTED, 'stage_stopped', str(RunEndedByStopNotice()))
@@ -251,6 +257,7 @@ class RunFiles:
 
 
 @api_fields(
+    'behind_schedule_s',
     'files_left',
     'files_stuck_write',
     'is_last_run',
@@ -310,6 +317,12 @@ class RunProgress:
             file. None while the run's writes make progress, and whenever
             ``files_left`` is None. The same judgment and words as the
             live work's ``WorkItem.stuck_write``.
+        behind_schedule_s: How far the run has fallen behind its schedule,
+            in seconds: the time its scans have run past the period, added
+            up, so it is how late the last scan started. None while that is
+            under a minute, and once the run is not live, which ``is_live``
+            tells apart. It rises only as a late scan starts, and never
+            falls: the time lost is not made up.
     """
 
     is_live: bool
@@ -324,6 +337,7 @@ class RunProgress:
     next_scan_at: datetime.datetime | None
     files_left: int | None = None
     files_stuck_write: str | None = None
+    behind_schedule_s: float | None = None
 
 
 def _files_of(batch: RunWriteBatch) -> dict:
@@ -779,6 +793,9 @@ class SequencedCaptureRunner:
             # running, the phase the scan count cannot tell.
             self._start_t = None
             self._is_scanning = False
+            # How far the run is behind its schedule, in seconds: what each
+            # late scan's start lost, added up (_begin_scan).
+            self._time_lost_s = 0.0
         self._scan_in_progress.clear()
         self._autofocus_count = 0
         # The steps that took a focus the run found, written into the run's
@@ -911,11 +928,26 @@ class SequencedCaptureRunner:
         anchor). The phase and the anchor are written in one hold, so the
         progress record never pairs a new scan's phase with the last
         scan's anchor.
+
+        The schedule moves to *due* here, so what a late scan lost against
+        it is counted here or nowhere. A scan that fit its period is due
+        exactly when the schedule said, and adds nothing.
         """
         with self._protocol_state_lock:
             if due is not None:
+                self._time_lost_s += due - (self._start_t + self._protocol.period_s)
                 self._start_t = due
             self._is_scanning = True
+
+    def _behind_schedule_s(self) -> float | None:
+        """How far the run is behind its schedule, in seconds; None under BEHIND_SCHEDULE_TOLD_S.
+
+        The one judgment of when a run is behind: its progress and the
+        notice at its end both read it.
+        """
+        with self._protocol_state_lock:
+            lost_s = self._time_lost_s
+        return lost_s if lost_s >= BEHIND_SCHEDULE_TOLD_S else None
 
     def _note_first_capture(self, t: float) -> None:
         """Record the running scan's first completed capture at monotonic *t*; later ones change nothing."""
@@ -2973,6 +3005,7 @@ class SequencedCaptureRunner:
                     None if due is None else wall_time.whole_second_after(due - time.monotonic())
                 ),
                 **_files_of(run._write_batch),
+                behind_schedule_s=self._behind_schedule_s() if live else None,
             )
 
     def held_by_other(self, run: Operation | None) -> bool:
@@ -3463,6 +3496,16 @@ class SequencedCaptureRunner:
                 recording_format=self._recording_format,
                 videos_end=videos_end,
             )
+            behind_schedule_s = self._behind_schedule_s()
+            if behind_schedule_s is not None:
+                notifications.report_outcome(
+                    RunBehindScheduleNotice(
+                        behind_schedule_s=behind_schedule_s, period_s=self._protocol.period_s
+                    ),
+                    solicited=False,
+                    category='Protocol',
+                    once_per_run=True,
+                )
             build = self._start_hyperstack_build(on_end=run._files_event_done)
             build_settled = True
             if build is None:

@@ -327,6 +327,11 @@ ended or is ending. Once the run has ended, `step_index`, `num_steps`,
 `scans_remaining` and `period_s` are None. Scans are a period apart start to start, the first anchored
 at its first capture. A `next_scan_at` in the past means at once, after a scan
 that ran past its period.
+`behind_schedule_s` is how far the run has fallen behind its schedule, in
+seconds. Each scan that takes longer than the period starts the next one late,
+and the time lost adds up. It is None while that is under a minute, and once the
+run has ended. A run that was behind says so once at its end, whether it
+finished or was stopped: a notice, reason `run_behind_schedule`.
 `files_left` is how many of the run's writes -- its images and the rows of its
 record -- are not yet on disk, from the run's start; it stays the run's own after
 the run ends, while its files are still being written, and is None once the last
