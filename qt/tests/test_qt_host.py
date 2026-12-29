@@ -543,6 +543,18 @@ def test_the_window_opens_maximized_over_kivys_splash_with_its_icon_the_platform
     }
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason="Windows' window order")
+def test_the_window_opens_in_front_of_a_program_clicked_while_it_was_starting():
+    """In front once, as it opens, and not kept there: the person can still put another program over it."""
+    installation = make_installation(prefix='lvp_qt_front_test_')
+    try:
+        done = installation.run_drive('window_front_drive', timeout_s=300)
+        report = drive_report(done, 'WINDOW_FRONT_REPORT ')
+    finally:
+        installation.remove()
+    assert report == {'exit': 0, 'above_the_other_program': True, 'kept_above_every_program': False}
+
+
 def test_the_window_is_laid_out_as_kivys_image_under_two_fold_tab_panels_and_the_camera_row():
     """The image fills the client area; Kivy's left sections in Kivy's order, the plate map in the open one; both tabs fold."""
     installation = make_installation(prefix='lvp_qt_layout_test_')

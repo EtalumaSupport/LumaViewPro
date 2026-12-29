@@ -16,8 +16,10 @@ Settings panel puts Settings... and About into the application menu.
 
 from __future__ import annotations
 
+import ctypes
 import importlib
 import logging
+import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -93,6 +95,11 @@ def work_stage(work: tuple[WorkItem, ...], hold: tuple[str, float] | None) -> st
         names.append(f'Showing {hold[0]}')
     return ' | '.join(names) or None
 
+
+# SetWindowPos's two places, and its flags for a window neither moved, sized nor activated.
+_HWND_TOPMOST = -1
+_HWND_NOTOPMOST = -2
+_SWP_IN_PLACE = 0x1 | 0x2 | 0x10
 
 # Bring-up's panel in the middle of the window, Kivy's: the splash, the bar and the step.
 BRING_UP_PANEL_WIDTH = 540
@@ -358,6 +365,23 @@ class LeftSections(LoggedSections):
         self._stage_map.show()
 
 
+def _over_every_program(window: QWidget) -> None:
+    """Put ``window`` in front of every other program's on Windows, once, and ask for the keyboard.
+
+    A start takes seconds, and Windows opens a window behind the program a
+    person clicked meanwhile, refusing a raise from a program that is not
+    the active one. It lets any program make its window topmost, so the
+    window is made that and then not, which leaves it in front and free to
+    be covered. The keyboard is Windows' to give: refused, the window's
+    taskbar button flashes.
+    """
+    set_window_pos = ctypes.WinDLL('user32').SetWindowPos
+    set_window_pos.argtypes = [ctypes.c_void_p, ctypes.c_void_p, *[ctypes.c_int] * 4, ctypes.c_uint]
+    for place in (_HWND_TOPMOST, _HWND_NOTOPMOST):
+        set_window_pos(int(window.winId()), place, 0, 0, 0, 0, _SWP_IN_PLACE)
+    window.activateWindow()
+
+
 class MainWindow(QMainWindow):
     """The one window. ``fit`` puts the control surface over the session; ``closeEvent`` asks the host."""
 
@@ -400,7 +424,7 @@ class MainWindow(QMainWindow):
     # ---- opening ----
 
     def open(self) -> None:
-        """Show the window maximized, as Kivy's opens, unseen until its first picture is drawn.
+        """Show the window maximized, as Kivy's opens, in front, unseen until its first picture is drawn.
 
         Windows shows a new window blank white until the program draws in it.
         The event loop draws the first picture in its next turn.
@@ -411,6 +435,8 @@ class MainWindow(QMainWindow):
 
     def _drawn_then_seen(self) -> None:
         self.repaint()
+        if sys.platform == 'win32':
+            _over_every_program(self)
         self.setWindowOpacity(1.0)
 
     # ---- fitting over the session ----
