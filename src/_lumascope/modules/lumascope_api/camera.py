@@ -616,10 +616,10 @@ def _setting_limits_of(driver: Camera, capabilities: ScopeCapabilities) -> Camer
     Raises:
         HardwareError: A read of the range failed.
     """
-    gain_max = _a_number(driver.get_max_gain())
+    gain_max = _a_number(driver.max_gain)
     gain_max = gain_max if gain_max is not None and gain_max > 0 else None
-    exposure_min = driver.get_min_exposure()
-    exposure_max = driver.get_max_exposure()
+    exposure_min = driver.min_exposure
+    exposure_max = driver.max_exposure
     analog_max = capabilities.camera_analog_gain_max_db
     if analog_max is None and not capabilities.camera_gain_has_digital:
         analog_max = gain_max
@@ -697,7 +697,7 @@ def _held_to_range(
     so every camera answers alike: a body that would refuse a value past
     its limit and one
     that would silently clamp it are both sent the limit. An undeclared end
-    narrows nothing. The member tells the clamp (``_tell_clamped``) once its
+    narrows nothing. The member tells the clamp (``CameraAPI._tell_clamped``) once its
     write has landed.
 
     Raises:
@@ -730,27 +730,6 @@ def _refuse_unless_restorable(snapshot: dict) -> None:
     if frame is not None:
         for axis in ('width', 'height'):
             _held_to_range(axis, frame[axis], None, None)
-
-
-def _tell_clamped(*writes: tuple[str, float, float], solicited: bool) -> None:
-    """Report, as one notice, each value of a landed camera write that was held to the range.
-
-    ``writes`` holds ``(setting, requested, sent)`` for each value the
-    caller handed in; one sent as asked is not named, and with none held
-    nothing is reported. ``solicited`` is whether a person asked for the
-    write: a setter answers the call that asked; a restore puts back what a
-    run, an autofocus or a characterization saved, and its clamp is muted
-    with an unattended run as its refusals are.
-    """
-    clamped = [
-        ('camera', setting, float(requested), sent)
-        for setting, requested, sent in writes
-        if sent != float(requested)
-    ]
-    if clamped:
-        notifications.report_outcome(
-            ValueClampedNotice(clamped), solicited=solicited, category='Camera'
-        )
 
 
 # What a refusal says the camera holds, by setting, once it was read after the
@@ -1817,7 +1796,7 @@ class CameraAPI:
         applied = self._landed_value(ok, 'gain_db')
         self._commit_camera_writes({'gain_db': applied})
         if asked is not None:
-            _tell_clamped(('gain_db', asked, gain_db), solicited=True)
+            self._tell_clamped(('gain_db', asked, gain_db), solicited=True)
         if applied is not None and (prior is None or abs(applied - prior) >= 0.001):
             _api_log.log(VERBOSE, f'set_gain_db {applied}dB')
             self._fire_gain_listeners(applied)
@@ -1883,11 +1862,33 @@ class CameraAPI:
         applied = self._landed_value(ok, 'exposure_ms', scale=0.001)
         self._commit_camera_writes({'exposure_ms': applied})
         if asked is not None:
-            _tell_clamped(('exposure_ms', asked, exposure_ms), solicited=True)
+            self._tell_clamped(('exposure_ms', asked, exposure_ms), solicited=True)
         if applied is not None and (prior is None or abs(applied - prior) >= 0.001):
             _api_log.log(VERBOSE, f'set_exposure {applied}ms')
             self._fire_exposure_listeners(applied)
         return applied
+
+    def _tell_clamped(self, *writes: tuple[str, float, float], solicited: bool) -> None:
+        """Report, as one notice, each value of a landed camera write that was held to the range.
+
+        ``writes`` holds ``(setting, requested, sent)`` for each value the
+        caller handed in; one sent as asked is not named, and with none held
+        nothing is reported. ``solicited`` is whether a person asked for the
+        write: a setter answers the call that asked; a restore puts back what a
+        run, an autofocus or a characterization saved, and its clamp is muted
+        with an unattended run as its refusals are.
+        """
+        clamped = [
+            ('camera', setting, float(requested), sent)
+            for setting, requested, sent in writes
+            if sent != float(requested)
+        ]
+        if clamped:
+            notifications.report_outcome(
+                ValueClampedNotice(clamped, self._scope.channel_identity),
+                solicited=solicited,
+                category='Camera',
+            )
 
     # --- Public dispatch ---
     # These three are what every caller reaches: an SDK script, a REST
@@ -2964,7 +2965,7 @@ class CameraAPI:
                 that write was not sent.
         """
         self._refuse_unusable_binning(binning, 'set_binning')
-        # One lane task restarts the grab twice: the binning, then the frame.
+        # Two geometry writes in one lane task, each given its whole limit.
         return self._dispatch_camera(
             self._bin_and_save_impl,
             'set_binning',
@@ -2974,19 +2975,25 @@ class CameraAPI:
         )
 
     def _bin_and_save_impl(self, size: int) -> int:
-        """On the camera lane: bin by ``size`` and save it, then frame the saved region at it; the binning taken."""
-        native = self._native_frame()
-        self._set_binning_impl(size)
-        # The frame the camera holds at the new binning, saved beside it; one
-        # whose read-back failed is unknown, and the frame apply below saves
-        # the frame it writes.
-        held = self._held('frame_size')
-        saved = {'binning.size': binning.binning_size_int_to_str(size)}
-        if held is not None:
-            saved.update({'frame.width': int(held['width']), 'frame.height': int(held['height'])})
-        self._scope._store_settings(saved)
-        self._apply_frame_impl(native, self._target_frame(native, size))
-        return size
+        """On the camera lane: bin by ``size`` and save it, then frame the saved region at it; the binning taken.
+
+        The grab restarts once, after the frame.
+        """
+        with self._driver.one_grab_restart():
+            native = self._native_frame()
+            self._set_binning_impl(size)
+            # The frame the camera holds at the new binning, saved beside it; one
+            # whose read-back failed is unknown, and the frame apply below saves
+            # the frame it writes.
+            held = self._held('frame_size')
+            saved = {'binning.size': binning.binning_size_int_to_str(size)}
+            if held is not None:
+                saved.update(
+                    {'frame.width': int(held['width']), 'frame.height': int(held['height'])}
+                )
+            self._scope._store_settings(saved)
+            self._apply_frame_impl(native, self._target_frame(native, size))
+            return size
 
     @api(sets='frame_size', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
@@ -3035,7 +3042,7 @@ class CameraAPI:
             timeout_s=self._CAMERA_GEOMETRY_TIMEOUT_S,
             falsifies_recording=True,
         )
-        _tell_clamped(
+        self._tell_clamped(
             ('frame_width', width, held['width']),
             ('frame_height', height, held['height']),
             solicited=True,
@@ -3748,7 +3755,7 @@ class CameraAPI:
         )
         held = self._landed_value(result, 'black_level')
         self._commit_camera_writes({'black_level': held})
-        _tell_clamped(('black_level', value, sent), solicited=solicited)
+        self._tell_clamped(('black_level', value, sent), solicited=solicited)
         return held
 
     def _read_fresh(self, key: str) -> object:
@@ -4778,7 +4785,7 @@ class CameraAPI:
                     'restore_camera_state', None, value, None
                 ).exposure.applied_ms
                 self._set_exposure_ms_impl(sent)
-            _tell_clamped((setting, value, sent), solicited=False)
+            self._tell_clamped((setting, value, sent), solicited=False)
 
         writes = []
         if arm_action == 'disarmed':
@@ -4826,7 +4833,8 @@ class CameraAPI:
         """
         stored = snapshot.get('stored')
         try:
-            self._restore_camera_geometry(snapshot)
+            with self._driver.one_grab_restart():
+                self._restore_camera_geometry(snapshot)
         except Exception:
             # Whatever stopped it -- a refused write, a failed compare read
             # after an earlier write landed -- the camera may have changed,
@@ -4878,7 +4886,7 @@ class CameraAPI:
                     self._set_binning_impl(wanted)
                 elif key == 'frame_size':
                     self._set_frame_size_impl(wanted['width'], wanted['height'])
-                    _tell_clamped(
+                    self._tell_clamped(
                         ('frame_width', asked['width'], wanted['width']),
                         ('frame_height', asked['height'], wanted['height']),
                         solicited=False,
@@ -5246,7 +5254,7 @@ class CameraAPI:
             },
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
         )
-        _tell_clamped(
+        self._tell_clamped(
             ('gain_db', gain_db, gain_sent),
             ('exposure_ms', exposure_ms, exposure_sent),
             solicited=True,

@@ -66,7 +66,6 @@ def bare_pylon_camera():
     # no PYLON_CAMEMU, so a real Basler.
     cam._pixel_format_cache = None
     cam._use_camera_emulation = False
-    cam._grab_strategy_name = pyloncamera._DEFAULT_GRAB_STRATEGY
     cam._mark_disconnected = MagicMock()
     # At GC, __del__ calls disconnect(), which blocks up to 2s in
     # _wait_for_acquisition_idle against the MagicMock; stub it so plain
@@ -105,6 +104,11 @@ def bare_pylon_camera():
     cam.active.GetNodeMap.return_value.GetNode.side_effect = get_node
     for getter in _NODE_MAP_GETTERS:
         contains_what_get_node_answers(getattr(cam.active, getter).return_value)
+    # The buffer pool, read by number at the configuration, and the frame
+    # handler a connect builds before it configures the camera.
+    instant_camera = cam.active.GetInstantCameraNodeMap.return_value
+    instant_camera.GetNode.return_value.GetValue.return_value = 10
+    cam.cam_image_handler = pyloncamera.ImageHandler(cam)
     return cam
 
 
@@ -134,6 +138,21 @@ def contains_what_get_node_answers(nodemap: MagicMock) -> None:
         return not isinstance(answer(name), PlaceholderParameter)
 
     nodemap.Contains.side_effect = contains
+
+
+class _Ranged:
+    """A range node's ``GetMin`` and ``GetMax``, from its ``Min`` and ``Max``, with no fixed increment."""
+
+    def GetMin(self):
+        return self.Min
+
+    def GetMax(self):
+        return self.Max
+
+    def GetIncMode(self):
+        from pypylon import genicam
+
+        return genicam.noIncrement
 
 
 def _float_node(genicam, low: float, high: float) -> MagicMock:
@@ -331,7 +350,7 @@ class FakeAutoRoiCamera:
         self._roi_w_cap = roi_w_cap if roi_w_cap is not None else sensor_w
         self._roi_h_cap = roi_h_cap if roi_h_cap is not None else sensor_h
 
-        class _Sensor:
+        class _Sensor(_Ranged):
             Min = 0
 
             def __init__(self, maximum):
@@ -350,11 +369,11 @@ class FakeAutoRoiCamera:
             def GetValue(self):
                 return self._value
 
-        class _GainLimit(_Recorder):
+        class _GainLimit(_Ranged, _Recorder):
             Min = 0.0
             Max = 24.0
 
-        class _WidthNode:
+        class _WidthNode(_Ranged):
             Min = 0
 
             @property
@@ -369,7 +388,7 @@ class FakeAutoRoiCamera:
                 cam._roi_w = value
                 cam.calls.append(('AutoFunctionROIWidth', value))
 
-        class _HeightNode:
+        class _HeightNode(_Ranged):
             Min = 0
 
             @property
@@ -384,7 +403,7 @@ class FakeAutoRoiCamera:
                 cam._roi_h = value
                 cam.calls.append(('AutoFunctionROIHeight', value))
 
-        class _OffsetXNode:
+        class _OffsetXNode(_Ranged):
             Min = 0
 
             @property
@@ -399,7 +418,7 @@ class FakeAutoRoiCamera:
                 cam._off_x = value
                 cam.calls.append(('AutoFunctionROIOffsetX', value))
 
-        class _OffsetYNode:
+        class _OffsetYNode(_Ranged):
             Min = 0
 
             @property
@@ -427,7 +446,7 @@ class FakeAutoRoiCamera:
         self.AutoFunctionROIOffsetY = _OffsetYNode()
         self.AutoFunctionROIUseBrightness = _Recorder('AutoFunctionROIUseBrightness')
 
-        class _ExposureLimit(_Recorder):
+        class _ExposureLimit(_Ranged, _Recorder):
             """An AutoExposureTime limit, in us, refusing a value that would
             put the lower limit above the upper, as the SDK refuses it."""
 

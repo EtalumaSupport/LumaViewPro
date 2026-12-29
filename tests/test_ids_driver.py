@@ -71,13 +71,14 @@ def _cam_lines(caplog, level):
     ]
 
 
-class _RecordingNode:
+class _RecordingNode(ids_peak.FloatNode):
     """Node that records writes and serves configured min/max/value, for
     asserting SetValue calls and exercising range-dependent logic."""
 
     _UNSET = object()
 
     def __init__(self, value=_UNSET, minimum=None, maximum=None):
+        super().__init__()
         self.value = value
         self._min = minimum
         self._max = maximum
@@ -442,7 +443,6 @@ class TestLatestBufferSlot:
         slot.put('new', HandOver(2, 0, 0))
         assert slot.get(timeout=0) == ('new', HandOver(2, 0, 0))
         assert rq == ['old']  # the stale buffer went back to the pool
-        assert slot.dropped == 1
         assert slot.get(timeout=0) is None
 
     def test_get_on_empty_returns_none_on_timeout(self):
@@ -1072,7 +1072,7 @@ class TestIncompleteFrameEscalation:
     def test_sustained_incompletes_escalate_to_category2_drop(self, monkeypatch):
         from _lumascope.drivers import idscamera
 
-        monkeypatch.setattr(idscamera, '_MAX_BAD_FRAMES_BEFORE_WEDGE', 3)
+        monkeypatch.setattr(idscamera.ImageHandler, 'MAX_CONSECUTIVE_FAILURES', 3)
         ds = _FakeDataStream([self._incomplete(), self._incomplete(), self._incomplete()])
         h = _ids_handler(ds)
         h._slot = MagicMock()
@@ -1084,7 +1084,7 @@ class TestIncompleteFrameEscalation:
         # or a stream whose handles keep raising freezes forever.
         from _lumascope.drivers import idscamera
 
-        monkeypatch.setattr(idscamera, '_MAX_BAD_FRAMES_BEFORE_WEDGE', 3)
+        monkeypatch.setattr(idscamera.ImageHandler, 'MAX_CONSECUTIVE_FAILURES', 3)
         ds = _FakeDataStream([self._unreadable(), self._unreadable(), self._unreadable()])
         h = _ids_handler(ds)
         h._slot = MagicMock()
@@ -1094,7 +1094,7 @@ class TestIncompleteFrameEscalation:
     def test_a_single_incomplete_below_threshold_keeps_streaming(self, monkeypatch):
         from _lumascope.drivers import idscamera
 
-        monkeypatch.setattr(idscamera, '_MAX_BAD_FRAMES_BEFORE_WEDGE', 3)
+        monkeypatch.setattr(idscamera.ImageHandler, 'MAX_CONSECUTIVE_FAILURES', 3)
         good = self._complete()
         seq = [self._incomplete(), good]
         ds = MagicMock()
@@ -1116,7 +1116,7 @@ class TestIncompleteFrameEscalation:
     def test_a_complete_frame_resets_the_bad_frame_run(self, monkeypatch):
         from _lumascope.drivers import idscamera
 
-        monkeypatch.setattr(idscamera, '_MAX_BAD_FRAMES_BEFORE_WEDGE', 3)
+        monkeypatch.setattr(idscamera.ImageHandler, 'MAX_CONSECUTIVE_FAILURES', 3)
         good = self._complete()
         # bad, bad, GOOD (reset), bad, bad -> never 3 consecutive, so no escalation.
         seq = [
@@ -1145,7 +1145,7 @@ class TestIncompleteFrameEscalation:
         # tear the camera down -- a plain stop/reconfigure is not a disconnect.
         from _lumascope.drivers import idscamera
 
-        monkeypatch.setattr(idscamera, '_MAX_BAD_FRAMES_BEFORE_WEDGE', 3)
+        monkeypatch.setattr(idscamera.ImageHandler, 'MAX_CONSECUTIVE_FAILURES', 3)
         h = _ids_handler(MagicMock())
         h._bad_frames_since_complete = 2  # next bad frame crosses the ceiling
         h._stop_event.set()  # ...but a stop is already requested
@@ -2116,9 +2116,9 @@ class TestPipelineLifecycle:
         ds = _FakeDataStream([b0])
         h = _ids_handler(ds)
         stored = []
-        h._unpack = lambda buf: (buf.tag, 12, 12)
+        h._unpack = lambda buf: (buf.tag, None, 12, 12)
         h._store_frame = (
-            lambda img, *, chunks, handed_over, significant_bits, white_bits, wire_bytes: (
+            lambda img, *, chunks, cut_to, handed_over, significant_bits, white_bits, wire_bytes: (
                 stored.append((img, significant_bits, wire_bytes))
             )
         )
@@ -2139,7 +2139,7 @@ class TestPipelineLifecycle:
         ds = _FakeDataStream([bad])
         h = _ids_handler(ds)
         stored = []
-        h._unpack = lambda buf: (buf.tag, 12, 12)
+        h._unpack = lambda buf: (buf.tag, None, 12, 12)
         h._store_frame = lambda *a, **k: stored.append(a)
         h.start()
         self._wait_until(lambda: bad in ds.requeued)
@@ -2187,7 +2187,7 @@ class TestPipelineLifecycle:
         """An IDS that loses packets steadily wrote a WARNING for every incomplete frame."""
         buffers = [_FakeBuffer(f'b{i}', complete=bool(i % 2)) for i in range(200)]
         with caplog.at_level(logging.WARNING):
-            self._stream(buffers, lambda buf: (buf.tag, 12, 12))
+            self._stream(buffers, lambda buf: (buf.tag, None, 12, 12))
         lines = _cam_lines(caplog, logging.WARNING)
         assert len(lines) == 2, lines
         assert 'delivered=3 expected=4' in lines[0]
@@ -2200,7 +2200,7 @@ class TestPipelineLifecycle:
 
         buffers = [(_FakeBuffer if i % 2 else _Unreadable)(f'b{i}') for i in range(200)]
         with caplog.at_level(logging.WARNING):
-            self._stream(buffers, lambda buf: (buf.tag, 12, 12))
+            self._stream(buffers, lambda buf: (buf.tag, None, 12, 12))
         lines = _cam_lines(caplog, logging.WARNING)
         assert len(lines) == 2, lines
         assert '(InternalErrorException x100)' in lines[1], lines[1]
@@ -2232,11 +2232,11 @@ class TestPipelineLifecycle:
 
         def slow_unpack(buf):
             release.wait(timeout=5)  # hold the worker so a backlog forms
-            return buf.tag, 12, 12
+            return buf.tag, None, 12, 12
 
         h._unpack = slow_unpack
         h._store_frame = (
-            lambda img, *, chunks, handed_over, significant_bits, white_bits, wire_bytes: (
+            lambda img, *, chunks, cut_to, handed_over, significant_bits, white_bits, wire_bytes: (
                 stored.append(img)
             )
         )
@@ -2249,7 +2249,6 @@ class TestPipelineLifecycle:
         # so the worker stores b0 then the freshest (b2), never b1.
         assert 'b2' in stored
         assert 'b1' not in stored
-        assert h._slot.dropped >= 1
         # The invariant: every buffer returned to the pool exactly once, whether
         # unpacked (worker) or displaced (slot).
         for b in bufs:
@@ -2276,7 +2275,7 @@ class TestPipelineLifecycle:
         def slow_unpack(buf):
             first_held.set()
             assert last_in_slot.wait(timeout=5)
-            return np.zeros((2, 2), dtype=np.uint8), 8, 8
+            return np.zeros((2, 2), dtype=np.uint8), None, 8, 8
 
         h._unpack = slow_unpack
         h.frame_window = None
@@ -2305,11 +2304,11 @@ class TestPipelineLifecycle:
         def flaky_unpack(buf):
             if buf.tag == 'boom':
                 raise ValueError('synthetic unpack failure')
-            return buf.tag, 12, 12
+            return buf.tag, None, 12, 12
 
         h._unpack = flaky_unpack
         h._store_frame = (
-            lambda img, *, chunks, handed_over, significant_bits, white_bits, wire_bytes: (
+            lambda img, *, chunks, cut_to, handed_over, significant_bits, white_bits, wire_bytes: (
                 stored.append(img)
             )
         )
@@ -2334,7 +2333,7 @@ class TestPipelineLifecycle:
 
         def held_unpack(buf):
             release.wait(timeout=5)
-            return np.zeros((2, 2), dtype=np.uint16), 12, 12
+            return np.zeros((2, 2), dtype=np.uint16), None, 12, 12
 
         h._unpack = held_unpack
         h.start()
@@ -2357,7 +2356,7 @@ class TestPipelineLifecycle:
     def test_stop_is_idempotent_and_joins(self):
         ds = _FakeDataStream([])
         h = _ids_handler(ds)
-        h._unpack = lambda buf: (buf.tag, 12, 12)
+        h._unpack = lambda buf: (buf.tag, None, 12, 12)
         h.start()
         time.sleep(0.05)
         h.stop()
@@ -2377,7 +2376,7 @@ class TestANewCaptureWaitsForAStoredFrame:
         from _lumascope.drivers.camera import FrameWindow
 
         h = _ids_handler(_FakeDataStream([]))
-        h._unpack = lambda buf: (buf.tag, 12, 12)
+        h._unpack = lambda buf: (buf.tag, None, 12, 12)
         h.frame_window = FrameWindow(acquired_width=8, acquired_height=8, crop=None)
         cam = bare_ids_camera()
         cam.cam_image_handler = h
@@ -2450,7 +2449,7 @@ class TestANewCaptureLeavesTheStreamToTheWorker:
 
 
 class TestLiveExposureMinimum:
-    """get_min_exposure must report the camera's LIVE ExposureTime node
+    """min_exposure must report the camera's LIVE ExposureTime node
     minimum, not the value cached in the profile at connect.
 
     The node minimum moves from the connect-time value as the readout
@@ -2469,7 +2468,7 @@ class TestLiveExposureMinimum:
         cam.profile = SimpleNamespace(exposure_min_us=31.0)
 
         # ms: live 0.037171717, NOT the cached 0.031.
-        assert cam.get_min_exposure() == pytest.approx(0.037171717)
+        assert cam.min_exposure == pytest.approx(0.037171717)
 
     def test_falls_back_to_cached_floor_when_inactive(self):
         from types import SimpleNamespace
@@ -2478,7 +2477,7 @@ class TestLiveExposureMinimum:
         cam.active = False
         cam.profile = SimpleNamespace(exposure_min_us=31.0)
 
-        assert cam.get_min_exposure() == pytest.approx(0.031)
+        assert cam.min_exposure == pytest.approx(0.031)
 
     def test_a_failed_node_read_raises_rather_than_answering_the_cached_floor(self):
         """The cached floor answered in its place would be told as the live
@@ -2496,7 +2495,7 @@ class TestLiveExposureMinimum:
         cam.profile = SimpleNamespace(exposure_min_us=31.0)
 
         with pytest.raises(CameraReadFailedError, match="ExposureTime's range"):
-            cam.get_min_exposure()
+            _ = cam.min_exposure
 
 
 def _unanswered() -> Exception:

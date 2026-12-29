@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import enum
 import pathlib
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 from _lumascope.lvp_logger import logger
 from _lumascope.modules.api_surface import ProgressCallback, api, api_fields
@@ -34,10 +36,12 @@ def connecting(board: Board) -> str:
 CONFIGURING = 'Configuring the scope'
 STEPS = (*(connecting(board) for board in Board), CONFIGURING)
 
-# The words of the firmware install a request waiting for the start runs,
+# The words of each board's firmware install a request waiting for the start runs,
 # before the first board connects: a step only some starts take, so it
 # moves no start's shares.
-UPDATING_LED_FIRMWARE = "Updating the LED board's firmware"
+UPDATING_FIRMWARE: Mapping[Board, str] = MappingProxyType(
+    {Board.LED: "Updating the LED board's firmware"}
+)
 
 
 def report_step(

@@ -101,7 +101,7 @@ def test_a_failed_range_read_is_raised_until_a_read_succeeds(sim_camera):
 def test_a_maximum_the_camera_reads_as_zero_is_no_maximum(sim_camera, monkeypatch):
     # Zero is the drivers' answer for an inactive camera, never a real cap.
     camera, cam = sim_camera
-    monkeypatch.setattr(cam, 'get_max_exposure', lambda: 0.0)
+    monkeypatch.setattr(type(cam), 'max_exposure', 0.0)
 
     camera.set_image_mode(ImageMode.SCIENTIFIC)
 
@@ -110,7 +110,7 @@ def test_a_maximum_the_camera_reads_as_zero_is_no_maximum(sim_camera, monkeypatc
 
 def test_a_whole_number_maximum_is_a_float(sim_camera, monkeypatch):
     camera, cam = sim_camera
-    monkeypatch.setattr(cam, 'get_max_exposure', lambda: 500)
+    monkeypatch.setattr(type(cam), 'max_exposure', 500)
 
     camera.set_image_mode(ImageMode.SCIENTIFIC)
 
@@ -178,3 +178,15 @@ def test_a_run_is_refused_while_the_range_is_unread(executor, scope, tmp_path):
 
     assert refused.value.reason == 'camera_range_unread'
     assert _RANGE_WORDS in str(refused.value) and 'The run was not started.' in str(refused.value)
+
+
+def test_a_camera_that_declares_no_gain_range_still_takes_an_exposure(sim_camera, monkeypatch):
+    camera, cam = sim_camera
+    monkeypatch.setattr(cam.profile.gain, 'total_min_db', None)
+    monkeypatch.setattr(cam.profile.gain, 'total_max_db', None)
+
+    camera.set_image_mode(ImageMode.SCIENTIFIC)
+
+    assert camera.setting_limits.max_gain_db is None
+    assert camera.set_exposure_ms(20.0) == pytest.approx(20.0)
+    assert camera.set_gain_db(3.0) == pytest.approx(3.0)

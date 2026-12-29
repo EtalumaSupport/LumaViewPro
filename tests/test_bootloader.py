@@ -1,7 +1,9 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """A motor board reaches its bootloader by the route its state allows, and a
 ``.uf2`` copied to it is judged by what comes back; each board's port is
-found by its own USB identity (`bootloader`).
+found by its own USB identity (`bootloader`). A motor board's bring-up
+(`bootloader.bring_up`) refuses what it cannot finish before it touches the
+board.
 
 The simulator has no bootloader drive, so a drive here is a folder of the
 test's, listed as a mount: a stand-in by design until the bench record says
@@ -17,7 +19,8 @@ import serial
 from serial.tools.list_ports_common import ListPortInfo
 
 from _lumascope.drivers import bootloader
-from _lumascope.drivers.exceptions import BoardBootloaderError
+from _lumascope.drivers.exceptions import BoardBootloaderError, FirmwareUpdateFailedError
+from _lumascope.drivers.firmware_packages import MOTOR_BUILD, read_package
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID, PYSERIAL
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.protocol_scripted import ScriptedBoard
@@ -31,6 +34,13 @@ from tests.uf2_images import (
 )
 
 INFO_RP2350 = 'UF2 Bootloader v1.0\nModel: Raspberry Pi RP2350\nBoard-ID: RP2350\n'
+
+# A unit's file the board would take.
+_UNIT_FILE = b"""{
+    "Axis Present": {"X": 0, "Y": 0, "Z": 1, "T": 0},
+    "Z Module": "EL-1210",
+    "Fan": {"HiLo": "fitted", "PWM": "none"}
+}"""
 
 # A firmware no session enters: it catches the Ctrl-C the entry sends, as
 # the 5.0 builds before the Ctrl-C build did.
@@ -64,6 +74,20 @@ class _Listed:
 
     def open_file_transport(self, port):
         return PYSERIAL.open_file_transport(port)
+
+
+class _Untouched:
+    """A backend that fails the test on any listing or open: a stand-in by
+    design, the claim being that nothing reaches a port."""
+
+    def comports(self):
+        raise AssertionError('a port was listed')
+
+    def open(self, **kwargs):
+        raise AssertionError('a port was opened')
+
+    def open_file_transport(self, port):
+        raise AssertionError('a port was opened')
 
 
 @pytest.fixture
@@ -111,17 +135,46 @@ def test_two_bootloader_drives_are_refused_before_anything_is_opened(mounts, fil
 # ---------------------------------------------------------------------------
 
 
-def test_a_board_in_its_bootloader_already_is_taken_with_nothing_opened(
-    mounts, file_ports, tmp_path
-):
+def test_a_board_in_its_bootloader_already_is_taken_with_no_backup(mounts, tmp_path):
+    """A board in its bootloader lists no port, so the drive is its own."""
     drive = bootloader_drive(tmp_path / 'A')
     mounts.append(drive)
-    file_ports['held'] = ScriptedBoard(open_fault=serial.SerialException('would be opened'))
 
-    taken = bootloader.to_the_bootloader(_Listed('scripted://held'), tmp_path / 'b', print)
+    taken = bootloader.to_the_bootloader(_Listed(), tmp_path / 'b', print)
 
     assert taken == (drive, None)
     assert not (tmp_path / 'b').exists()
+
+
+def test_a_drive_beside_a_listed_motor_board_is_another_boards_and_is_refused(
+    mounts, file_ports, tmp_path
+):
+    """The motor board lists its port, so the drive is some other RP2040's,
+    and an image copied to it would go on that one."""
+    drive = bootloader_drive(tmp_path / 'A')
+    mounts.append(drive)
+    file_ports['motor'] = ScriptedBoard()
+
+    with pytest.raises(BoardBootloaderError) as told:
+        bootloader.to_the_bootloader(_Listed('scripted://motor'), tmp_path / 'b', print)
+
+    assert told.value.reason == 'another_board_in_its_bootloader'
+    assert file_ports['motor'].written == []
+    assert [path.name for path in drive.iterdir()] == ['INFO_UF2.TXT']
+
+
+def test_a_drive_whose_files_cannot_be_read_is_told_by_its_reason(mounts, tmp_path):
+    drive = bootloader_drive(tmp_path / 'A')
+    mounts.append(drive)
+    (drive / 'INFO_UF2.TXT').chmod(0)
+    try:
+        with pytest.raises(BoardBootloaderError) as told:
+            bootloader.bootloader_drives()
+    finally:
+        (drive / 'INFO_UF2.TXT').chmod(0o644)
+
+    assert told.value.reason == 'drive_not_read'
+    assert str(drive) in str(told.value)
 
 
 @pytest.mark.firmware_tier
@@ -306,6 +359,20 @@ def test_a_runtime_copied_ends_with_the_boards_port(mounts, file_ports, tmp_path
     assert bootloader.copy_runtime(uf2, drive, backend) == 'scripted://motor'
 
 
+def test_two_boards_listed_after_the_copy_never_say_nothing_was_changed(
+    mounts, file_ports, tmp_path
+):
+    drive = bootloader_drive(tmp_path / 'A')
+    image = _image(tmp_path, 'v1.29.0')
+    mounts.append(lambda: None if (drive / image.path.name).exists() else drive)
+
+    with pytest.raises(BoardBootloaderError) as told:
+        bootloader.copy_runtime(image, drive, _Listed('scripted://one', 'scripted://two'))
+
+    assert told.value.reason == 'two_boards_after_the_copy'
+    assert 'was changed' not in str(told.value)
+
+
 def test_a_drive_leaving_is_its_mount_leaving_with_no_file_on_it_read(mounts, tmp_path):
     """The bootrom leaves as it takes the image, and a drive on its way out
     can still be listed while its files fail to read: the wait for it to
@@ -352,3 +419,90 @@ def test_an_erase_image_whose_drive_never_returns_fails_as_such(mounts, tmp_path
         bootloader.copy_erase_image(uf2, drive)
 
     assert told.value.reason == 'drive_did_not_return'
+
+
+# ---------------------------------------------------------------------------
+# The bring-up
+# ---------------------------------------------------------------------------
+
+
+def test_a_unit_folder_without_its_unit_file_is_refused_before_any_board_is_touched(tmp_path):
+    (tmp_path / 'unit').mkdir()
+    (tmp_path / 'unit' / 'motorconfig.json').write_text('{}')
+    said = []
+
+    with pytest.raises(FirmwareUpdateFailedError) as told:
+        bootloader.bring_up(
+            _Untouched(),
+            tmp_path / 'unit',
+            tmp_path / 'runtime.uf2',
+            tmp_path / 'b',
+            said.append,
+        )
+
+    assert told.value.reason == 'no_unit_file'
+    assert said == []
+    assert not (tmp_path / 'b').exists()
+
+
+def test_bring_up_given_the_erase_image_as_its_runtime_is_refused_before_any_board_is_touched(
+    tmp_path,
+):
+    (tmp_path / 'unit').mkdir()
+    (tmp_path / 'unit' / 'motorconfig2.json').write_bytes(_UNIT_FILE)
+    said = []
+
+    with pytest.raises(BoardBootloaderError) as told:
+        bootloader.bring_up(
+            _Untouched(),
+            tmp_path / 'unit',
+            erase_image(tmp_path / 'flash_nuke.uf2'),
+            tmp_path / 'b',
+            said.append,
+        )
+
+    assert told.value.reason == 'runtime_not_the_builds'
+    assert said == []
+    assert not (tmp_path / 'b').exists()
+
+
+@pytest.mark.firmware_tier
+def test_a_board_holding_a_folder_is_refused_before_it_is_sent_to_its_bootloader(
+    mounts, motor_board, tmp_path
+):
+    (motor_board / 'main.py').write_bytes(b'pass\n')
+    (motor_board / 'lib').mkdir()
+    (tmp_path / 'unit').mkdir()
+    (tmp_path / 'unit' / 'motorconfig2.json').write_bytes(_UNIT_FILE)
+
+    with pytest.raises(FirmwareUpdateFailedError) as told:
+        bootloader.bring_up(
+            _Listed('mpy://motor'),
+            tmp_path / 'unit',
+            runtime_image(tmp_path / 'runtime.uf2', read_package(MOTOR_BUILD).micropython),
+            tmp_path / 'b',
+            print,
+        )
+
+    assert told.value.reason == 'board_holds_a_folder'
+    assert not (tmp_path / 'bootloader').exists()
+    assert not (tmp_path / 'b').exists()
+
+
+def test_a_drive_beside_the_board_is_refused_before_its_unit_file_is_read(
+    mounts, file_ports, tmp_path
+):
+    mounts.append(bootloader_drive(tmp_path / 'A'))
+    file_ports['motor'] = ScriptedBoard()
+
+    with pytest.raises(BoardBootloaderError) as told:
+        bootloader.bring_up(
+            _Listed('scripted://motor'),
+            None,
+            runtime_image(tmp_path / 'runtime.uf2', read_package(MOTOR_BUILD).micropython),
+            tmp_path / 'b',
+            print,
+        )
+
+    assert told.value.reason == 'another_board_in_its_bootloader'
+    assert file_ports['motor'].written == []

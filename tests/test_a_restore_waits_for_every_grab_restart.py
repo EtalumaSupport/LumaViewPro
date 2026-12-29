@@ -21,7 +21,8 @@ from tests.test_a_command_for_absent_motion_hardware_is_refused import (
 )
 
 _VALUE_LIMIT_S = 0.1
-_STOP_S = 0.3
+# Longer than three value writes, the wait that declared a running restore failed.
+_STOP_S = 0.6
 
 
 def test_a_restore_of_two_geometry_writes_outlasting_a_value_write_returns(
@@ -50,7 +51,7 @@ def test_a_restore_of_two_geometry_writes_outlasting_a_value_write_returns(
 
     camera.restore_camera_state(snapshot)
 
-    assert len(stops) == 2, f'the restore restarted the grab {len(stops)} times, not twice'
+    assert len(stops) == 1, f'the restore restarted the grab {len(stops)} times, not once'
     now = camera.save_camera_state('restored')
     assert now['pixel_format'] == snapshot['pixel_format']
     assert now['frame_size'] == snapshot['frame_size']

@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The experimental PySide6 GUI for LumaViewPro.
+"""LumaViewPro's window, in Qt (PySide6).
 
 A client of the Session like every other host: it brings the scope up
 through ``ScopeSession.create`` and the startup motion, shows what the API

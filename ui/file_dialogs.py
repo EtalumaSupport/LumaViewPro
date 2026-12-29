@@ -10,7 +10,7 @@ from kivy.properties import ListProperty, StringProperty
 from kivy.uix.button import Button
 
 from ui.hover_behavior import HoverBehavior
-from ui.startup_window import bring_to_front
+from startup_window import bring_to_front
 from _lumascope.modules.gui_request import run_reported
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules import gui_logger, image_utils

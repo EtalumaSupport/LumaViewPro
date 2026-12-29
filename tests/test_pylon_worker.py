@@ -74,11 +74,11 @@ class _FakeGrabResult:
         return self._err_desc
 
 
-def _make_worker(queue_depth=None, clock=time.monotonic):
+def _make_worker(queue_depth=8, clock=time.monotonic):
     """Build a worker with mocked parent + base for unit testing.
 
     queue_depth and clock are passed straight to _PylonImageGrabWorker.__init__
-    as its kwargs; None leaves the default depth in place.
+    as its kwargs; the depth is the one a pool of 10 buffers gives.
     """
     parent = MagicMock()
     parent._device_removed = False
@@ -177,12 +177,13 @@ def _stage_b_order(worker, base, count):
     return order
 
 
-# parametrize-justified: the default depth and an override are each the depth a worker keeps
-@pytest.mark.parametrize('queue_depth, holds', [(None, 8), (16, 16)])
-def test_a_full_handoff_of_frames_drops_its_oldest_frame_for_the_new_one(queue_depth, holds):
+# parametrize-justified: each pool is its own worker and its own thread
+@pytest.mark.parametrize('pool, holds', [(10, 8), (4, 2)])
+def test_a_full_handoff_of_frames_drops_its_oldest_frame_for_the_new_one(pool, holds):
     """After a stall Stage B delivers the newest frames: the full handoff
     used to drop the new frame and deliver the stale ones."""
-    worker, _, base = _make_worker(queue_depth=queue_depth)
+    worker, _, base = _make_worker()
+    worker.fit_to_pool(pool)
     for seq in range(1, holds + 2):
         worker.enqueue('frame', _FakeGrabResult(), HandOver(seq, 0, 0))
 
@@ -318,8 +319,7 @@ class TestProcessFailure(unittest.TestCase):
         gr = _FakeGrabResult(err_code=999, err_desc='transport err')
         worker._process_failure(gr)
         parent.stop_grabbing.assert_not_called()
-        parent._mark_disconnected.assert_called_once()
-        parent._schedule_async_teardown.assert_called_once()
+        parent._handle_device_lost.assert_called_once()
 
     def test_grabresult_introspection_failure_is_tolerated(self):
         """err_code / desc readers may themselves raise on a dead handle."""

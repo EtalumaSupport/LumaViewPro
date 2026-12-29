@@ -50,7 +50,7 @@ _IDS_NOT_CONNECTED = {
     'get_pixel_format': None,
     'get_supported_pixel_formats': (),
     'get_max_frame_size': {},
-    'get_acquired_aoi': None,
+    '_hardware_frame_size': None,
     '_frame_grid': None,
 }
 
@@ -405,7 +405,6 @@ def test_a_pylon_grab_start_reads_no_format_and_starts_its_poller(caplog):
     from pypylon import genicam
 
     cam = bare_pylon_camera()
-    cam._grab_strategy_name = 'LatestImageOnly'
     cam._log_stream_grabber_status = MagicMock()
     cam._start_stats_poller = MagicMock()
     cam.active.PixelFormat.GetValue.side_effect = genicam.TimeoutException('usb stalled')

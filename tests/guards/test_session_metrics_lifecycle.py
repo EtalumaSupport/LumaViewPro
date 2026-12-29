@@ -127,6 +127,7 @@ def test_a_display_a_host_attaches_is_logged_in_the_metrics_ticks(created, metri
     display = SimpleNamespace(
         display_fps=lambda: 24.0,
         frame_interval_percentiles_ms=lambda: {},
+        frames_since=lambda mark: None,
     )
     session = created()
     session.attach_metrics_display(display)

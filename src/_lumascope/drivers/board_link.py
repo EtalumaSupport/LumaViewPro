@@ -50,6 +50,7 @@ import threading
 import time
 import zlib
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import ClassVar
 
 from _lumascope.drivers.exceptions import (
@@ -65,8 +66,12 @@ from _lumascope.lib.log_helpers import VERBOSE
 logger = logging.getLogger('LVP.drivers.board_link')
 _serial_log = logging.getLogger('LVP.serial')
 
-# The versions of the language spoken here (``INFO``'s ``proto``).
-PROTOCOL_VERSIONS = frozenset({'2'})
+# The versions of the language spoken here (``INFO``'s ``proto``), each with
+# the first LumaViewPro version every build of which speaks it: what a person
+# is told a board needs once it runs a build in that language. A version set
+# in version.txt before the language was spoken does not count, since its
+# earlier builds decline the board.
+PROTOCOL_VERSIONS = MappingProxyType({'2': '4.1.0-beta1'})
 
 # How long one reply may take. An exchange as built is a few milliseconds on
 # a bare Pico; the bound is for a board that has stopped answering.

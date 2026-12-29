@@ -49,7 +49,7 @@ To run from source on any platform (Windows, macOS, or Linux), use the install s
 - On macOS/Linux, try `python3 --version` to check your installed version
 
 **Application crashes on startup**
-- Try running from the command line to see error messages: `venv/bin/python lumaviewpro.py` (`venv\Scripts\python lumaviewpro.py` on Windows)
+- Try running from the command line to see error messages: `venv/bin/python lumaviewpro_qt.py` (`venv\Scripts\python lumaviewpro_qt.py` on Windows)
 - Try simulate mode to rule out hardware issues: the same command with `--simulate`
 
 **`objc[...]: Class ... is implemented in both` lines on macOS**
@@ -79,13 +79,13 @@ To report bugs or request features, please open an issue on [GitHub Issues](http
 
 ### Get the Source
 
-**Download the ZIP (the easy way).** On [the GitHub page](https://github.com/EtalumaSupport/LumaViewPro), pick the branch (or a release on the [Releases](https://github.com/EtalumaSupport/LumaViewPro/releases) page), then **Code > Download ZIP**, and unzip it. The folder it unpacks to is named for what you downloaded: `LumaViewPro-main`, `LumaViewPro-` and the branch's name, or the release's tag. On Windows, Extract All puts it inside a folder of the same name; the LumaViewPro folder is the inner one, the one holding `lumaviewpro.py`. To update, download the new ZIP and install it the same way ([Updating](#updating)).
+**Download the ZIP (the easy way).** On [the GitHub page](https://github.com/EtalumaSupport/LumaViewPro), pick the branch (or a release on the [Releases](https://github.com/EtalumaSupport/LumaViewPro/releases) page), then **Code > Download ZIP**, and unzip it. The folder it unpacks to is named for what you downloaded: `LumaViewPro-main`, `LumaViewPro-` and the branch's name, or the release's tag. On Windows, Extract All puts it inside a folder of the same name; the LumaViewPro folder is the inner one, the one holding `lumaviewpro_qt.py`. To update, download the new ZIP and install it the same way ([Updating](#updating)).
 
 **Or clone it with Git**, which updates with `git pull`:
 ```bash
 git clone https://github.com/EtalumaSupport/LumaViewPro.git
 ```
-(add `-b <branch>` for a branch other than `main`). Either way, the folder holding `lumaviewpro.py` is the LumaViewPro folder every command below runs in.
+(add `-b <branch>` for a branch other than `main`). Either way, the folder holding `lumaviewpro_qt.py` is the LumaViewPro folder every command below runs in.
 
 ### Quick Install
 
@@ -129,7 +129,7 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
 
 5. **Run LumaViewPro**
    ```
-   venv\Scripts\python lumaviewpro.py
+   venv\Scripts\python lumaviewpro_qt.py
    ```
 
 ### Manual Install: macOS
@@ -150,7 +150,7 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
 
 3. **Get the source**, as a ZIP or with Git ([Get the Source](#get-the-source)), and change to its folder:
    ```bash
-   cd LumaViewPro     # the folder holding lumaviewpro.py
+   cd LumaViewPro     # the folder holding lumaviewpro_qt.py
    ```
 
 4. **Install Python dependencies** into a virtual environment, `venv`, as the install script does:
@@ -164,7 +164,7 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
 
 5. **Run LumaViewPro**
    ```bash
-   venv/bin/python lumaviewpro.py
+   venv/bin/python lumaviewpro_qt.py
    ```
 
 ### Manual Install: Linux
@@ -182,10 +182,22 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
    sudo dnf install python3 python3-pip
    ```
 
-   Kivy may require additional system packages:
+   The window is Qt's, which needs these system libraries (on Arch, the
+   install script names them):
    ```bash
    # Ubuntu/Debian
-   sudo apt-get install libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
+   sudo apt-get install libegl1 libgl1 libdbus-1-3 libfontconfig1 libfreetype6 libglib2.0-0 \
+     libx11-6 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 \
+     libxcb-cursor0 libxcb-glx0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+     libxcb-randr0 libxcb-render0 libxcb-render-util0 libxcb-shape0 libxcb-shm0 \
+     libxcb-sync1 libxcb-util1 libxcb-xfixes0 libxcb-xkb1 \
+     libwayland-client0 libwayland-cursor0 libwayland-egl1
+
+   # Fedora
+   sudo dnf install libglvnd-egl libglvnd-glx dbus-libs fontconfig freetype glib2 \
+     libX11 libX11-xcb libxkbcommon libxkbcommon-x11 libxcb \
+     xcb-util xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil \
+     xcb-util-wm libwayland-client libwayland-cursor libwayland-egl
    ```
 
 2. **Install camera SDK**
@@ -194,7 +206,7 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
 
 3. **Get the source**, as a ZIP or with Git ([Get the Source](#get-the-source)), and change to its folder:
    ```bash
-   cd LumaViewPro     # the folder holding lumaviewpro.py
+   cd LumaViewPro     # the folder holding lumaviewpro_qt.py
    ```
 
 4. **Install Python dependencies** into a virtual environment, `venv`, as the install script does:
@@ -214,7 +226,7 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
 
 6. **Run LumaViewPro**
    ```bash
-   venv/bin/python lumaviewpro.py
+   venv/bin/python lumaviewpro_qt.py
    ```
 
 ## Development

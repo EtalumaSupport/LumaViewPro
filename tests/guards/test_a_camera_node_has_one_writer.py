@@ -8,7 +8,7 @@ from two setters is two ways to change one setting, each with its own value
 source, so a node is written by one function, the named exceptions below
 aside.
 
-This walk over the Pylon and IDS drivers refuses:
+This walk over the Pylon and IDS drivers, and the class they share, refuses:
 
 - an SDK write call (``SetValue``, ``SetCurrentEntry``, ``Execute``,
   ``SetIntValue``) anywhere but the driver's ``_put``;
@@ -19,7 +19,8 @@ This walk over the Pylon and IDS drivers refuses:
 - a ``write_node`` whose node name is not a literal, but
   ``_write_reverse``'s, whose names are the connect-time orientation's
   (``orientation_owed``);
-- a node name written by a second function, but the exceptions named.
+- a node name written by a second function, in the driver or in the class it
+  shares, but the exceptions named.
 """
 
 from __future__ import annotations
@@ -31,11 +32,12 @@ from tests.ast_seams import MemberNames, Words, parse_module
 
 _PYLON = 'src/_lumascope/drivers/pyloncamera.py'
 _IDS = 'src/_lumascope/drivers/idscamera.py'
-_DRIVERS = {_PYLON: 'PylonCamera', _IDS: 'IDSCamera'}
+_SHARED = 'src/_lumascope/drivers/named_node_camera.py'
+_DRIVERS = {_SHARED: 'NamedNodeCamera', _PYLON: 'PylonCamera', _IDS: 'IDSCamera'}
 
 _SDK_WRITES = Words({'SetValue', 'SetCurrentEntry', 'Execute', 'SetIntValue'})
 _ONE_SDK_CALL = 'write_node'
-_NAMES_FROM_A_TABLE = MemberNames((_PYLON, _IDS), {'_write_reverse'})
+_NAMES_FROM_A_TABLE = MemberNames(_SHARED, {'_write_reverse'})
 
 # Nodes written from more than one function, each for its reason.
 _WRITTEN_FROM_TWO = {
@@ -114,10 +116,32 @@ def _own_nodes(function):
         stack.extend(ast.iter_child_nodes(node))
 
 
-def _findings(rel_path: str, tree: ast.Module) -> list[str]:
+def _nodes_written(rel_path: str, tree: ast.Module) -> dict[str, set[str]]:
+    """Each node the class writes by a literal name, and the functions that write it."""
+    writers = defaultdict(set)
+    for qualname, function in _functions(tree, _DRIVERS[rel_path]):
+        for node in _own_nodes(function):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == _ONE_SDK_CALL
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                writers[node.args[0].value].add(qualname)
+    return writers
+
+
+def _findings(rel_path: str, tree: ast.Module, shared: ast.Module | None = None) -> list[str]:
+    """What the walk refuses in one class; ``shared`` is the class a driver inherits its setters from."""
     class_name = _DRIVERS[rel_path]
     found = []
-    writers = defaultdict(set)
+    writers = _nodes_written(rel_path, tree)
+    if shared is not None:
+        for name, functions in _nodes_written(_SHARED, shared).items():
+            if name in writers:
+                writers[name] |= functions
     for qualname, function in _functions(tree, class_name):
         short = qualname.rsplit('.', 1)[-1]
         aliases = _handle_aliases(function)
@@ -135,9 +159,8 @@ def _findings(rel_path: str, tree: ast.Module) -> list[str]:
                 found.append(f'{where}: an SDK write outside _put: {ast.unparse(node)}')
             if attr == _ONE_SDK_CALL:
                 name = node.args[0] if node.args else None
-                if isinstance(name, ast.Constant) and isinstance(name.value, str):
-                    writers[name.value].add(qualname)
-                elif short not in _NAMES_FROM_A_TABLE:
+                literal = isinstance(name, ast.Constant) and isinstance(name.value, str)
+                if not literal and short not in _NAMES_FROM_A_TABLE:
                     found.append(
                         f'{where}: a write_node of a name not literal: {ast.unparse(node)}'
                     )
@@ -148,7 +171,10 @@ def _findings(rel_path: str, tree: ast.Module) -> list[str]:
 
 
 def test_every_camera_node_is_written_through_write_node_by_one_function():
-    found = [line for rel_path in _DRIVERS for line in _findings(rel_path, parse_module(rel_path))]
+    shared = parse_module(_SHARED)
+    found = _findings(_SHARED, shared)
+    for rel_path in (_PYLON, _IDS):
+        found += _findings(rel_path, parse_module(rel_path), shared)
     assert not found, (
         'A camera node written outside write_node, or by a second function; write it '
         'through write_node in its one setter:\n' + '\n'.join(found)
@@ -159,17 +185,7 @@ def test_every_node_written_from_two_is_still_written_from_two():
     """An exception no longer needed leaves the list."""
     stale = []
     for rel_path, name in sorted(_WRITTEN_FROM_TWO):
-        writers = defaultdict(set)
-        for qualname, function in _functions(parse_module(rel_path), _DRIVERS[rel_path]):
-            for node in _own_nodes(function):
-                if (
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == _ONE_SDK_CALL
-                    and node.args
-                    and isinstance(node.args[0], ast.Constant)
-                ):
-                    writers[node.args[0].value].add(qualname)
+        writers = _nodes_written(rel_path, parse_module(rel_path))
         if len(writers[name]) < 2:
             stale.append(f'{rel_path}: {name} written by {sorted(writers[name])}')
     assert not stale, '\n'.join(stale)
@@ -204,4 +220,21 @@ def test_the_walk_finds_each_way_a_node_is_written():
         f'{_PYLON}:14 PylonCamera.computed: a write_node of a name not literal: '
         'self.write_node(name, 1)',
         f"{_PYLON}: Gain written by ['PylonCamera.gain', 'PylonCamera.second_gain']",
+    ]
+
+
+def test_a_node_the_shared_class_writes_and_a_driver_writes_has_two_writers():
+    shared = ast.parse(
+        'class NamedNodeCamera:\n'
+        '    def set_gev_packet_size(self, size):\n'
+        "        self.write_node('GevSCPSPacketSize', size)\n"
+    )
+    driver = ast.parse(
+        'class IDSCamera:\n'
+        '    def _configure_gige(self):\n'
+        "        self.write_node('GevSCPSPacketSize', 1500)\n"
+    )
+    assert _findings(_IDS, driver, shared) == [
+        f"{_IDS}: GevSCPSPacketSize written by ['IDSCamera._configure_gige', "
+        "'NamedNodeCamera.set_gev_packet_size']"
     ]

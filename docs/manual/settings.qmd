@@ -36,7 +36,7 @@ beyond the objective's field of view.
 
 | Model | Largest frame at 1x1 (pixels) |
 |:---|:---|
-| LS820, LS850, LS850T (and the -0 models), Lumi | the camera's full sensor, for example 3840 x 2160 |
+| LS820, LS850, LS850-0, LS850T, LS850T-0, Lumi | the camera's full sensor, for example 3840 x 2160 |
 | LS620, LS720 | 1900 x 1900, the full sensor |
 | LS460, LS560 | 1700 x 1700, the largest the lens images |
 
@@ -63,8 +63,8 @@ manually with the toolbar's Capture button.
 
 ### The file type of protocol and Z-stack images {#sec-sequenced-format}
 
-[Sequenced Image Format]{.guilabel} is the file format of images acquired in a sequence: protocol runs, Z-stacks
-and composites.
+[Sequenced Image Format]{.guilabel} is the file format of images from protocol runs, Z-stacks and
+composites.
 
 - TIFF and OME-TIFF: as for [Live Image Format]{.guilabel}.
 - Hyperstack: at the end of the run, the images of each well are combined
@@ -78,8 +78,8 @@ and composites.
 - JPG: as for [Live Image Format]{.guilabel}. A run saved as JPG can't be
   Z-projected, stitched, combined into a composite or made into a video.
 
-Composites are saved as TIFF or OME-TIFF only. When Hyperstack or JPG is
-selected, composites are saved as OME-TIFF.
+Composites are always TIFF or OME-TIFF. If Hyperstack or JPG is selected,
+they're saved as OME-TIFF.
 
 When either format is JPG, a [JPG Quality]{.guilabel} slider is shown
 below them: [1 to 100]{.range setting="jpg_quality"}, default [90]{.default setting="jpg_quality"}. Higher values keep more detail and make
@@ -105,7 +105,7 @@ protocol video steps.
 
 - 8-bit: pixel values 0 to 255, as displayed. Default.
 - Scientific (full depth): the full bit depth the camera delivers, including
-  the extended range of summed images, stored unscaled. These images look
+  the extra range from adding frames together (@sec-sum), stored unscaled. These images look
   dark in ordinary image viewers because the values use only the lower part
   of the file's range.
 - Scaled (full depth): the same data scaled to the file's full range, so the
@@ -169,8 +169,8 @@ over it. Default: [off]{.default setting="show_tooltips"}.
 While a protocol is running, a video is recording, or another program
 controls the microscope, every control in Microscope Settings is greyed out except
 [Zip Logs Only]{.guilabel}, so the logs can be sent while a long run is
-still going. A support report tests the microscope, so it waits until the
-microscope is free.
+still going. A support report tests the microscope, so you can make
+one only when the microscope is free.
 
 ## The Advanced Settings window {#sec-advanced-settings}
 
@@ -229,12 +229,6 @@ Max. The camera and the live image aren't slowed.
 [Video Time Limit (s)]{.guilabel} is the maximum duration of a recording made with the toolbar's Record button:
 [1 to 3600]{.range setting="video.max_duration_s"} seconds, default [300]{.default setting="video.max_duration_s"}. Recording stops automatically at the limit;
 press Record again to stop sooner.
-
-#### The fastest frame rate on screen
-
-[Display max FPS]{.guilabel} is the maximum frame rate of the live image display: 1 to 60, or Max, which
-draws every frame. Default: [30]{.default setting="live_view_fps"}. Lower values reduce the load on the
-computer. Recordings and captures aren't affected.
 
 #### How long a captured image stays on screen {#sec-capture-shown}
 

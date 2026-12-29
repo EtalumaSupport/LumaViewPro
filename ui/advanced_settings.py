@@ -27,6 +27,7 @@ from _lumascope.lib.fans import Fan, FanSpeed
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import gui_logger
 from _lumascope.modules.config_helpers import get_manual_video_max_duration
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.settings_paths import LIVE_VIEW_FPS_LIMIT, VIDEO_MAX_FPS_LIMIT
 from ui.setting_controls import ADVANCED_SETTINGS
 from _lumascope.modules.gui_request import refused_in_this_input, run_reported, submit_reported
@@ -232,7 +233,7 @@ class AdvancedSettings(Popup, SettingControls):
         self.firmware_waiting = False
         self.firmware_text = 'LED Board Firmware'
         self.firmware_status = ''
-        offer = _app_ctx.ctx.session.firmware_offer('led')
+        offer = _app_ctx.ctx.session.firmware_offer(Board.LED)
         if offer is None:
             return
         self.firmware_offered = True
@@ -271,7 +272,7 @@ class AdvancedSettings(Popup, SettingControls):
         """Record the update the person confirmed, then close and start again to install it."""
         ctx = _app_ctx.ctx
         run_reported(
-            lambda: ctx.session.request_firmware_update('led', confirmed_needs_lvp=needs_lvp),
+            lambda: ctx.session.request_firmware_update(Board.LED, confirmed_needs_lvp=needs_lvp),
             self._show_firmware_offer,
             'FIRMWARE_UPDATE',
         )
@@ -281,10 +282,10 @@ class AdvancedSettings(Popup, SettingControls):
         App.get_running_app().close_to_update()
 
     def withdraw_firmware_update(self) -> None:
-        """Withdraw the update waiting for the next start."""
+        """Withdraw the LED board's update waiting for the next start."""
         gui_logger.button('FIRMWARE_WITHDRAW')
         run_reported(
-            _app_ctx.ctx.session.withdraw_firmware_update,
+            lambda: _app_ctx.ctx.session.withdraw_firmware_update(Board.LED),
             self._show_firmware_offer,
             'FIRMWARE_WITHDRAW',
         )

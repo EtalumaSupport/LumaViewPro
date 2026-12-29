@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The plugin tutorial's hello-world plugins, and the tests it teaches, run as written.
 
-``docs/plugin-tutorial.md`` is the plugin contract's worked example, a
-post-processor and a panel: a plugin author copies a package and its test file. Both are taken from the
+``docs/plugin-tutorial.md`` is the plugin contract's worked example, two
+post-processors and a panel: a plugin author copies a package and its test file. Both are taken from the
 document into a folder of their own, and the test file is run there by
 pytest in a fresh interpreter, as an author runs it: its imports, its own
 fixture and its tests are the tutorial's, with nothing from this checkout's
@@ -105,6 +105,21 @@ def test_the_tutorials_post_processor_passes_the_tutorials_tests(tmp_path):
         'test_loads_in_post_processing_namespace',
         'test_processor_writes_summary',
         'test_unregister_does_not_raise',
+    ]
+
+
+@pytest.mark.slow
+def test_the_tutorials_post_processor_a_person_runs_passes_the_tutorials_tests(tmp_path):
+    passed = _passed(
+        tmp_path,
+        'image_table',
+        'Its `pyproject.toml`, for the `image_table` package',
+        'Its tests, in `tests/test_image_table.py`',
+    )
+    assert passed == [
+        'test_a_shorter_exposure_than_asked_is_left_out',
+        'test_an_emptied_box_is_refused_before_the_run',
+        'test_the_table_lists_the_folders_images',
     ]
 
 

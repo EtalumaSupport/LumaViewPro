@@ -19,7 +19,7 @@ import pytest
 from _lumascope.drivers.camera import ImageHandlerBase
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.modules.scope_capabilities import FrameSize
-from tests.camera_fakes import bare_pylon_camera, grab_a_frame_made_after_now
+from tests.camera_fakes import bare_fx2_camera, bare_pylon_camera, grab_a_frame_made_after_now
 
 
 def _store(handler, w, h):
@@ -105,6 +105,18 @@ def test_a_frame_from_a_window_no_longer_set_is_not_stored():
     assert handler.delivered_counts[0] == 1
 
 
+def test_a_frame_off_the_grid_is_stored_as_its_own_pixels_alone():
+    """A cropped frame is stored with its rows together and nothing else held:
+    no reader copies it again to use it, and the pixels cut away are freed."""
+    cam = _pylon_camera()
+    cam.set_frame_size(1897, 1101)
+    _store(cam.cam_image_handler, 1900, 1102)
+    image = cam.cam_image_handler.get_last_image().image
+    assert image.flags.c_contiguous
+    assert image.base is None, 'the stored frame keeps the acquired one in memory'
+    assert not image.flags.writeable
+
+
 def test_a_binning_change_lets_the_new_frame_through_until_a_window_is_set(sim_camera):
     sim_camera.set_frame_size(1897, 1101)
     sim_camera.set_binning_size(2)
@@ -115,13 +127,15 @@ def test_a_binning_change_lets_the_new_frame_through_until_a_window_is_set(sim_c
     assert grab_a_frame_made_after_now(sim_camera).image.shape[:2] == (501, 901)
 
 
-def test_a_window_survives_a_rebuilt_frame_handler():
-    cam = _pylon_camera()
-    cam.set_frame_size(1897, 1101)
-    cam.cam_image_handler = ImageHandlerBase()
-    cam._reapply_frame_callbacks()
-    _store(cam.cam_image_handler, 1900, 1102)
-    assert cam.cam_image_handler.get_last_image().image.shape == (1101, 1897)
+def test_the_fx2s_first_window_reaches_its_frame_handler():
+    """The FX2 sets its first window while it connects; a frame of another
+    size is not stored under it, before any later window is set."""
+    cam = bare_fx2_camera()
+    handler = cam.cam_image_handler
+    _store(handler, 1904, 1900)
+    assert handler.delivered_counts[0] == 0
+    _store(handler, 1900, 1900)
+    assert handler.delivered_counts[0] == 1
 
 
 @pytest.mark.parametrize('member', ['set_frame_size', 'get_frame_size', 'set_binning_size'])

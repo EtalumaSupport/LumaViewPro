@@ -392,7 +392,7 @@ def headless_session(live_folder, acquiring=('BF', LED0), **extra):
 
 
 @contextlib.contextmanager
-def hardware_session(objective=None, needs=(), before_startup_motion=None):
+def hardware_session(objective=None, needs=(), before_startup_motion=None, home=True):
     """The scope connected to this machine, brought up the way any script does.
 
     `needs`, the `Board`s the probe measures, is checked against the scope's
@@ -416,6 +416,9 @@ def hardware_session(objective=None, needs=(), before_startup_motion=None):
     `before_startup_motion` is called with the session once it is up and
     before anything has moved: a probe on a stage with something mounted
     homes Z there, ahead of the turret and the stage.
+
+    `home=False` skips the startup motion, for a probe that moves nothing: no
+    axis is homed, so a scope whose turret or stage must not move can run it.
 
     Only under `--hardware`. The settings are the installation's own
     `current.json`, read from the root the app reads: a root without one is
@@ -445,8 +448,13 @@ def hardware_session(objective=None, needs=(), before_startup_motion=None):
     stamp = current.stat().st_mtime_ns
     print(f'SETTINGS: {current}', flush=True)
     print(
-        'BRING-UP: homes the stage and turns the turret to slot 1; a layer with autofocus on '
-        'moves Z during a run. Close LumaViewPro first: it holds the camera.',
+        (
+            'BRING-UP: homes the stage and turns the turret to slot 1; a layer with autofocus on '
+            'moves Z during a run. '
+            if home
+            else 'BRING-UP: nothing is homed. '
+        )
+        + 'Close LumaViewPro first: it holds the camera.',
         flush=True,
     )
 
@@ -456,7 +464,8 @@ def hardware_session(objective=None, needs=(), before_startup_motion=None):
     try:
         if before_startup_motion is not None:
             before_startup_motion(session)
-        session.startup_motion()
+        if home:
+            session.startup_motion()
         scope = session.scope
         IDENTITY.update(
             model=scope.channel_identity.model,

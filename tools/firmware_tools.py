@@ -51,12 +51,8 @@ from _lumascope.drivers.exceptions import (
     FirmwareUpdateFailedError,
     HardwareError,
 )
-from _lumascope.drivers.firmware_packages import MOTOR_BUILD, read_package
 from _lumascope.drivers.firmware_updater import (
     back_up_board,
-    board_unit_file,
-    install_motor_build,
-    read_unit_file,
     restore_board,
 )
 from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
@@ -134,13 +130,6 @@ def _board_port(board):
 
 def _timestamped(kind):
     return Path(f'build/{kind}_{datetime.now().strftime("%Y%m%d_%H%M%S")}')
-
-
-def _step(told: Callable[[str], None], words: str):
-    """Tell a step's start; the returned call tells its end, with its time."""
-    told(f'{words}...')
-    started = time.monotonic()
-    return lambda result='done': told(f'  {result} ({time.monotonic() - started:.1f} s)')
 
 
 # ---------------------------------------------------------------------------
@@ -274,13 +263,13 @@ def erase(
     """
     image = bootloader.judge_image(erase_image)
     told(f'Backup folder: {backup_to}')
-    done = _step(told, 'To the bootloader')
+    done = bootloader.timed_step(told, 'To the bootloader')
     drive, backed_up = bootloader.to_the_bootloader(backend, backup_to, told)
     done(f'in its bootloader at {drive}')
     if backed_up is None and not without_backup:
         told(NO_BACKUP_WORDS.format(drive=drive))
         return None
-    done = _step(told, f'Erasing with {erase_image.name}')
+    done = bootloader.timed_step(told, f'Erasing with {erase_image.name}')
     drive = bootloader.copy_erase_image(image, drive)
     done(f'erased, waiting in its bootloader at {drive}')
     return drive
@@ -294,73 +283,6 @@ def _backup_line(backup_to: Path) -> str:
         return 'No backup was taken.'
     count = sum(1 for path in files.rglob('*') if path.is_file())
     return f'Backup: {backup_to} ({count} files)'
-
-
-def bring_up(
-    backend: SerialBackend,
-    unit_folder: Path | None,
-    runtime: Path,
-    backup_to: Path,
-    told: Callable[[str], None],
-) -> None:
-    """The motor board from any state to the 5.0 build this LumaViewPro
-    carries, holding the unit's ``motorconfig2.json``.
-
-    The unit's file is ``unit_folder``'s, or with None the board's own: the
-    one it holds, else one made from its field firmware's
-    (``board_unit_file``), which needs a board running its firmware, not one
-    waiting in its bootloader. That file and the runtime image (the
-    MicroPython the build needs, for the RP2040) are read before anything on
-    the board changes; then the board is
-    backed up and sent to its bootloader, its MicroPython copied on, and
-    the build installed with the unit's file. The board is not erased: its
-    own files (`motorconfig.json`, the INIs, a calibration) stay on it, and
-    the install removes the code the build does not carry.
-
-    Raises:
-        FirmwareUpdateFailedError: ``no_unit_file`` or
-            ``unit_file_not_made`` before anything on the board changes, or
-            the install's step that failed.
-        BoardBootloaderError: the runtime image refused before anything is
-            touched (``judge_image``), or the bootloader step that failed,
-            by its reason.
-        HardwareError: the board answered, and its answer was damaged.
-        OSError, ValueError: the build carried, or the runtime image,
-            cannot be read.
-    """
-    unit_file = None if unit_folder is None else read_unit_file(unit_folder)
-    package = read_package(MOTOR_BUILD)
-    image = bootloader.judge_image(runtime, runtime=package.micropython)
-    if unit_file is None:
-        port = bootloader.board_port(backend, 'motor')
-        if port is None:
-            raise FirmwareUpdateFailedError(
-                'no_unit_file',
-                'no motor board is listed on USB to read it from, and no folder was given',
-                board='motor',
-            )
-        unit_file, notes = board_unit_file(backend, port)
-        told(f"Unit file: the board's own; build {package.build}")
-        for note in notes:
-            told(f'  {note}')
-    else:
-        told(f'Unit file: {unit_folder / "motorconfig2.json"}; build {package.build}')
-    told(f'Backup folder: {backup_to}')
-    done = _step(told, 'To the bootloader')
-    drive, backed_up = bootloader.to_the_bootloader(backend, backup_to, told)
-    done(f'in its bootloader at {drive}')
-    done = _step(told, f'MicroPython from {runtime.name}')
-    port = bootloader.copy_runtime(image, drive, backend)
-    done(f'answering on {port}')
-    done = _step(told, f'Installing build {package.build} with the unit file')
-    install_motor_build(
-        backend,
-        port,
-        package,
-        unit_file=unit_file,
-        backed_up_to=backup_to if backed_up is not None else None,
-    )
-    done(f'build {package.build} running, its motor drivers ok')
 
 
 def _run_on_the_board[T](step: Callable[[], T]) -> T:
@@ -399,7 +321,7 @@ def cmd_bring_up(args):
     """Bring the motor board up from any state to the 5.0 build."""
     backup_to = Path(args.output) if args.output else _timestamped('board_backup')
     _run_on_the_board(
-        lambda: bring_up(
+        lambda: bootloader.bring_up(
             PYSERIAL,
             None if args.unit_folder is None else Path(args.unit_folder),
             Path(args.runtime),

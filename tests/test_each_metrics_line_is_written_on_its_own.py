@@ -25,10 +25,10 @@ import pytest
 
 from _lumascope.modules import common_utils, config_helpers
 from _lumascope.modules.lumascope_api.imaging import DeliveredRate
+from _lumascope.modules.metrics_logger import MetricsLogger
 from tests.log_capture import records_of
 
-# The parent's 20 lines, captured at LVP eb9b879d8 through these same
-# readings on the second of two ticks, before each line was its own function.
+# Every line's words, on the second of two ticks through these same readings.
 GOLDEN = [
     '[SYSTEM METRICS] CPU Usage: 12.3% | RAM Available: 7.6 GB | RAM Usage: 45.6% | uptime_hr=98.7',
     '[DISK METRICS] Disk Free: 321.0 GB | Disk Usage: 54.3%',
@@ -38,7 +38,8 @@ GOLDEN = [
     '[HANDLE METRICS] handles=1234 | open_files=17',
     '[THREAD METRICS] count=9 | MainThread=1, ThreadPoolExecutor=2, scope_display=1',
     '[THREAD CPU] total=35.8% | MainThread=31.5% scope_display=4.2%',
-    '[GPU METRICS] util=7.5% (3d=5.2%) | shared_mem=123 MB | dedicated_mem=46 MB',
+    '[GPU METRICS] util=7.5% (3d=5.2%) | all_3d=61.5% (2 unread) | shared_mem=123 MB'
+    ' | dedicated_mem=46 MB',
     '[GC METRICS] blocks=456789 | gen0=101 gen1=12 gen2=3',
     '[SWAP METRICS] used=2.3 GB (11.1%)',
     '[PROCESS IO] read=1600.0 MB | write=3200.0 MB | read_rate=10.00 MB/s | write_rate=20.00 MB/s',
@@ -49,6 +50,8 @@ GOLDEN = [
     '[BUFFER METRICS] capture_fps=25.0 | display_fps=29.5 | camera_data_rate=50.0 MB/s'
     ' | frame_size=2000 KB',
     '[FRAME INTERVAL] p50=33.3 ms | p95=41.2 ms | p99=55.5 ms | max=70.1 ms | n=300',
+    '[FRAME PATH] paints=9000 | wait p50=2.1 ms max=180.8 ms | paint p50=2.8 ms max=95.8 ms'
+    ' | swap p50=0.7 ms max=94.0 ms',
     '[DEFENDER METRICS] private=210 MB | rss=150 MB | io_read_total=999 MB | io_read_rate=1.25 MB/s',
     '[GC PRESSURE] gen0_depth=701 | gen1_depth=8 | gen2_depth=2',
     '[QUEUE METRICS] io=3 | protocol=0 | io_thread=busy',
@@ -62,6 +65,17 @@ _Disk = namedtuple('_Disk', 'total used free percent')
 _VM = namedtuple('_VM', 'total available percent used')
 _Swap = namedtuple('_Swap', 'total used free percent sin sout')
 _CpuTimes = namedtuple('_CpuTimes', 'user nice system idle')
+
+
+# What a display that times its paints answers: 9,000 of them since the last reading.
+_PAINTED = config_helpers.FramesSince(
+    mark=config_helpers.FrameMark(paints=9000, live_draws=300),
+    paints=9000,
+    wait=config_helpers.StepTimes(p50_ms=2.1, max_ms=180.8),
+    paint=config_helpers.StepTimes(p50_ms=2.8, max_ms=95.8),
+    swap=config_helpers.StepTimes(p50_ms=0.7, max_ms=94.0),
+    intervals_ms={'p50': 33.3, 'p95': 41.2, 'p99': 55.5, 'max': 70.1, 'n': 300},
+)
 
 
 class _Host:
@@ -155,7 +169,9 @@ def host(monkeypatch, tmp_path, sim_scope):
         lambda: host.on(None, {'MainThread': 31.5, 'scope_display': 4.25, 'tid_77': 0.05}),
     )
     monkeypatch.setattr(
-        common_utils, 'query_gpu_metrics', lambda: common_utils.GpuReading(7.5, 5.25, 123.4, 45.6)
+        common_utils,
+        'query_gpu_metrics',
+        lambda: common_utils.GpuReading(7.5, 5.25, 61.5, 2, 123.4, 45.6),
     )
     pdh_mb = {
         'standby_normal_bytes': 1000,
@@ -204,6 +220,7 @@ def host(monkeypatch, tmp_path, sim_scope):
             'max': 70.1,
             'n': 300,
         },
+        frames_since=lambda mark: _PAINTED,
     )
     host.settings = {'live_folder': str(tmp_path), 'profiling': {'open_files_enabled': True}}
     return host
@@ -274,6 +291,7 @@ def test_a_host_where_groups_do_not_apply_writes_no_line_for_them(caplog, host, 
         '[PROCESS IO]',
         '[THREAD CPU]',
         '[FRAME INTERVAL]',
+        '[FRAME PATH]',
     }
     assert _tags(lines) == [tag for tag in _tags([(0, t) for t in GOLDEN]) if tag not in absent]
     assert not any('unavailable' in text for _, text in lines)
@@ -392,12 +410,14 @@ def test_a_gpu_instance_that_fails_is_named_in_its_field(caplog, host, monkeypat
     monkeypatch.setattr(
         common_utils,
         'query_gpu_metrics',
-        lambda: common_utils.GpuReading(common_utils.CounterFailed(0xC0000BBA), 5.25, 123.4, None),
+        lambda: common_utils.GpuReading(
+            common_utils.CounterFailed(0xC0000BBA), 5.25, None, 0, 123.4, None
+        ),
     )
     assert _line(_tick(caplog, host), 'GPU METRICS') == (
         logging.WARNING,
-        '[GPU METRICS] util=unavailable: 0xc0000bba (3d=5.2%) | shared_mem=123 MB'
-        ' | dedicated_mem=NA MB',
+        '[GPU METRICS] util=unavailable: 0xc0000bba (3d=5.2%) | all_3d=NA% (0 unread)'
+        ' | shared_mem=123 MB | dedicated_mem=NA MB',
     )
 
 
@@ -438,29 +458,144 @@ def test_a_refused_defender_io_read_keeps_its_memory(caplog, host, monkeypatch):
     )
 
 
-def test_the_gpu_reading_sums_this_processs_instances_and_names_a_failed_one(monkeypatch):
-    # The real query, its PDH reads faked: the Windows counters are not on
-    # this host (a stand-in by design, the simulator has none).
+_CARD = 'luid_0x00000000_0x0000fc73_phys_0_'
+_OTHER_CARD = 'luid_0x00000000_0x0001a2b4_phys_0_'
+
+
+def _gpu_query(monkeypatch, util, shared=()):
+    """The real query, its PDH reads faked: the Windows counters are not on
+    this host (a stand-in by design, the simulator has none).
+
+    Args:
+        util: (this process's own or not, the instance's name past its pid, status, value).
+    """
     gpu = common_utils._GpuPdhCountersOnce()
     gpu._initialized = True
     gpu._PdhCollectQueryData = lambda query: 0
     gpu._counters = {'util': 'util', 'shared_mem': 'shared'}
-    mine = gpu._pid_tag
-    arrays = {
-        'util': [
-            (f'{mine}eng_0_engtype_3D', 0, 5.0),
-            (f'{mine}eng_1_engtype_Copy', 1, 2.5),
-            ('pid_1_eng_0_engtype_3D', 0, 90.0),  # another process
-        ],
-        'shared': [(f'{mine}phys_0', 0, 3 * _MIB), (f'{mine}phys_1', 0xC0000BC6, 0.0)],
-    }
+
+    def named(items):
+        return [
+            ((gpu._pid_tag if own else 'pid_1_') + name, status, value)
+            for own, name, status, value in items
+        ]
+
+    arrays = {'util': named(util), 'shared': named(shared)}
     monkeypatch.setattr(gpu, '_read_array', lambda handle: arrays[handle])
-    assert gpu.query() == common_utils.GpuReading(
+    return gpu.query
+
+
+def test_the_gpu_reading_sums_this_processs_instances_and_names_a_failed_one(monkeypatch):
+    query = _gpu_query(
+        monkeypatch,
+        util=[
+            (True, f'{_CARD}eng_0_engtype_3D', 0, 5.0),
+            (True, f'{_CARD}eng_1_engtype_Copy', 1, 2.5),
+            (False, f'{_CARD}eng_0_engtype_3D', 0, 90.0),
+        ],
+        shared=[(True, f'{_CARD}a', 0, 3 * _MIB), (True, f'{_CARD}b', 0xC0000BC6, 0.0)],
+    )
+    assert query() == common_utils.GpuReading(
         util_total_percent=7.5,
         util_3d_percent=5.0,
+        all_3d_percent=95.0,
+        all_3d_unread=0,
         shared_mem_mb=common_utils.CounterFailed(0xC0000BC6),
         dedicated_mem_mb=None,
     )
+
+
+def test_another_programs_failed_instance_is_counted_and_blanks_nothing(monkeypatch):
+    reading = _gpu_query(
+        monkeypatch,
+        util=[
+            (True, f'{_CARD}eng_0_engtype_3D', 0, 5.0),
+            (False, f'{_CARD}eng_0_engtype_3D', 0xC0000BBA, 0.0),
+            (False, f'{_CARD}eng_1_engtype_3D', 0, 40.0),
+        ],
+    )()
+    assert (reading.util_total_percent, reading.util_3d_percent) == (5.0, 5.0)
+    assert (reading.all_3d_percent, reading.all_3d_unread) == (45.0, 1)
+
+
+def test_every_programs_use_is_of_the_card_lumaviewpro_uses_most(monkeypatch):
+    reading = _gpu_query(
+        monkeypatch,
+        util=[
+            (True, f'{_CARD}eng_0_engtype_3D', 0, 3.0),
+            (True, f'{_OTHER_CARD}eng_0_engtype_3D', 0, 12.0),
+            (False, f'{_CARD}eng_0_engtype_3D', 0, 40.0),
+            (False, f'{_OTHER_CARD}eng_0_engtype_3D', 0, 20.0),
+        ],
+    )()
+    assert reading.all_3d_percent == 32.0
+
+
+def test_with_two_cards_and_neither_used_no_card_is_guessed(monkeypatch):
+    reading = _gpu_query(
+        monkeypatch,
+        util=[
+            (True, f'{_CARD}eng_0_engtype_3D', 0, 0.0),
+            (True, f'{_OTHER_CARD}eng_0_engtype_3D', 0, 0.0),
+            (False, f'{_CARD}eng_0_engtype_3D', 0, 40.0),
+        ],
+    )()
+    assert reading.all_3d_percent is None
+
+
+class _Display:
+    """A display that times its paints: a stand-in by design, the subject is
+    the reading each tick asks it for."""
+
+    def __init__(self):
+        self.asked_since = []
+        self.answers = [_PAINTED]
+
+    def display_fps(self):
+        return 0.0
+
+    def frame_interval_percentiles_ms(self):
+        return _PAINTED.intervals_ms  # the last frames drawn, however old
+
+    def frames_since(self, mark):
+        self.asked_since.append(mark)
+        return self.answers.pop(0)
+
+
+def test_a_reading_with_nothing_painted_since_the_last_has_neither_frame_line(caplog, host):
+    display = _Display()
+    display.answers.append(
+        config_helpers.FramesSince(
+            mark=_PAINTED.mark, paints=0, wait=None, paint=None, swap=None, intervals_ms={}
+        )
+    )
+    ticks = MetricsLogger(host.scope, host.executors, lambda: host.settings)
+    ticks.attach_display(display)
+    tags = []
+    for _ in range(2):
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger=config_helpers.metrics_logger.name):
+            ticks.tick_system_metrics()
+        tags.append(_tags([(r.levelno, r.getMessage()) for r in caplog.records]))
+    assert {'[FRAME PATH]', '[FRAME INTERVAL]'} <= set(tags[0])
+    assert '[BUFFER METRICS]' in tags[1]
+    assert not {'[FRAME PATH]', '[FRAME INTERVAL]'} & set(tags[1])
+    # Each tick asks from where the one before it read to.
+    assert display.asked_since == [None, _PAINTED.mark]
+
+
+def test_held_pictures_alone_still_have_their_frame_path(caplog, host):
+    host.display.frames_since = lambda mark: _PAINTED._replace(intervals_ms={})
+    tags = _tags(_tick(caplog, host))
+    assert '[FRAME PATH]' in tags
+    assert '[FRAME INTERVAL]' not in tags
+
+
+def test_a_display_that_times_no_paint_keeps_its_interval_line(caplog, host):
+    host.display.frames_since = lambda mark: None
+    tags = _tags(_tick(caplog, host))
+    assert '[FRAME INTERVAL]' in tags
+    assert '[FRAME PATH]' not in tags
 
 
 class _Defender:

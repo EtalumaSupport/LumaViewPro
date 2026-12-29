@@ -253,7 +253,6 @@ def test_an_ids_connect_whose_configuration_cannot_read_the_grab_state_fails_nam
         '_register_device_callbacks',
         '_load_profile',
         '_query_dynamic_capabilities',
-        '_reapply_frame_callbacks',
         'set_pixel_format',
         'exposure_t',
         'set_frame_size',

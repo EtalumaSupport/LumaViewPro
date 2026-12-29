@@ -33,6 +33,7 @@ from _lumascope.lib.stage_interlock import (
 )
 from _lumascope.drivers.camera import CameraNodeHasNoValue
 from _lumascope.drivers.exceptions import (
+    BOARD_NAMED,
     CameraFirmwareMissingError,
     CameraNoAnswerError,
     CameraReadFailedError,
@@ -57,6 +58,7 @@ from _lumascope.modules.run_outcome import (
 if TYPE_CHECKING:
     from av.error import FFmpegError
 
+    from _lumascope.modules.channel_record import ChannelIdentity
     from _lumascope.modules.frame_validity import FrameValiditySource
     from _lumascope.modules.host_resources import GpuAdapter, HostReading, ProgramCpu
     from _lumascope.modules.image_mode import RecordingFormat
@@ -762,7 +764,7 @@ class SimulatorTierFallbackNotice(Notice, Exception):  # noqa: N818 -- a notice,
         super().__init__(
             f'The simulator runs the fast tier, not {declared}: this computer has no '
             f'MicroPython runtime for the firmware ({missing}). Moves and homes end at once, '
-            'except on a Classic scope, which is simulated the same on every tier.'
+            'except on a Classic scope.'
         )
         self.declared = declared
         self.missing = missing
@@ -1036,6 +1038,54 @@ class StoredSettingReplacedNotice(Notice, Exception):  # noqa: N818 -- a notice,
         self.replacements = replacements
 
 
+class _SettingWords(NamedTuple):
+    """A setting as a person reads it: its name, and the unit after its value."""
+
+    name: str
+    unit: str
+
+
+# Every setting a clamp can name, by its key, in the words a person reads.
+_CLAMPED_SETTING_WORDS = {
+    'gain_db': _SettingWords('gain', 'dB'),
+    'exposure_ms': _SettingWords('exposure', 'ms'),
+    'black_level': _SettingWords('black level', ''),
+    'frame_width': _SettingWords('frame width', 'px'),
+    'frame_height': _SettingWords('frame height', 'px'),
+    'frames_summed': _SettingWords('frames summed', ''),
+    'illumination_ma': _SettingWords('LED current', 'mA'),
+    'stim_illumination_ma': _SettingWords('stimulation LED current', 'mA'),
+}
+
+
+def _clamps_in_words(
+    clamped: list[tuple[str, str, float, float]], identity: 'ChannelIdentity', *, became: str
+) -> list[str]:
+    """Each clamped value as a person reads it: ``'405 nm Excitation: gain 60 dB was set to 48 dB'``.
+
+    A channel of ``identity`` is named by its drawer's title. Anything else a
+    value was written to (the camera, an LED address, a run's step) is named as
+    it is given: a step's words carry its channel's key, which is what the
+    step list shows. ``became`` joins the value asked for to the one in effect.
+    """
+    # Deferred: channel_record imports this module.
+    from _lumascope.modules.channel_record import channel_title
+
+    def value_words(value: float, unit: str) -> str:
+        number = int(value) if float(value).is_integer() else value
+        return f'{number} {unit}'.rstrip()
+
+    said = []
+    for where, setting, asked, applied in clamped:
+        record = identity.find(where)
+        place = channel_title(record) if record is not None else where[:1].upper() + where[1:]
+        name, unit = _CLAMPED_SETTING_WORDS[setting]
+        said.append(
+            f'{place}: {name} {value_words(asked, unit)} {became} {value_words(applied, unit)}'
+        )
+    return said
+
+
 class ChannelSettingClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """Saved channel gains, exposures or currents outside this scope's range; each runs at the limit.
 
@@ -1049,18 +1099,16 @@ class ChannelSettingClampedNotice(Notice, Exception):  # noqa: N818 -- a notice,
         clamped: ``(channel, setting, stored, applied)`` for each clamped value:
             the channel, ``'gain_db'``, ``'exposure_ms'`` or
             ``'illumination_ma'``, the saved value and the limit it runs at,
-            the camera's or the LED board's.
+            the camera's or the LED board's. The words name each channel by
+            its title on the attached scope (``identity``).
     """
 
     title = "Saved Channel Settings Outside This Scope's Range"
     notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_setting_clamped': None}
 
-    def __init__(self, clamped: list[tuple[str, str, float, float]]):
-        listed = '; '.join(
-            f'{channel} {setting} {stored!r} runs at {applied!r}'
-            for channel, setting, stored, applied in clamped
-        )
+    def __init__(self, clamped: list[tuple[str, str, float, float]], identity: 'ChannelIdentity'):
+        listed = '; '.join(_clamps_in_words(clamped, identity, became='runs at'))
         super().__init__(
             'This scope cannot reach these saved channel settings, so each runs at its '
             f'limit: {listed}.'
@@ -1082,25 +1130,20 @@ class ValueClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an e
         clamped: ``(where, setting, asked, applied)`` for each value: what
             was written to (``'camera'``, a channel, or a run's step), the
             setting, the value asked for and the limit it was set at. Every
-            value is here; the words name the first five and count the rest.
+            value is here; the words name the first five and count the rest,
+            each channel by its title on the attached scope (``identity``).
     """
 
     title = 'Set at the Hardware Limit'
     notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'value_clamped': None}
 
-    def __init__(self, clamped: list[tuple[str, str, float, float]]):
+    def __init__(self, clamped: list[tuple[str, str, float, float]], identity: 'ChannelIdentity'):
         # Deferred: common_utils imports this module. A run's list grows
         # with its protocol, so the words name the first few.
         from _lumascope.modules.common_utils import first_few
 
-        listed = first_few(
-            [
-                f'{where} {setting} {asked!r} was set to {applied!r}'
-                for where, setting, asked, applied in clamped
-            ],
-            separator='; ',
-        )
+        listed = first_few(_clamps_in_words(clamped, identity, became='was set to'), separator='; ')
         super().__init__(
             f'These values are past what this scope can do, so each was set at its limit: {listed}.'
         )
@@ -1728,14 +1771,16 @@ class FirmwareUpdateRefusedError(Refusal, Exception):
     """A board's firmware update was offered, asked for or begun, and cannot be; nothing on the board changed.
 
     Attributes:
+        board: The board the update is of.
         reason: ``'board_absent'`` -- the board is not connected to this
             computer: none came up, or the one the update was asked for is
-            gone. ``'no_package'`` -- the scope's LED is on no serial board
-            of its own, as a Lumascope Classic's, so no firmware of
-            LumaViewPro's runs it. ``'needs_lvp_not_confirmed'`` -- the
-            request did not confirm the LumaViewPro version the board will
-            need afterwards. ``'not_released'`` -- the update is not yet
-            released, and is asked for only in engineering mode.
+            gone. ``'no_package'`` -- the scope has no such board of its
+            own, as a Lumascope Classic, its LED on the camera's USB, has no
+            LED board, so no firmware of LumaViewPro's runs it.
+            ``'needs_lvp_not_confirmed'`` -- the request did not confirm the
+            LumaViewPro version the board will need afterwards.
+            ``'not_released'`` -- the update is not yet released, and is
+            asked for only in engineering mode.
             ``'package_changed'`` -- the firmware this LumaViewPro carries is
             not the one the update was asked for with, as when another
             version of LumaViewPro started in its place.
@@ -1751,33 +1796,34 @@ class FirmwareUpdateRefusedError(Refusal, Exception):
     }
     _WORDS: ClassVar[dict[str, str]] = {
         'board_absent': (
-            "The LED board's firmware was not updated: the board is not connected to this "
+            "The {board} board's firmware was not updated: the board is not connected to this "
             'computer. Nothing on the board was changed. Please connect the scope and ask for the '
             'update again.'
         ),
         'no_package': (
-            "This scope's LED is not on a board of its own, so it has no firmware for "
-            'LumaViewPro to update.'
+            'This scope has no {board} board of its own, so there is no {board} board firmware '
+            'for LumaViewPro to update.'
         ),
         'needs_lvp_not_confirmed': (
-            "The LED board's firmware update was not asked for: the request did not confirm "
+            "The {board} board's firmware update was not asked for: the request did not confirm "
             'the LumaViewPro version the board will need afterwards. Nothing was recorded.'
         ),
         'not_released': (
-            "The LED board's firmware update is not yet released: it can be asked for only in "
+            "The {board} board's firmware update is not yet released: it can be asked for only in "
             'engineering mode.'
         ),
         'package_changed': (
-            "The LED board's firmware was not updated: this LumaViewPro carries another "
+            "The {board} board's firmware was not updated: this LumaViewPro carries another "
             'firmware than the one the update was asked for with. Nothing on the board was '
             'changed. Please ask for the update again to install the firmware this LumaViewPro '
             'carries.'
         ),
     }
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, *, board: Board):
         self.reason = reason
-        super().__init__(self._WORDS[reason])
+        self.board = board
+        super().__init__(self._WORDS[reason].format(board=BOARD_NAMED[board]))
 
 
 class FirmwareUpdateRecordError(Fault, Exception):
@@ -1790,6 +1836,7 @@ class FirmwareUpdateRecordError(Fault, Exception):
     be read is removed by withdrawing the update.
 
     Attributes:
+        board: The board the update is of.
         file_path: The record's file.
     """
 
@@ -1797,18 +1844,21 @@ class FirmwareUpdateRecordError(Fault, Exception):
     words_for_person = True
     title = 'Firmware Update Not Recorded'
 
-    def __init__(self, file_path: pathlib.Path, doing: str, problem: str):
+    def __init__(self, board: Board, file_path: pathlib.Path, doing: str, problem: str):
         super().__init__(
-            f'The firmware update waiting for the next start could not be {doing} '
+            f"The {BOARD_NAMED[board]} board's firmware update waiting for the next start could "
+            f'not be {doing} '
             f'({file_path}: {problem}). Please withdraw the update and ask for it again.'
         )
+        self.board = board
         self.file_path = file_path
 
 
 class FirmwareUpdatedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """The LED board's firmware was updated, and the board answers as the build installed.
+    """A board's firmware was updated, and the board answers as the build installed.
 
     Attributes:
+        board: The board updated.
         build: The build installed, as the board's firmware states it.
         backup: The folder holding the board's files as they were.
     """
@@ -1817,11 +1867,12 @@ class FirmwareUpdatedNotice(Notice, Exception):  # noqa: N818 -- a notice, not a
     notice_level = NoticeLevel.NONE
     causes: ClassVar[dict[str, RefusalCause | None]] = {'firmware_updated': None}
 
-    def __init__(self, *, build: str, backup: pathlib.Path):
+    def __init__(self, *, board: Board, build: str, backup: pathlib.Path):
         super().__init__(
-            f"The LED board's firmware was updated to build {build}, and the board answers as "
-            f"it. The board's files as they were are in {backup}."
+            f"The {BOARD_NAMED[board]} board's firmware was updated to build {build}, and the "
+            f"board answers as it. The board's files as they were are in {backup}."
         )
+        self.board = board
         self.build = build
         self.backup = backup
 
@@ -3345,6 +3396,7 @@ class PostProcessingOperation(StrEnum):
     GRAPHING = 'graphing', 'Graphing'
     TRENDLINE = 'trendline', 'Trendline'
     QUICK_ENHANCE = 'quick_enhance', 'Quick Enhance'
+    PLUGIN_PROCESSING = 'plugin_processing', 'Plugin Processing'
     # Several builds in one call (PostProcessingAPI.build), for its own refusals.
     POST_PROCESSING = 'post_processing', 'Post-Processing'
 
@@ -4714,14 +4766,15 @@ class PluginError(_Umbrella, Exception):
     carries on. A fault is chained from the plugin's exception when there is
     one, so the log record carries that traceback. Where the plugin host has
     no caller to raise to (a load, a post-processor, a callback) it reports
-    the fault; a panel's run that failed raises ``PluginFailedError`` from
-    its ``Operation``, to whoever started it.
+    the fault; a panel's run, or a post-processor's a person or client
+    started, that failed raises ``PluginFailedError`` from its ``Operation``,
+    to whoever started it.
 
     The refusals are raised to the caller: ``PluginRegistrationError`` to
     the plugin's ``register(ctx)``, by a namespace it asked for what this
     release does not give, which the loader reports as that plugin's load
-    failure; ``PluginRunRefusedError`` to whoever asked for a panel's run
-    that was not started.
+    failure; ``PluginRunRefusedError`` to whoever asked for a run that was
+    not started.
 
     Each kind's title is its class's; the words name the plugin.
     """
@@ -4766,19 +4819,40 @@ class PluginFailedError(Fault, PluginError):
     causes: ClassVar[dict[str, RefusalCause | None]] = {'plugin_failed': None}
     title = 'Plugin Error'
 
-    # What became of the work a hook's failure happened in, by hook: these two
+    # What became of the work a hook's failure happened in, by hook: these
     # only tell the plugin or are told by it, so the work goes on without them.
     _went_on: ClassVar[dict[str, str]] = {
         'on_stop': 'the stop went on',
         'progress': 'the run went on',
+        'processor_progress': 'the run went on',
     }
 
-    def __init__(self, plugin_name: str, hook: str, detail: str = ''):
+    def __init__(
+        self,
+        plugin_name: str,
+        hook: str,
+        detail: str = '',
+        *,
+        files_left: int = 0,
+        left_in: str = '',
+        then_stopped: bool = False,
+    ):
+        """
+        Args:
+            plugin_name: The plugin that failed.
+            hook: What the host was calling the plugin for.
+            detail: The plugin's own account of the failure.
+            files_left: How many files it wrote before it failed.
+            left_in: The folder they are in.
+            then_stopped: Whether its stop had been asked too.
+        """
         went_on = self._went_on.get(hook)
         became = f', and {went_on}' if went_on else ', so that action did not complete'
         said = f' It said: {ended(detail)}' if detail else ''
+        left = f' {files_left} file(s) it wrote are in {left_in}.' if files_left else ''
+        asked = ' It had been asked to stop.' if then_stopped else ''
         super().__init__(
-            f'The "{plugin_name}" plugin failed ({hook}){became}. '
+            f'The "{plugin_name}" plugin failed ({hook}){became}.{left}{asked} '
             f'The rest of LumaViewPro is unaffected.{said}'
         )
         self.plugin_name = plugin_name
@@ -4819,7 +4893,7 @@ class PluginProcessorSkippedError(Fault, PluginError):
 
 @api_fields('plugin_name', 'run_label', 'live_plugin_name', 'live_run_label')
 class PluginRunRefusedError(Refusal, PluginError):
-    """A run of a plugin's panel was not started (``PanelRegistry.start_run``); nothing was started.
+    """A plugin's run was not started: a panel's (``PanelRegistry.start_run``) or its post-processor's (``PostProcessingAPI.start_processor``); nothing was started.
 
     Attributes:
         reason: ``'plugin_run_live'`` -- a plugin's run is already live, in
@@ -4830,7 +4904,7 @@ class PluginRunRefusedError(Refusal, PluginError):
             plugin's own test builds one: it registers and checks panels,
             and runs none.
         plugin_name: The plugin whose run was asked for.
-        run_label: The label of the run asked for.
+        run_label: The label of the run asked for, or the post-processor's title.
         live_plugin_name: For ``'plugin_run_live'``, the plugin whose run is
             live; None otherwise.
         live_run_label: For ``'plugin_run_live'``, the live run's label; None
@@ -7264,25 +7338,21 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
     def __init__(self, reason: str, member: str, *, worker: str | None = None):
         self.reason = reason
         if reason == 'blocking_on_worker':
-            words = (
-                f'a blocking call from the {worker} worker, which its own work may queue '
-                'behind; use the non-blocking form'
-            )
+            words = f'a blocking call from the {worker} worker; use the non-blocking form'
         elif reason == 'wait_on_ui_thread':
             words = (
-                'a wait on the UI thread for an operation that has not ended, which would '
-                'hold the window until it does; add a done-callback instead'
+                'a wait on the UI thread for an operation that has not ended; add a '
+                'done-callback instead'
             )
         elif reason == 'wait_on_motion_monitor':
             words = (
-                "a wait on the motion monitor's thread, which calls the position and turret "
-                'listeners and ends every move, so no move could end while it waited; chain '
-                "it from an operation's done-callback, or hand it to a thread of your own"
+                "a wait inside a position or turret listener; chain it from an operation's "
+                'done-callback, or hand it to a thread of your own'
             )
         elif reason == 'swap_in_delivery':
             words = (
-                'a UI dispatcher swap from a callback it is delivering, which would wait '
-                'on that delivery; swap it from outside its deliveries'
+                'a UI dispatcher swap from a callback it is delivering; swap it from '
+                'outside its deliveries'
             )
         else:
             words = 'a blocking dispatch from the inline run_reported; use submit_reported'

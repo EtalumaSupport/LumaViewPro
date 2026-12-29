@@ -26,6 +26,7 @@ _LINKED_ITEMS = (
     'pyproject.toml',
     'tests',
     'ui',
+    'startup_window.py',
     'qt',
 )
 

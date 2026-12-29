@@ -66,19 +66,26 @@ _HOLD = (
     "    print('taken', flush=True)\n"
     'sys.stdin.read()\n'
 )
-# Listens on the address and port it is given, as a program that is not
-# LumaViewPro might, until its stdin closes; says 'held'. An IPv6 socket is
+# Listens on the address it is given, as a program that is not LumaViewPro
+# might, until its stdin closes; says the port, a free one the system picks,
+# never the one it is told to leave. It picks by binding the address itself: a
+# port free on one address can be held on another. An IPv6 socket is
 # dual-stack, as the system's default makes it on macOS and Linux.
 _LISTEN = (
     'import socket, sys\n'
     'address = sys.argv[1]\n'
     "family = socket.AF_INET6 if ':' in address else socket.AF_INET\n"
-    'listener = socket.socket(family)\n'
-    'if family == socket.AF_INET6:\n'
-    '    listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)\n'
-    'listener.bind((address, int(sys.argv[2])))\n'
+    'while True:\n'
+    '    listener = socket.socket(family)\n'
+    '    if family == socket.AF_INET6:\n'
+    '        listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)\n'
+    '    listener.bind((address, 0))\n'
+    '    port = listener.getsockname()[1]\n'
+    '    if port != int(sys.argv[2]):\n'
+    '        break\n'
+    '    listener.close()\n'
     'listener.listen(1)\n'
-    "print('held', flush=True)\n"
+    'print(port, flush=True)\n'
     'sys.stdin.read()\n'
 )
 # The bind's error for a held address: errno's on macOS and Linux, Winsock's
@@ -90,10 +97,15 @@ _ADDRESS_IN_USE = {errno.EADDRINUSE} | (
 _PACKAGES = str(pathlib.Path(_lumascope.__file__).resolve().parents[1])
 
 
-def _free_port() -> int:
-    """A port free now, never the shipped lock port: Linux hands that out too, and conftest fails a test that takes it."""
+def _shipped_port() -> int:
+    """The shipped lock port: Linux hands it out as a free one too, and conftest fails a test that takes it."""
     template = pathlib.Path(_PACKAGES).parent / 'data' / 'settings.json'
-    shipped = json.loads(template.read_text(encoding='utf-8'))['lvp_lock_port']
+    return json.loads(template.read_text(encoding='utf-8'))['lvp_lock_port']
+
+
+def _free_port() -> int:
+    """A port free now on 127.0.0.1, never the shipped lock port."""
+    shipped = _shipped_port()
     while True:
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
@@ -109,9 +121,8 @@ def _installation_on(port: int):
 
 
 @contextlib.contextmanager
-def _held_by_another_process(port: int, *, listening_on: str | None = None):
-    script = _HOLD if listening_on is None else _LISTEN
-    arguments = [str(port)] if listening_on is None else [listening_on, str(port)]
+def _another_process(script: str, *arguments: str):
+    """What the script says once it is up, and its process id; it runs until the block ends."""
     holder = subprocess.Popen(
         [sys.executable, '-c', script, *arguments],
         stdin=subprocess.PIPE,
@@ -120,11 +131,15 @@ def _held_by_another_process(port: int, *, listening_on: str | None = None):
     )
     try:
         said = holder.stdout.readline().decode().strip()
-        assert said in ('held', 'taken'), said
+        assert said, 'the other process ended before it said anything'
         yield said, holder.pid
     finally:
         holder.stdin.close()
         holder.wait(timeout=10)
+
+
+def _held_by_another_process(port: int):
+    return _another_process(_HOLD, str(port))
 
 
 def _another_process_can_take(port: int) -> bool:
@@ -218,14 +233,9 @@ def test_a_refused_take_logs_the_program_on_any_address_over_loopback(caplog):
     caplog.set_level(logging.ERROR, logger='LVP.modules.lvp_lock')
     named = {}
     for address in ('127.0.0.1', '0.0.0.0', '::'):
-        # A port of its own: one let go and bound again can be another
-        # process's by then.
-        port = _free_port()
-        root = _installation_on(port)
         caplog.clear()
-        with _held_by_another_process(port, listening_on=address) as (said, holder):
-            assert said == 'held'
-            answer = take_instance_lock(root)
+        with _another_process(_LISTEN, address, str(_shipped_port())) as (port, holder):
+            answer = take_instance_lock(_installation_on(int(port)))
         [logged] = _refusals_logged(caplog)
         named[address] = (answer, f'held by process {holder}, ' in logged)
 

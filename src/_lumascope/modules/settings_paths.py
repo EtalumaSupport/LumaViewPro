@@ -402,7 +402,10 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         'saved as files carry none.'
     ),
     'show_tooltips': "The GUI shows a control's tooltip while the pointer rests on it.",
-    'live_view_fps': "The most frames per second the GUI's live view draws; 0 draws every frame.",
+    'live_view_fps': (
+        "The most frames per second the Kivy window's live view draws; 0 draws every frame. "
+        'The Qt window has no such limit.'
+    ),
     'capture_shown_s': (
         "How long the GUI shows a still or a run's composite just taken before the live view "
         'returns, in seconds.'

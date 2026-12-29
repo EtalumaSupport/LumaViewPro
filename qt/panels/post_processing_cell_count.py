@@ -11,9 +11,13 @@ post-processing lane under the builds' progress popup, with its Stop
 
 The preview is the session's: the image read once with its depth, channel
 and scale (``read_cell_count_image``), shown as it is, then counted by the
-method and shown outlined (``preview_cell_count``), as Kivy's, on the
-window's thread, as the API counts it. It is counted again at Apply Method
-to Preview and at a loaded method, not at each control, as Kivy's.
+method and shown outlined (``preview_cell_count``), as Kivy's. It is counted
+again at Apply Method to Preview and at a loaded method, not at each
+control, as Kivy's. Both members run on their caller's thread, so the panel
+calls them on the session's worker for them
+(``cell_count_preview_executor``), and the three buttons that ask for a
+count are gray until the one asked for ends: a count cannot be stopped, so
+a second would only wait behind it.
 
 The method is the panel's form: a ``CellCountMethod`` replaced whole at each
 change, which refuses what a count cannot use, and handed to
@@ -31,7 +35,9 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+from collections.abc import Callable
 
+import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -49,6 +55,7 @@ from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
 from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.post_processing import CellCountImage
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from qt.armed_slider import ArmedSlider
 from qt.commit_box import CommitBox
 from qt.fitted_image import FittedImage, qimage_of
@@ -56,9 +63,14 @@ from qt.panels.rows import centered, stacked
 from qt.range_slider import RangeSlider
 from qt.panels import Panel, PanelContext
 from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
+from qt.widths import WordsButton
 
 # The channel choice that counts every channel: no channel asked.
 ALL_CHANNELS = 'All channels'
+
+# The Apply button's words, and while an image is being read or counted.
+_APPLY = 'Apply Method to Preview'
+_COUNTING = 'Counting...'
 
 _AREA_UNIT = '\u03bcm\u00b2'
 _PERIMETER_UNIT = '\u03bcm'
@@ -170,15 +182,12 @@ class CellCountPanel(Panel):
         self._source: CellCountImage | None = None
 
         column = QVBoxLayout()
-        column.addWidget(
-            centered(
-                button(
-                    'Load Image',
-                    'Select example image to configure analysis settings',
-                    self._load_image,
-                )
-            )
+        self._load_image_button = button(
+            'Load Image',
+            'Select example image to configure analysis settings',
+            self._load_image,
         )
+        column.addWidget(centered(self._load_image_button))
 
         # The scale the count measures at: the method's, else each image's own.
         self._scale = CommitBox()
@@ -250,19 +259,21 @@ class CellCountPanel(Panel):
                 slider.setRange(*self._positions_of(row, getattr(post.cell_count_limits, row.name)))
         self._take_size_scale()
 
+        self._apply_button = WordsButton(_APPLY, _COUNTING)
+        self._apply_button.setToolTip('Re-analyze image with new settings')
+        self._apply_button.clicked.connect(lambda checked=False: self.apply_method_to_preview())
+        self._load_method_button = button(
+            'Load Method', 'Retrieve a saved analysis Method', self._load_method
+        )
         column.addWidget(
             stacked(
-                button(
-                    'Apply Method to Preview',
-                    'Re-analyze image with new settings',
-                    self.apply_method_to_preview,
-                ),
+                self._apply_button,
                 button(
                     'Save Method As...',
                     'Store analysis settings in a Method file',
                     self._save_method,
                 ),
-                button('Load Method', 'Retrieve a saved analysis Method', self._load_method),
+                self._load_method_button,
             )
         )
         self._channel = QComboBox()
@@ -361,28 +372,67 @@ class CellCountPanel(Panel):
         A file the session refuses leaves the preview as it was; a method
         it cannot count the image by leaves the image shown, not outlined.
         """
+        post = self.session.post_processing
+        label = 'LOAD_CELL_COUNT_INPUT_IMAGE'
 
-        def call() -> None:
-            source = self.session.post_processing.read_cell_count_image(path)
+        def read() -> tuple[CellCountImage, np.ndarray]:
+            source = post.read_cell_count_image(path)
             # Shown at the image's own depth, as Kivy's, until the outlined image replaces it.
-            shown = qimage_of(image_utils.convert_to_8bit(source.pixels, source.significant_bits))
-            self._source = source
-            self.preview.show_image(shown)
-            self._take_size_scale()
-            self._show_preview()
+            return source, image_utils.convert_to_8bit(source.pixels, source.significant_bits)
 
-        gui_request.run_reported(call, self.redraw, 'LOAD_CELL_COUNT_INPUT_IMAGE')
+        def take(answer: tuple[CellCountImage, np.ndarray]) -> None:
+            self._source, shown = answer
+            self.preview.show_image(qimage_of(shown))
+            self._take_size_scale()
+            self.redraw()
+            self._count_preview(label)
+
+        self._ask(read, take, label, lane=self.session.executor_bundle.cell_count_preview_executor)
 
     def apply_method_to_preview(self) -> None:
         """Count the preview image again by the method as it stands."""
         gui_logger.button('APPLY_METHOD_TO_PREVIEW')
-        gui_request.run_reported(self._show_preview, None, 'APPLY_METHOD_TO_PREVIEW')
+        self._count_preview('APPLY_METHOD_TO_PREVIEW')
 
-    def _show_preview(self) -> None:
-        if self._source is None:
+    def _count_preview(self, label: str) -> None:
+        """Count the preview image, when there is one, by the method as it stands now, and show it outlined."""
+        source, method = self._source, self._method
+        if source is None:
             return
-        counted = self.session.post_processing.preview_cell_count(self._source, self._method)
-        self.preview.show_image(qimage_of(counted.image))
+        self._ask(
+            lambda: self.session.post_processing.preview_cell_count(source, method),
+            lambda counted: self.preview.show_image(qimage_of(counted.image)),
+            label,
+            lane=self.session.executor_bundle.cell_count_preview_executor,
+        )
+
+    def _ask(
+        self,
+        call: Callable[[], object],
+        take: Callable[[object], None],
+        label: str,
+        *,
+        lane: SequentialIOExecutor,
+    ) -> None:
+        """Run ``call`` on ``lane`` and hand its answer to ``take`` on the window's thread, the three buttons gray until then.
+
+        A call that raises is told by the boundary and ``take`` is not
+        called; the buttons come back either way. ``take`` may ask again.
+        """
+        answer: list[object] = []
+
+        def ended() -> None:
+            self._show_asking(False)
+            if answer:
+                take(answer[0])
+
+        self._show_asking(True)
+        gui_request.submit_reported(lambda: answer.append(call()), ended, label, lane=lane)
+
+    def _show_asking(self, asking: bool) -> None:
+        for asks in (self._load_image_button, self._apply_button, self._load_method_button):
+            asks.setEnabled(not asking)
+        self._apply_button.setText(_COUNTING if asking else _APPLY)
 
     # -- the filters ---------------------------------------------------------
 
@@ -472,23 +522,21 @@ class CellCountPanel(Panel):
 
     def load_method(self, path: pathlib.Path) -> None:
         """Take the method saved at ``path``; a file the API refuses leaves the method as it was."""
-        loaded: dict[str, CellCountMethod] = {}
+        label = 'LOAD_CELL_COUNT_METHOD'
 
-        def call() -> None:
-            loaded['method'] = self.session.post_processing.load_cell_count_method(path)
-
-        def ended() -> None:
-            if 'method' in loaded:
-                self._method = loaded['method']
-                # The loaded method may carry its own scale.
-                self._take_size_scale()
+        def take(method: CellCountMethod) -> None:
+            self._method = method
+            # The loaded method may carry its own scale.
+            self._take_size_scale()
             self.redraw()
-            if 'method' in loaded:
-                # The preview is counted by the loaded method, as Kivy's.
-                gui_request.run_reported(self._show_preview, None, 'LOAD_CELL_COUNT_METHOD')
+            # The preview is counted by the loaded method, as Kivy's.
+            self._count_preview(label)
 
-        gui_request.submit_reported(
-            call, ended, 'LOAD_CELL_COUNT_METHOD', lane=self.session.executor_bundle.worker_pool
+        self._ask(
+            lambda: self.session.post_processing.load_cell_count_method(path),
+            take,
+            label,
+            lane=self.session.executor_bundle.worker_pool,
         )
 
     def _save_method(self) -> None:
@@ -547,8 +595,10 @@ class CellCountPanel(Panel):
         self._controls.setEnabled(not self.session.controls_lock.run_lockout)
         method = self._method
         self._fluorescent.setChecked(method.fluorescent_mode)
-        self._threshold.setValue(round(method.threshold_pct))
-        self._threshold_words.setText(f'{method.threshold_pct:g} %')
+        # A handle the person holds is left to them: a redraw comes when a read ends too.
+        if not self._threshold.isSliderDown():
+            self._threshold.setValue(round(method.threshold_pct))
+            self._threshold_words.setText(f'{method.threshold_pct:g} %')
         self._scale.show_text(_scale_text(method.pixels_per_um))
         for row in _FILTER_ROWS:
             slider = self._sliders[row.name]

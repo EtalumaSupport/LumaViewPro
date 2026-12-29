@@ -951,6 +951,7 @@ UNIT_SUFFIXES = Words(
 # read one by one, none admitted by pattern, and each must still be a hit,
 # so a rename that gives it a unit deletes it here.
 UNITLESS: dict[str, str] = {
+    'NumberField.default field': "the plugin's own number, whose unit its label says",
     # concurrent.futures.Future's name, kept so an Operation is waited on as any Future is.
     'Operation.exception parameter timeout': "the Future's name for a wait in seconds",
     'Operation.result parameter timeout': "the Future's name for a wait in seconds",
@@ -1248,6 +1249,16 @@ OPEN_STRINGS: dict[str, str] = {
     'Facts.read field': _PROSE,
     'Folded.title field': _PROSE,
     'NumberField.hint field': _PROSE,
+    'DescribedProcessor.button field': _PROSE,
+    'DescribedProcessor.plugin_name field': _PLUGIN,
+    'DescribedProcessor.title field': _PROSE,
+    'PostProcessingAPI.start_processor parameter plugin_name': _PLUGIN,
+    'PostProcessingAPI.start_processor parameter values': _PANEL_VALUE,
+    'PostProcessor.button field': _PROSE,
+    'PostProcessor.title field': _PROSE,
+    'ProcessorInputs.manifest field': "the run's protocol name, its folder and who started it",
+    'ProcessorInputs.progress parameter status': _PROSE,
+    'ProcessorInputs.values field': _PANEL_VALUE,
     'NumberField.key field': _PANEL_KEY,
     'NumberField.label field': _PROSE,
     'Panel.title field': _PROSE,

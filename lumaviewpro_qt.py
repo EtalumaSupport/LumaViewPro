@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""LumaViewPro's experimental Qt window (PySide6).
+"""LumaViewPro's window, in Qt (PySide6).
 
     python lumaviewpro_qt.py --simulate
 
@@ -42,7 +42,7 @@ import qt  # noqa: F401
 try:
     from _lumascope.modules.app_environment import preload_camera_sdks
 except Exception as _first_import_error:
-    from ui.startup_window import refuse_an_import_refusal
+    from startup_window import refuse_an_import_refusal
 
     refuse_an_import_refusal(_first_import_error)
     raise
@@ -222,7 +222,7 @@ def main(argv: list[str]) -> int:
     if instance_lock is None:
         # Kivy's refusal, in its window and words, so a second launch looks
         # the same whichever window the first copy is.
-        from ui.startup_window import show_refusal
+        from startup_window import show_refusal
 
         not_shown = show_refusal(lvp_lock.ALREADY_RUNNING_TITLE, lvp_lock.ALREADY_RUNNING)
         if not_shown is not None:
@@ -280,7 +280,7 @@ def main(argv: list[str]) -> int:
             host = QtHost(
                 HostOptions(
                     installation_path=installation_path,
-                    title=f'LumaViewPro {title_version} (Qt)',
+                    title=f'LumaViewPro {title_version}',
                     simulate=arguments.simulate,
                     simulated=simulated,
                     skip_motion=arguments.skip_startup_motion,

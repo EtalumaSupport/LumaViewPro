@@ -18,7 +18,7 @@ import pytest
 
 from _lumascope.modules.exceptions import ArgumentRefusedError, ValueClampedNotice
 from _lumascope.modules.scope_capabilities import FrameSize
-from tests.scope_fakes import home_sim_scope, set_camera_limits
+from tests.scope_fakes import home_sim_scope, set_camera_limits, stock_unit
 
 
 @pytest.fixture
@@ -81,7 +81,7 @@ class TestTheFrameWriter:
         assert (frame['width'], frame['height']) == held
         assert (frame['native_width'], frame['native_height']) == held
         assert _clamp_notices(centre_posts) == [
-            str(ValueClampedNotice([('camera', *row) for row in clamped]))
+            str(ValueClampedNotice([('camera', *row) for row in clamped], stock_unit()))
         ]
 
     @pytest.mark.parametrize('width', [0, -2], ids=['zero', 'negative'])
@@ -108,7 +108,11 @@ class TestTheFrameWriter:
         delivered = session.scope.camera.set_frame_size(width, 400)
         assert delivered == FrameSize(width // 2, 400)
         assert _clamp_notices(centre_posts) == [
-            str(ValueClampedNotice([('camera', 'frame_width', float(width), width // 2)]))
+            str(
+                ValueClampedNotice(
+                    [('camera', 'frame_width', float(width), width // 2)], stock_unit()
+                )
+            )
         ]
 
     def test_an_in_range_size_is_delivered_exactly_and_told_nothing(self, session, centre_posts):

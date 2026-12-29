@@ -2,11 +2,13 @@
 """A build is read as its manifest states it, or refused
 (`firmware_packages.read_package`)."""
 
+import hashlib
+import json
 import shutil
 
 import pytest
 
-from _lumascope.drivers import firmware_packages
+from _lumascope.drivers import bootloader, firmware_packages
 
 
 def test_a_build_whose_file_is_not_the_one_its_manifest_states_is_refused(tmp_path, monkeypatch):
@@ -24,3 +26,20 @@ def test_a_build_whose_file_is_not_the_one_its_manifest_states_is_refused(tmp_pa
         ValueError, match=r'commands\.mpy is not the file the build manifest states'
     ):
         firmware_packages.read_package(build)
+
+
+def test_the_motor_manifest_names_the_one_image_carried_and_it_is_the_builds_micropython():
+    """A field motor board is moved to its build's MicroPython by the image
+    the installation carries: the bytes the manifest states, for the
+    board's chip, stating the MicroPython the build needs. A second image
+    left beside it would ship for nothing."""
+    motor = firmware_packages.BUILDS / firmware_packages.MOTOR_BUILD
+    stated = json.loads((motor / 'MANIFEST.json').read_text())['image']
+    carried = list(firmware_packages.BUILDS.parent.glob('*.uf2'))
+    assert [path.name for path in carried] == [stated['name']]
+    data = carried[0].read_bytes()
+    assert (len(data), hashlib.sha256(data).hexdigest()) == (stated['size'], stated['sha256'])
+    package = firmware_packages.read_package(firmware_packages.MOTOR_BUILD)
+    judged = bootloader.judge_image(carried[0], runtime=package.micropython)
+    assert judged.micropython == package.micropython
+    assert stated['name'] not in package.files

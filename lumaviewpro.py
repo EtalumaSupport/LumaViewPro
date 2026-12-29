@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src
 try:
     from _lumascope.modules.app_environment import preload_camera_sdks
 except Exception as _first_import_error:
-    from ui.startup_window import refuse_an_import_refusal
+    from startup_window import refuse_an_import_refusal
 
     refuse_an_import_refusal(_first_import_error)
     raise
@@ -142,7 +142,7 @@ if __name__ == '__main__':
         # build (console=False) that print is dropped silently and the
         # startup window below is the user-facing signal. The take's
         # log line is the file-side record. Issue #559.
-        from ui.startup_window import show_refusal
+        from startup_window import show_refusal
 
         _popup_failure = show_refusal(lvp_lock.ALREADY_RUNNING_TITLE, lvp_lock.ALREADY_RUNNING)
         if _popup_failure is not None:
@@ -717,7 +717,8 @@ class LumaViewProApp(TooltipMixin, App):
 
         self.icon = build_file('data/icons/icon.png')
 
-        # Window title: version + build timestamp
+        # Window title: version + build timestamp, and which window this is,
+        # since the one a person runs is Qt's.
         _title_version = version
         try:
             _build_ts = _env.build_timestamp
@@ -725,7 +726,7 @@ class LumaViewProApp(TooltipMixin, App):
                 _title_version = f'{version} ({_build_ts})'
         except AttributeError:
             pass
-        self.title = f'LumaViewPro {_title_version}'
+        self.title = f'LumaViewPro {_title_version} (Kivy)'
         logger.info(f'[LVP Main  ] Window title: {self.title}')
 
         from kivy.core.window import Window

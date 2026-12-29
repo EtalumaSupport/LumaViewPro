@@ -41,7 +41,7 @@ except (OSError, ValueError):
 
 
 def _config(arguments):
-    if 'axes' not in _unit:
+    if 'Axis Present' not in _unit:
         raise wire.Refused(wire.SAFETY, 'no axes')
     return ''
 
@@ -64,10 +64,13 @@ def stub_package(board='led', **changed) -> FirmwarePackage:
     }
     files['build_id.py'] = f"BOARD = '{board}'\nBUILD = '{states}'\n".encode()
     files[f'{board}.py'] = {'led': STUB_LED, 'motor': STUB_MOTOR}[board]
+    # A motor build is installed on its own MicroPython alone, the one the
+    # test port runs; the LED's on whichever loads its format.
+    own = {'led': field, 'motor': firmware_packages.read_package(firmware_packages.MOTOR_BUILD)}
     package = FirmwarePackage(
         board=board,
         build=STUB_BUILD,
-        micropython=field.micropython,
+        micropython=own[board].micropython,
         mpy_version=field.mpy_version,
         files=files,
     )

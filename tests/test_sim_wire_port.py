@@ -403,6 +403,48 @@ def test_the_board_process_ends_when_its_backend_is_released():
     _wait_for(lambda: not _alive(pid), what='the released board to end', limit=5.0)
 
 
+def test_a_dropped_boards_reader_takes_nothing_from_the_board_built_after_it(monkeypatch):
+    """A board's output is read by its own reader alone. A pipe closed while
+    its reader was still to read gave its number to the next board's pipe,
+    and the late reader took that board's word that it had booted: its open
+    then failed after the whole power-on wait."""
+    real_read = os.read
+    readers = []
+    second_built, late_read_done = threading.Event(), threading.Event()
+
+    def read(fd, count):
+        reader = threading.current_thread()
+        if not reader.name.startswith('EmulatedBoard.reader') or reader in readers:
+            return real_read(fd, count)
+        readers.append(reader)
+        if len(readers) > 1:
+            # The second board's reader reads after the first one's.
+            assert late_read_done.wait(10)
+            return real_read(fd, count)
+        assert second_built.wait(10)
+        try:
+            return real_read(fd, count)
+        finally:
+            late_read_done.set()
+
+    monkeypatch.setattr(sim_port.os, 'read', read)
+    monkeypatch.setattr(sim_port, 'POWER_ON_BOOT_S', 3.0)
+    spec = MotorBoardSpec('LS850T', ALL_AXES)
+    first = SimWireBackend(spec)
+    _wait_for(lambda: readers, what="the first board's reader to come to its read")
+    del first
+    gc.collect()
+    second = SimWireBackend(spec)
+    second_built.set()
+    port = second.open(
+        port=second.comports()[0].device, baudrate=115200, timeout=5, write_timeout=1
+    )
+    try:
+        assert b'Firmware:' in _exchange(port, b'INFO')
+    finally:
+        port.close()
+
+
 def test_the_board_process_dies_with_the_interpreter_that_opened_it():
     # At stdin EOF the firmware's idle loop spins a whole core forever; a
     # host that dies without closing the port must not leave that behind.

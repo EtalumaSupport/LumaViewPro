@@ -9,7 +9,8 @@ the trunk, committed or not:
 
 - a test in a file the change touches, or a case whose parameter is such a
   file (a capability probe is one);
-- every Qt test, when the change touches the Qt window.
+- every Qt test, when the change touches the Qt window or the startup
+  window it shows a refusal in.
 
 A window test is not taken back, so a push opens no window. Nothing is left
 out of a tree that cannot say what its change is (no git, or not exactly one
@@ -107,7 +108,10 @@ def _belongs_by(item: pytest.Item, root: pathlib.Path, change: list[str]) -> str
     cases = item.callspec.params.values() if hasattr(item, 'callspec') else ()
     if item.path in files or any(isinstance(c, pathlib.Path) and c in files for c in cases):
         return 'in a file it touches'
-    touches_qt = any(name.startswith('qt/') or name == 'lumaviewpro_qt.py' for name in change)
+    touches_qt = any(
+        name.startswith('qt/') or name in ('lumaviewpro_qt.py', 'startup_window.py')
+        for name in change
+    )
     if touches_qt and item.path.is_relative_to(root / 'qt' / 'tests'):
         return 'Qt'
     return None

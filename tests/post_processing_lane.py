@@ -34,6 +34,7 @@ def a_post_processing_api() -> Iterator[PostProcessingAPI]:
             scope_holder=lambda: None,
             files_still_writing=lambda before: None,
             claim=lambda: None,
+            plugins=lambda: None,
         )
     finally:
         lane.shutdown()

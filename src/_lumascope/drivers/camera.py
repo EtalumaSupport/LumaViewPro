@@ -276,16 +276,21 @@ NOTHING_OWED = OwedReverse()
 _REVERSE_NODES = (('ReverseY', 'rows'), ('ReverseX', 'columns'))
 
 
-def copy_oriented(array: np.ndarray, owed: OwedReverse) -> np.ndarray:
+def copy_oriented(
+    array: np.ndarray, owed: OwedReverse, window: FrameWindow | None = None
+) -> np.ndarray:
     """A C-contiguous copy of a delivered frame, with the reverses its sensor owes applied.
 
     The one place a frame's rows or columns are turned: nothing above the
-    drivers turns a frame.
+    drivers turns a frame. ``window`` cuts the turned frame to its crop in
+    the same copy (``ImageHandlerBase.window_to_cut``).
     """
     if owed.rows:
         array = array[::-1]
     if owed.columns:
         array = array[:, ::-1]
+    if window is not None and window.crop is not None:
+        array = center_crop(array, *window.crop)
     return np.array(array, order='C', copy=True)
 
 
@@ -381,7 +386,8 @@ def orientation_owed(
 class ImageHandlerBase:
     """Base class for camera image handlers (IDS and Pylon).
 
-    Provides thread-safe frame buffer storage, copy-on-read, failure counting
+    Provides thread-safe storage of the latest frame, which every reader
+    shares read-only, failure counting
     with auto-stop, and a consistent API for the Camera.grab() method.
     """
 
@@ -551,11 +557,26 @@ class ImageHandlerBase:
         with self._frame_lock, contextlib.suppress(ValueError):
             self._frame_callbacks.remove(cb)
 
+    def window_to_cut(self, shape: tuple[int, ...]) -> FrameWindow | None:
+        """The window a driver cuts a frame of ``shape`` to in the copy it makes, or None.
+
+        None when the frame is delivered whole, or was made under another
+        window, which ``_store_frame`` judges. A driver that cuts hands the
+        window on as ``cut_to``.
+        """
+        window = self.frame_window
+        if window is None or window.crop is None:
+            return None
+        if tuple(shape[:2]) != (window.acquired_height, window.acquired_width):
+            return None
+        return window
+
     def _store_frame(
         self,
         image,
         chunks: dict[str, int | float] | None = None,
         *,
+        cut_to: FrameWindow | None = None,
         handed_over: HandOver,
         significant_bits: int,
         white_bits: int,
@@ -568,6 +589,8 @@ class ImageHandlerBase:
             chunks: optional per-frame metadata dict, what the camera says
                 of this frame (``Frame.chunks``). None for a camera that says
                 nothing.
+            cut_to: The window the driver's copy already cut ``image`` to
+                (``window_to_cut``); None for a frame as acquired.
             handed_over: The frame's ``hand_over()``, taken where the driver
                 first had it -- REQUIRED, so no frame is stored without the
                 ordinal and steady time a change is set against, and none is
@@ -591,31 +614,37 @@ class ImageHandlerBase:
                 smaller on the link than in memory, and the link carries the
                 whole acquired window before any crop below.
 
-        The frame is cropped to the camera's window here, the one place every
-        driver's frames are stored; a frame of another size than the window
-        acquires was made under a window no longer set and is not stored.
+        A frame its driver did not cut is cropped to the camera's window
+        here, the one place every driver's frames are stored; a frame of
+        another size than the window acquires, or cut to another window, was
+        made under a window no longer set and is not stored. The crop is a
+        copy: a view would be copied again by each reader that needs its
+        rows together, and would keep the pixels outside it in memory.
 
         The stored frame is read-only: one array reaches every listener, the
         preview and a capture, so a write by any of them would change the
-        pixels the others hold. The mark is set on the delivered array before
-        the crop, so the crop, a view of it, is read-only too. numpy lets the
-        array that owns the data be made writeable again, so no production
-        code does (tests/guards/test_no_frame_is_made_writeable_again.py).
+        pixels the others hold. numpy lets the array that owns the data be
+        made writeable again, so no production code does
+        (tests/guards/test_no_frame_is_made_writeable_again.py).
 
         Returns:
             The stored ``Frame``, the record every reader is handed; None when
             the frame was made under another window and is not stored.
         """
         window = self.frame_window
-        if window is not None and image.shape[:2] != (
-            window.acquired_height,
-            window.acquired_width,
-        ):
-            self._skip_frame_of_another_window(image, window)
-            return None
+        if window is not None:
+            if cut_to is not None:
+                acquired = (cut_to.acquired_height, cut_to.acquired_width)
+                current = cut_to == window
+            else:
+                acquired = image.shape[:2]
+                current = acquired == (window.acquired_height, window.acquired_width)
+            if not current:
+                self._skip_frame_of_another_window(acquired, window)
+                return None
+            if cut_to is None and window.crop is not None:
+                image = np.array(center_crop(image, *window.crop), order='C', copy=True)
         image.flags.writeable = False
-        if window is not None and window.crop is not None:
-            image = center_crop(image, *window.crop)
         _tracing = profile_trace.ENABLE_PROFILE_TRACE
         if _tracing:
             _arrive_t = time.perf_counter()
@@ -665,13 +694,13 @@ class ImageHandlerBase:
             )
         return frame
 
-    def _skip_frame_of_another_window(self, image, window: FrameWindow) -> None:
+    def _skip_frame_of_another_window(self, acquired: tuple[int, int], window: FrameWindow) -> None:
         """Count a frame made under another window, said once per window."""
         self._frames_of_another_window += 1
         if self._reported_window is not window:
             self._reported_window = window
             _cam_log.info(
-                f'[CAM Class ] a {image.shape[1]}x{image.shape[0]} frame arrived for the '
+                f'[CAM Class ] a {acquired[1]}x{acquired[0]} frame arrived for the '
                 f'{window.acquired_width}x{window.acquired_height} window: made before the '
                 f'window changed, not stored ({self._frames_of_another_window} so far)'
             )
@@ -757,8 +786,8 @@ def no_hardware_auto_mode(driver: str, member: str, mode: str) -> NotImplemented
 class Camera(ABC):
     # Color + native bit depth contract surfaced through scope.capabilities.
     # Drivers override as needed: True for true color cameras (Bayer / 3-channel
-    # sensors); 8-bit for sensors that report only 8-bit Mono natively (IDS
-    # IMX676 / U3-34L0XCP-M); 16-bit container for sensors that pack Mono10 /
+    # sensors); 8-bit for a camera that streams only 8 bits (the Classic's
+    # MT9P031); 16-bit container for sensors that pack Mono10 /
     # Mono12 / Mono16 into uint16 buffers (Pylon family). The container width
     # rather than the wire-level payload bits: downstream allocators size
     # buffers to the container, not the payload.
@@ -813,21 +842,14 @@ class Camera(ABC):
         # Protected by ``_state_lock``; only the outermost level
         # toggles the grab loop.
         self._update_config_depth = 0
+        # ``one_grab_restart()``'s nesting level, and whether a write inside
+        # it stopped the grab and left the restart to its end. Both change
+        # only under _lifecycle_lock.
+        self._one_restart_depth = 0
+        self._restart_owed = False
 
-        # Durable per-frame callback registry, owned by the Camera rather than
-        # the ephemeral image handler. The handler's own callback list is a
-        # working copy the SDK thread dispatches from; it starts empty on every
-        # freshly-built handler (connect / recovery), so a driver that rebuilds
-        # its handler would silently drop every listener registered before the
-        # rebuild. Recording it here and re-pushing it via
-        # _reapply_frame_callbacks() after each handler build keeps manual-record
-        # and per-frame plugin listeners alive across a reconnect. Initialized
-        # before connect() below, which re-applies it on the first handler.
-        self._frame_callback_lock = threading.Lock()
-        self._registered_frame_callbacks: list = []
-        # The window set_frame_size planned, owned here for the same reason:
-        # a driver sets its window before it builds a handler, and rebuilds
-        # the handler on a reconnect.
+        # The window set_frame_size planned, None until one is; the handler
+        # holds the same one, to cut each frame to it.
         self._frame_window: FrameWindow | None = None
 
         # Start gate: the camera-lifecycle split. connect() returns the
@@ -896,18 +918,15 @@ class Camera(ABC):
         return self._active not in (False, None)
 
     def _reset_lifecycle_state(self) -> None:
-        """Return per-instance lifecycle state to its just-constructed baseline.
+        """Close the start gate, want no grab, and drop the handler's last frame.
 
-        Called by each driver's disconnect() so a reconnect that REUSES the same
-        instance starts clean. Resets only the genuine mutable state that would
-        otherwise persist: the start gate (else open_and_start() sees it already
-        OPEN and never restarts grabbing) and the handler's last frame (else a
-        grab returns the pre-disconnect frame until the first new one arrives).
-        `found` needs no reset -- it is a property derived from `active`, which
-        the driver has already nulled by disconnect time. The gate is written
-        under _lifecycle_lock, coherent with open_and_start's stop/start, and
-        the frame under the handler's own lock; callers must NOT hold a lock
-        that either is ever acquired-after.
+        Run by disconnect() after the driver's own teardown, whatever that
+        did: a removal can null `active` while the gate is still open, and a
+        disconnected camera wants no grab and has no frame to answer with.
+        `found` needs no reset -- it is derived from `active`, which the
+        driver has already nulled by then. The gate is written under
+        _lifecycle_lock, coherent with open_and_start's stop/start, and the
+        frame under the handler's own lock.
         """
         with self._lifecycle_lock:
             self._grab_gate_open = False
@@ -968,15 +987,29 @@ class Camera(ABC):
         if was_connected:
             _cam_log.error('[CAM Class ] Camera disconnected')
 
+    def _handle_device_lost(self) -> None:
+        """Mark the camera removed, then schedule its teardown off this thread.
+
+        The one step for a camera that is gone, called by whatever has the
+        definite evidence of it: an SDK's removal callback, a presence check,
+        a grab path's ceiling, a stream that ended. A stream wedged beyond
+        recovery exits here too, as a clean disconnect. Safe from any thread,
+        and idempotent: a second call finds the camera marked and its
+        teardown under way; one during a disconnect already under way is
+        marked, and its teardown waits for that one and finds nothing left.
+        """
+        self._mark_disconnected()
+        self._schedule_async_teardown()
+
     def _schedule_async_teardown(self) -> None:
         """Run disconnect() on a daemon thread of its own, once per removal.
 
-        Called with ``_mark_disconnected`` by whatever noticed the removal: an
-        SDK callback, a presence probe, a grab loop. None of those threads may
-        tear the camera down itself -- an SDK callback that closes its own
-        device deadlocks or aborts natively, and a grab loop cannot join
-        itself -- so the teardown runs here, after a short delay that lets
-        the caller return first.
+        Called by ``_handle_device_lost`` on the thread that noticed the
+        removal: an SDK callback, a presence probe, a grab loop. None of those
+        threads may tear the camera down itself -- an SDK callback that closes
+        its own device deadlocks or aborts natively, and a grab loop cannot
+        join itself -- so the teardown runs here, after a short delay that
+        lets the caller return first.
 
         One-shot while a teardown is in flight: a second trigger (a callback
         racing a probe) is a no-op. The latch re-arms when the teardown ends,
@@ -1088,14 +1121,19 @@ class Camera(ABC):
             with self._state_lock:
                 self._disconnecting = True
             try:
-                return self._disconnect()
+                try:
+                    return self._disconnect()
+                finally:
+                    self._reset_lifecycle_state()
             finally:
                 with self._state_lock:
                     self._disconnecting = False
 
     @abstractmethod
     def _disconnect(self) -> bool:
-        """The driver's own teardown, run by disconnect() inside its flight.
+        """The driver's own teardown, run by disconnect() inside its flight,
+        which then resets the start gate and the last frame. It returns
+        holding no lock of the driver's.
 
         Returns:
             bool: True on success.
@@ -1145,7 +1183,8 @@ class Camera(ABC):
         failed by the restart after it: a restart that raises
         ``CameraStreamStartFailedError`` leaves the grab wanted and is kept as
         ``failed_restart``, which the imaging API's stream check reports, and
-        a body that raised keeps its own exception.
+        a body that raised keeps its own exception. Inside
+        ``one_grab_restart()`` the restart is left to that block's end.
         """
         with self._lifecycle_lock:
             self._update_config_depth += 1
@@ -1160,16 +1199,47 @@ class Camera(ABC):
             finally:
                 self._update_config_depth -= 1
                 end_depth = self._update_config_depth
-                if end_depth == 0 and was_grabbing:
-                    try:
-                        self.start_grabbing()
-                    except CameraStreamStartFailedError as fault:
-                        _cam_log.warning(f'update_camera_config: the restart did not take: {fault}')
-                        self._hold_failed_restart(fault)
+                restarts = was_grabbing and end_depth == 0
+                left_to_the_block = restarts and self._one_restart_depth > 0
+                if left_to_the_block:
+                    self._restart_owed = True
+                elif restarts:
+                    self._restart_after_a_write()
                 _cam_log.info(
                     f'update_camera_config:exit depth={depth} '
-                    f'restarted={was_grabbing and end_depth == 0}'
+                    f'restarted={restarts and not left_to_the_block}'
                 )
+
+    @contextlib.contextmanager
+    def one_grab_restart(self) -> Iterator[None]:
+        """Run several configuration writes with at most one stop and restart of the grab.
+
+        It stops nothing itself: the first write inside that needs the grab
+        stopped stops it (``update_camera_config``), later ones find it
+        stopped, and it restarts here, at the end, whether or not the block
+        raised. Writes that change nothing leave the grab running. A restart
+        that does not take is held as ``failed_restart``, as after one write.
+        No frame arrives between the first such write and the end. Holds
+        ``_lifecycle_lock`` throughout, so no other thread's write or
+        teardown runs inside it.
+        """
+        with self._lifecycle_lock:
+            self._one_restart_depth += 1
+            try:
+                yield
+            finally:
+                self._one_restart_depth -= 1
+                if self._one_restart_depth == 0 and self._restart_owed:
+                    self._restart_owed = False
+                    self._restart_after_a_write()
+
+    def _restart_after_a_write(self) -> None:
+        """Restart the grab a configuration write stopped, holding a restart that does not take."""
+        try:
+            self.start_grabbing()
+        except CameraStreamStartFailedError as fault:
+            _cam_log.warning(f'the grab restart after a camera write did not take: {fault}')
+            self._hold_failed_restart(fault)
 
     def open_and_start(self) -> bool:
         """Release the start gate: begin streaming exactly once.
@@ -1640,7 +1710,6 @@ class Camera(ABC):
         """
         pass
 
-    @abstractmethod
     def auto_exposure_t(self, state: bool = True) -> None:
         """Enable or disable hardware auto-exposure.
 
@@ -1648,6 +1717,8 @@ class Camera(ABC):
             state: True to enable, False to disable.
 
         Raises:
+            NotImplementedError: Always, on a camera with no hardware
+                auto-exposure (``no_hardware_auto_mode``).
             CameraWriteFailedError: The camera does not offer it or did not
                 take it, or no camera is open.
             CameraNoAnswerError: The camera did not answer a write, or a
@@ -1655,7 +1726,7 @@ class Camera(ABC):
             CameraReadFailedError: A read the write needs failed; nothing
                 was written.
         """
-        pass
+        raise no_hardware_auto_mode(type(self).__name__, 'auto_exposure_t', 'auto-exposure')
 
     @property
     def device_serial(self) -> str | None:
@@ -1994,8 +2065,8 @@ class Camera(ABC):
         pass
 
     @property
-    def max_exposure(self) -> float:
-        """Maximum exposure cap in milliseconds.
+    def max_exposure(self) -> float | None:
+        """Maximum exposure cap in milliseconds, or None if a camera reports none.
 
         The profile's documented ceiling (``profile.exposure_max_us``). A
         driver whose camera reports its range overrides this to read the
@@ -2004,14 +2075,6 @@ class Camera(ABC):
         if self.profile and self.profile.exposure_max_us:
             return self.profile.exposure_max_us / 1000.0
         return float(default_max_exposure)
-
-    def get_max_exposure(self) -> float:
-        """Return the maximum exposure cap in milliseconds.
-
-        Returns:
-            float: Same value as the ``max_exposure`` property.
-        """
-        return self.max_exposure
 
     @property
     def min_exposure(self) -> float | None:
@@ -2027,18 +2090,9 @@ class Camera(ABC):
             return self.profile.exposure_min_us / 1000.0
         return None
 
-    def get_min_exposure(self) -> float | None:
-        """Return the minimum exposure floor in milliseconds.
-
-        Returns:
-            float | None: Same value as the ``min_exposure`` property
-            (None when the profile declares no floor).
-        """
-        return self.min_exposure
-
     @property
-    def max_gain(self) -> float:
-        """Maximum gain cap in dB.
+    def max_gain(self) -> float | None:
+        """Maximum gain cap in dB, or None if the profile declares none.
 
         The profile's documented ceiling (``profile.gain.total_max_db``). A
         driver whose camera reports its range overrides this to read it
@@ -2046,29 +2100,20 @@ class Camera(ABC):
         """
         if self.profile and self.profile.gain and self.profile.gain.total_max_db is not None:
             return float(self.profile.gain.total_max_db)
-        return 48.0  # legacy kv default -- kept for cameras without a profile
+        return None
 
     @property
     def min_gain(self) -> float | None:
         """Minimum gain in dB, or None if the profile declares none.
 
         The profile's documented floor (``profile.gain.total_min_db``),
-        overridden as ``max_gain`` is. Unlike `max_gain` there is no
-        fallback: a missing floor is
+        overridden as ``max_gain`` is. A missing floor is
         not a floor of zero, and a caller checking a request against one
         must be able to tell that it has no floor to check.
         """
         if self.profile and self.profile.gain and self.profile.gain.total_min_db is not None:
             return float(self.profile.gain.total_min_db)
         return None
-
-    def get_max_gain(self) -> float:
-        """Return the maximum gain cap in dB.
-
-        Returns:
-            float: Same value as the ``max_gain`` property.
-        """
-        return self.max_gain
 
     def get_resulting_frame_rate(self) -> float | None:
         """Read the frame rate the camera reports its current settings
@@ -2223,48 +2268,19 @@ class Camera(ABC):
     def register_frame_callback(self, cb: Callable[[Frame], None]) -> None:
         """Register a per-frame callback, called ``cb(frame)``.
 
-        Records the callback in the Camera's durable registry (so it survives a
-        handler rebuild) AND applies it to the current handler for immediate
-        dispatch. Idempotent for the same callable.
-        """
-        with self._frame_callback_lock:
-            if cb not in self._registered_frame_callbacks:
-                self._registered_frame_callbacks.append(cb)
-        # Apply to the live handler OUTSIDE _frame_callback_lock: the handler
-        # takes its own _frame_lock, so nesting the two would couple the locks.
-        if self.cam_image_handler:
-            self.cam_image_handler.register_frame_callback(cb)
-
-    def unregister_frame_callback(self, cb) -> None:
-        """Unregister a callback from the durable registry and the current handler."""
-        with self._frame_callback_lock, contextlib.suppress(ValueError):
-            self._registered_frame_callbacks.remove(cb)
-        if self.cam_image_handler:
-            self.cam_image_handler.unregister_frame_callback(cb)
-
-    def _reapply_frame_callbacks(self) -> None:
-        """Re-register the durable callback set and the window onto the current handler.
-
-        A driver calls this immediately after building a new cam_image_handler
-        (connect / recovery). The handler owns the dispatch list and starts
-        empty, so without this every listener registered before the rebuild
-        stops receiving frames, and frames go uncropped. No-op when the driver
-        has no handler yet.
+        Held by the frame handler the camera's connect built, so a camera with
+        no handler, which delivers no frame, takes none. Idempotent for the
+        same callable.
         """
         handler = self.cam_image_handler
-        if handler is None:
-            return
-        handler.frame_window = self._frame_window
-        # Hold the registry lock ACROSS the re-push, not just the snapshot: an
-        # unregister interleaving here (e.g. a per-frame plugin auto-dropped on
-        # the SDK callback thread mid-reconnect) must not lose to a stale
-        # snapshot and get resurrected onto the fresh handler. Deadlock-safe --
-        # the lock order is always _frame_callback_lock -> handler._frame_lock
-        # (here and in register/unregister); frame dispatch runs OUTSIDE
-        # _frame_lock, so nothing acquires the two in the reverse order.
-        with self._frame_callback_lock:
-            for cb in self._registered_frame_callbacks:
-                handler.register_frame_callback(cb)
+        if handler is not None:
+            handler.register_frame_callback(cb)
+
+    def unregister_frame_callback(self, cb: Callable[[Frame], None]) -> None:
+        """Unregister a callback; no-op when it is not registered."""
+        handler = self.cam_image_handler
+        if handler is not None:
+            handler.unregister_frame_callback(cb)
 
     def grab_new_capture(self, timeout_s: float) -> Frame | None:
         """Grab a fresh capture-quality frame, waiting if necessary.
@@ -2441,7 +2457,6 @@ class Camera(ABC):
         """
         raise NotImplementedError(f'{type(self).__name__} offers no black level setting')
 
-    @abstractmethod
     def auto_gain(
         self,
         state: bool = True,
@@ -2470,6 +2485,8 @@ class Camera(ABC):
             profile: Which axis the loop moves first.
 
         Raises:
+            NotImplementedError: Always, on a camera with no hardware
+                auto-gain (``no_hardware_auto_mode``).
             CameraWriteFailedError: The camera does not offer it or did not
                 take it, or no camera is open.
             CameraNoAnswerError: The camera did not answer a write, or a
@@ -2477,7 +2494,7 @@ class Camera(ABC):
             CameraReadFailedError: A read the write needs failed; nothing
                 was written.
         """
-        pass
+        raise no_hardware_auto_mode(type(self).__name__, 'auto_gain', 'auto-gain')
 
     def get_auto_gain_mode(self) -> str:
         """Read the camera's auto-gain mode from the camera: ``'Off'``,
@@ -2501,7 +2518,6 @@ class Camera(ABC):
         """
         raise no_hardware_auto_mode(type(self).__name__, 'get_auto_exposure_mode', 'auto-exposure')
 
-    @abstractmethod
     def auto_gain_once(
         self,
         state: bool = True,
@@ -2526,6 +2542,8 @@ class Camera(ABC):
             profile: Which axis the loop moves first.
 
         Raises:
+            NotImplementedError: Always, on a camera with no hardware
+                auto-gain (``no_hardware_auto_mode``).
             CameraWriteFailedError: The camera does not offer it or did not
                 take it, or no camera is open.
             CameraNoAnswerError: The camera did not answer a write, or a
@@ -2533,7 +2551,7 @@ class Camera(ABC):
             CameraReadFailedError: A read the write needs failed; nothing
                 was written.
         """
-        pass
+        raise no_hardware_auto_mode(type(self).__name__, 'auto_gain_once', 'auto-gain')
 
     def set_test_pattern(self, enabled: bool = False, pattern: str = 'Black') -> None:
         """Enable or disable the SDK's test pattern generator.

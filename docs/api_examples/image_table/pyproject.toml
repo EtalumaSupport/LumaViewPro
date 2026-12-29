@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "image-table"
+version = "0.1.0"
+description = "Lists a folder's images in a table, for LumaViewPro."
+requires-python = ">=3.12"
+authors = [{name = "Your Name", email = "you@example.com"}]
+
+[project.entry-points."lvp.plugins"]
+image_table = "image_table"
+
+[tool.setuptools.packages.find]
+where = ["."]

@@ -119,7 +119,7 @@ from _lumascope.modules.lumascope_api.bring_up import (
     SettingsSetAside,
     Substitution,
     connecting,
-    UPDATING_LED_FIRMWARE,
+    UPDATING_FIRMWARE,
     report_step,
 )
 from _lumascope.modules.scope_parts import Board, Part
@@ -1251,7 +1251,7 @@ class Lumascope:
             on_progress: Called before each part is connected, with the
                 share of bring-up's steps already done and the step's words
                 (``bring_up.STEPS``), and before a firmware update waiting
-                for this start is installed (``UPDATING_LED_FIRMWARE``), on
+                for this start is installed (``UPDATING_FIRMWARE``), on
                 this thread; a raise from it is a raise from here. None (the
                 default) reports to the log only.
 
@@ -1445,7 +1445,9 @@ class Lumascope:
         self.firmware = FirmwareAPI(self)
         self.firmware._install_at_start(
             sim_led_backend if simulate else PYSERIAL,
-            lambda: report_step(on_progress, connecting(Board.MOTOR), words=UPDATING_LED_FIRMWARE),
+            lambda board: report_step(
+                on_progress, connecting(Board.MOTOR), words=UPDATING_FIRMWARE[board]
+            ),
         )
         # What each part did while connecting, written as the drivers are
         # built below and read back as the bring-up record. A simulated part

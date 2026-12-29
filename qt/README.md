@@ -1,8 +1,8 @@
-# The Qt window (experimental)
+# The Qt window
 
-A PySide6 window over the same Session the Kivy window, REST and the scripts
-use. It displays; the API decides. Nothing under `qt/` imports Kivy or
-`ui/`.
+LumaViewPro's window from 4.1, in PySide6, over the same Session REST, the
+scripts and the developers' Kivy window use. It displays; the API decides.
+Nothing under `qt/` imports Kivy or `ui/`.
 
 ```
 python lumaviewpro_qt.py --simulate

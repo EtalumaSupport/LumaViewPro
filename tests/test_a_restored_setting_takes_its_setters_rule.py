@@ -21,6 +21,7 @@ import math
 import pytest
 
 from _lumascope.modules.exceptions import ArgumentRefusedError, ValueClampedNotice
+from tests.scope_fakes import stock_unit
 
 
 def _camera_state(cam):
@@ -83,7 +84,7 @@ def test_a_gain_past_the_range_is_restored_at_its_end_and_told_unasked(sim_camer
     assert cam.get_gain() == pytest.approx(maximum)
     clamps = _clamps(centre_posts)
     assert [post.detail for post in clamps] == [
-        str(ValueClampedNotice([('camera', 'gain_db', maximum + 500.0, maximum)]))
+        str(ValueClampedNotice([('camera', 'gain_db', maximum + 500.0, maximum)], stock_unit()))
     ]
     assert [post.solicited for post in clamps] == [False]
 
@@ -106,7 +107,8 @@ def test_a_frame_past_the_range_is_restored_at_its_end_and_told_unasked(
                 [
                     ('camera', 'frame_width', 99999.0, held['width']),
                     ('camera', 'frame_height', 99999.0, held['height']),
-                ]
+                ],
+                stock_unit(),
             )
         )
     ]
@@ -119,5 +121,5 @@ def test_a_black_level_past_the_range_is_told_unasked(sim_camera, centre_posts):
     camera.restore_camera_state({'tag': 'test', 'black_level': 1e9})
 
     clamps = _clamps(centre_posts)
-    assert len(clamps) == 1 and 'black_level' in clamps[0].detail
+    assert len(clamps) == 1 and 'black level' in clamps[0].detail
     assert [post.solicited for post in clamps] == [False]

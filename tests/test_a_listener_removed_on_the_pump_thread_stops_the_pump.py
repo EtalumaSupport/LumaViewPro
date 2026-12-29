@@ -48,7 +48,9 @@ def test_a_last_listener_auto_removed_on_the_pump_thread_unregisters_cleanly(mon
         assert warnings == [], warnings
         # Left registered: the scope's own count of every delivered frame,
         # and nothing of the listener that removed itself.
-        assert scope._camera_driver._registered_frame_callbacks == [scope._count_delivered_frame]
+        assert scope._camera_driver.cam_image_handler._frame_callbacks == [
+            scope._count_delivered_frame
+        ]
     finally:
         scope.imaging.disable_streaming()
         scope.disconnect()

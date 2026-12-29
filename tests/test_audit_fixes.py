@@ -4892,13 +4892,13 @@ class TestGigeSetters:
     def test_pylon_setters_present(self):
         from tests.ast_seams import assert_def
 
-        for name in (
-            'set_bandwidth_reserve_mode',
-            'set_gev_packet_size',
-            'set_gev_inter_packet_delay',
+        for name, module in (
+            ('set_bandwidth_reserve_mode', 'pyloncamera'),
+            ('set_gev_packet_size', 'named_node_camera'),
+            ('set_gev_inter_packet_delay', 'named_node_camera'),
         ):
             assert_def(
-                'src/_lumascope/drivers/pyloncamera.py',
+                f'src/_lumascope/drivers/{module}.py',
                 name,
                 msg=f'PylonCamera must implement {name}.',
             )
@@ -5016,133 +5016,6 @@ class TestPylonCameraNoSilentExcept:
             f'{offenders}; replace each with logger.debug or logger.warning '
             f'per Rule 5.'
         )
-
-
-class TestStreamGrabberSetters:
-    """ImagingAPI._set_num_max_queued_urbs and the underlying PylonCamera /
-    IDSCamera implementations exist so the bench-probe sweep can vary the
-    StreamGrabber USB3 knob across cells
-    without dropping below the API layer (Rule 1) or writing /tmp/probe.py
-    (Rule 22).
-
-    Per Basler stream-grabber-parameters.html, MaxTransferSize is the
-    lever for "fails to receive image stream" symptoms and
-    NumMaxQueuedUrbs is the lever for "insufficient system memory"
-    symptoms (USB3 only). The Pylon driver raises HardwareError on SDK
-    RuntimeException and on missing-node (GigE / non-USB3); the API
-    layer notifies + re-raises. The IDS driver writes the bench-confirmed
-    equivalent nodes (TestPattern, U3vStreamChannelBulkTransferSize,
-    U3vStreamChannelTransferRequestCount), returning False when inactive
-    or the node is absent.
-
-    A6 / B16 closure (AUDIT_PYLONCAMERA_2026-05-07.md).
-    """
-
-    def _make_scope_with_fake_camera(self, fake_camera):
-        from _lumascope.modules.lumascope_api import Lumascope
-
-        scope = Lumascope.__new__(Lumascope)
-        bind_settings_like_a_session(scope)
-        scope.runtime_state = RuntimeState(scope)
-        scope._camera_driver = None
-        give_stub_lanes(scope)
-        give_capabilities_of_a_camera_without_auto_modes(scope)
-        give_camera_and_imaging(scope)
-        # Attached once the camera is built: the fake answers only the
-        # setter under test, not the reads a camera's construction makes.
-        scope._camera_driver = fake_camera
-        return scope
-
-    def test_lumascope_method_exists(self):
-        # Phase 4 relocation: the method now lives on ImagingAPI.
-        assert callable(ImagingAPI._set_num_max_queued_urbs)
-
-    def test_no_camera_is_refused_not_connected(self):
-        from _lumascope.modules.lumascope_api import Lumascope
-
-        scope = Lumascope.__new__(Lumascope)
-        bind_settings_like_a_session(scope)
-        scope.runtime_state = RuntimeState(scope)
-        scope._camera_driver = None
-        give_camera_and_imaging(scope)
-        with pytest.raises(HardwareCommandRefusedError):
-            scope.imaging._set_num_max_queued_urbs(64)
-
-    def test_an_inactive_camera_is_refused_not_connected(self):
-        class _Fake:
-            active = None
-
-            def set_num_max_queued_urbs(self, **k):
-                raise AssertionError('driver should not be reached')
-
-        scope = self._make_scope_with_fake_camera(_Fake())
-        with pytest.raises(HardwareCommandRefusedError):
-            scope.imaging._set_num_max_queued_urbs(64)
-
-    def test_a_driver_without_the_knob_raises_not_offered(self):
-        """Camera class without the setter (e.g. SimulatedCamera) raises not offered."""
-
-        class _NoSetter:
-            active = True
-
-            def is_connected(self):
-                return True
-
-        scope = self._make_scope_with_fake_camera(_NoSetter())
-        with pytest.raises(CameraWriteFailedError):
-            scope.imaging._set_num_max_queued_urbs(64)
-
-    def test_num_max_queued_urbs_routes_to_driver(self):
-        called_with = {}
-
-        class _Fake:
-            active = True
-
-            def is_connected(self):
-                return True
-
-            def set_num_max_queued_urbs(self, value):
-                called_with['value'] = value
-                return True
-
-        scope = self._make_scope_with_fake_camera(_Fake())
-        scope.imaging._set_num_max_queued_urbs(value=32)
-        assert called_with == {'value': 32}
-
-    def test_pylon_driver_method_present(self):
-        from tests.ast_seams import assert_def
-
-        assert_def('src/_lumascope/drivers/pyloncamera.py', 'set_num_max_queued_urbs')
-
-    def test_ids_driver_setter_raises_when_inactive(self):
-        # A real node write (U3vStreamChannelTransferRequestCount is
-        # bench-confirmed ReadWrite on the U3-34L0XCP-M); with no camera open
-        # it raises, as every write_node does. Full write coverage lives in
-        # tests/test_ids_transport_setters.py.
-        from _lumascope.drivers.exceptions import CameraWriteFailedError
-        from tests.camera_fakes import bare_ids_camera
-
-        camera = bare_ids_camera()
-        camera.active = False
-        with pytest.raises(CameraWriteFailedError, match='no camera is open'):
-            camera.set_num_max_queued_urbs(64)
-
-    def test_pylon_driver_does_not_wrap_in_update_camera_config(self):
-        """StreamGrabber knobs are set via the StreamGrabber NodeMap,
-        which is independent of the camera grab loop. Wrapping in
-        update_camera_config would impose the STALL-1 over-stop
-        pattern unnecessarily."""
-        from pathlib import Path
-
-        src = (
-            Path(__file__).resolve().parent.parent / 'src/_lumascope/drivers' / 'pyloncamera.py'
-        ).read_text()
-        for name in ('set_num_max_queued_urbs',):
-            body = _function_source(src, name)
-            assert 'with self.update_camera_config' not in body, (
-                f'PylonCamera.{name} must NOT wrap StreamGrabber writes '
-                f'in update_camera_config (the STALL-1 over-stop pattern).'
-            )
 
 
 class TestPylonAcquisitionIdleWait:
@@ -5281,7 +5154,6 @@ class TestPylonStreamGrabberStatusLog:
         sequence = []
         cam._log_stream_grabber_status = lambda label: sequence.append('status_log')
         cam._start_stats_poller = MagicMock()
-        cam._grab_strategy_name = 'LatestImageOnly'
         cam.active.IsGrabbing.return_value = False
         cam.active.StartGrabbing.side_effect = lambda *args: sequence.append('start_grabbing')
         cam.start_grabbing()
@@ -6884,7 +6756,6 @@ class TestImagingPylonSdkPerfSettersPrivatized:
     PRIVATIZED = (
         'set_bandwidth_reserve_mode',
         'set_device_link_throughput_limit',
-        'set_num_max_queued_urbs',
         'set_gev_packet_size',
         'set_gev_inter_packet_delay',
     )
@@ -7361,8 +7232,7 @@ class TestDebugGateIsNotEnvVar:
 class TestPylonEnvVarsAreNotUsed:
     """No LVP_PYLON_* environment variable may gate driver behavior.
 
-    Per the options-menu rule, runtime toggles live in settings.json or
-    on the imaging sub-API (_set_num_max_queued_urbs / _set_grab_strategy),
+    Per the options-menu rule, runtime toggles live in settings.json,
     as connect()'s constants (MaxNumBuffer, MaxTransferSize) or as a
     constructor kwarg (_PylonImageGrabWorker(queue_depth=...)). The earlier
     LVP_PYLON_MAX_NUM_BUFFER / LVP_PYLON_MAX_TRANSFER_SIZE /
@@ -7397,8 +7267,7 @@ class TestPylonEnvVarsAreNotUsed:
         assert not hits, (
             'src/_lumascope/drivers/pyloncamera.py must not reference any LVP_PYLON_* '
             'string literal -- the env-var gates are retired in favor '
-            'of imaging sub-API levers (_set_num_max_queued_urbs / '
-            "_set_grab_strategy), connect()'s constants and the "
+            "of connect()'s constants and the "
             f'_PylonImageGrabWorker queue_depth kwarg. Hits: {hits}'
         )
 

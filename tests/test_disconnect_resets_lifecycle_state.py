@@ -42,3 +42,19 @@ def test_disconnect_resets_start_gate_and_frame_buffer():
     assert cam._grab_gate_open is False  # gate CLOSED for the next open_and_start
     assert handler.get_last_image() is None  # stale frame cleared
     assert cam.found is False  # active nulled -> found derives False
+
+
+def test_a_disconnect_resets_a_camera_whose_handle_is_already_gone():
+    """The reset is disconnect()'s own step, not the driver's: a camera whose
+    handle was dropped with its gate open is reset although the driver's
+    teardown finds nothing to do."""
+    cam = SimulatedCamera()
+    cam.open_and_start()
+    grab_a_frame_made_after_now(cam)
+    cam.stop_grabbing()
+    cam.active = None
+
+    cam.disconnect()
+
+    assert cam._grab_gate_open is False
+    assert cam.cam_image_handler.get_last_image() is None

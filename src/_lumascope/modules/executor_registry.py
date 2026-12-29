@@ -30,6 +30,8 @@ its commands too; the bundle holds them beside the ones it builds:
     OBJECTIVE_QUESTION -- the session's objective question event's asks
                   (not a device lane)
     PLUGIN_RUN  -- a plugin panel's runs, one at a time (not a device lane)
+    CELL_COUNT_PREVIEW -- a window's cell-count preview: the image's read and
+                  its count (not a device lane)
 
 Each executor is declared once, as its ``ExecutorBundle`` field: its
 logical name, and for one the bundle builds, the options it is built
@@ -118,6 +120,13 @@ class ExecutorBundle:
     # behind it; on the diagnostics worker, a support report, which is what
     # an engineer asks for when a run misbehaves.
     plugin_run_executor: SequentialIOExecutor = field(metadata=_built('PLUGIN_RUN', lane=False))
+    # Not a lane: a window's cell-count preview, whose cost grows with the
+    # image. On the worker pool a stitched image's count would hold a Stop
+    # behind it; on the post-processing lane it would wait for a build, and
+    # on the diagnostics worker for a support report.
+    cell_count_preview_executor: SequentialIOExecutor = field(
+        metadata=_built('CELL_COUNT_PREVIEW', lane=False)
+    )
 
     def queued_executors(self) -> list[tuple[str, SequentialIOExecutor]]:
         """Every executor with a queue, by its logical name."""

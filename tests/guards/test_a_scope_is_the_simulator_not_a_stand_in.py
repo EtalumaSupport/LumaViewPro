@@ -173,7 +173,7 @@ def _entries_with_a_site() -> set[str]:
 
 # Seeded at LVP dev/4.0.0 b17419cc (2026-10-09) with 237 entries. Only shrinks: a
 # commit that takes a stand-in to the simulator deletes its entry and lowers this.
-ALLOWED_ENTRIES = 68
+ALLOWED_ENTRIES = 66
 ALLOWED = frozenset(
     {
         'tests/camera_fakes.py::bare_ids_camera',
@@ -203,8 +203,6 @@ ALLOWED = frozenset(
         'tests/test_audit_fixes.py::TestPylonStreamGrabberStatusLog.test_log_helper_handles_runtime_exception',
         'tests/test_audit_fixes.py::TestPylonStreamGrabberStatusLog.test_log_helper_no_op_when_active_none',
         'tests/test_audit_fixes.py::TestSequencedCaptureRunnerRunDirCollision._make_executor',
-        'tests/test_audit_fixes.py::TestStreamGrabberSetters._make_scope_with_fake_camera',
-        'tests/test_audit_fixes.py::TestStreamGrabberSetters.test_no_camera_is_refused_not_connected',
         'tests/test_audit_fixes.py::_sim_backed_imaging',
         'tests/test_auto_gain_lock.py::_build',
         'tests/test_auto_gain_lock.py::_build_inert',

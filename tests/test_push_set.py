@@ -58,6 +58,7 @@ class _Tree:
             'pytest.ini': _INI,
             'version.txt': '4.1.0-dev\n',
             'lumaviewpro_qt.py': '',
+            'startup_window.py': '',
             'qt/panel.py': '',
             'src/module.py': '',
             'tests/test_a.py': _THREE_KINDS,
@@ -129,7 +130,7 @@ def test_a_changed_file_that_is_a_cases_parameter_brings_back_that_case_alone(tr
     assert tree.collected() == _QUICK | {'tests/test_probes.py::test_probe[p2]'}
 
 
-@pytest.mark.parametrize('path', ['qt/panel.py', 'lumaviewpro_qt.py'])
+@pytest.mark.parametrize('path', ['qt/panel.py', 'lumaviewpro_qt.py', 'startup_window.py'])
 def test_a_change_to_the_qt_window_brings_back_every_slow_qt_test(tree: _Tree, path: str) -> None:
     tree.touch(path)
     tree.commit()

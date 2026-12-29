@@ -25,7 +25,7 @@ _DRIVER_GETTERS = {
     'pixel_formats': 'get_supported_pixel_formats',
     'black_level': 'get_black_level',
     'frame_rate': 'get_resulting_frame_rate',
-    'minimum_exposure': 'get_min_exposure',
+    'minimum_exposure': 'min_exposure',
     'auto_gain': 'get_auto_gain_mode',
     'auto_exposure': 'get_auto_exposure_mode',
     'grabbing': 'is_grabbing',
@@ -51,7 +51,8 @@ def test_every_offered_failed_read_answers_as_the_driver_does():
                 wrong.append(f'{node}/{answer}: not offered, though a driver fails this read')
                 continue
             try:
-                got = getattr(cam, getter)()
+                got = getattr(cam, getter)
+                got = got() if callable(got) else got
             except Exception as e:
                 got = type(e)
             if got is not CameraReadFailedError:

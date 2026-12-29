@@ -11,6 +11,10 @@ and four of them in a third:
   server, each request sent through [`lvp.m`](lvp.m), the helper class
   beside it ([matlab.md](../guide/matlab.md)).
 
+MATLAB has examples of its own too, chosen from what people do with a
+microscope and calling LumaViewPro's Python in MATLAB, which is faster and
+simpler than REST: [In MATLAB, with Python](#in-matlab-with-python).
+
 | Task | Python | REST | MATLAB |
 |---|---|---|---|
 | A first saved still | [`first_still.py`](first_still.py) | [`first_still.sh`](first_still.sh) | [`first_still.m`](first_still.m) |
@@ -47,6 +51,35 @@ answers. How the API fits
 together is the guide, [`api-guide.md`](../api-guide.md); every
 member is in [`api-reference.md`](../api-reference.md).
 
+## In MATLAB, with Python
+
+| What you want to do | File |
+|---|---|
+| Connect, home, see what the scope has, close it | [`connect_to_scope.m`](matlab/python/connect_to_scope.m) |
+| Take a picture, show it, save it as a TIFF and a `.mat` | [`take_a_picture.m`](matlab/python/take_a_picture.m) |
+| Watch the live picture, with a Start/Stop button | [`live_view.m`](matlab/python/live_view.m) |
+| Move the stage, the focus and the turret | [`move_the_scope.m`](matlab/python/move_the_scope.m) |
+| Work the microscope from one window | [`control_panel.m`](matlab/python/control_panel.m) |
+
+They need LumaViewPro's source, installed with its install script
+([Getting started](../guide/getting-started.md)), on the computer the scope
+is plugged into, with LumaViewPro's window closed; and MATLAB R2024b or
+later for LumaViewPro's Python 3.12, R2026a or later for 3.13. No toolbox.
+
+1. In MATLAB, go to the examples' folder:
+   `cd('/path/to/LumaViewPro/docs/api_examples/matlab/python')`.
+2. Run one by its name: `take_a_picture`. The first one starts Python and
+   homes the scope, some 20 s; the next ones find it open.
+3. Each opens the simulated scope as it comes. For the microscope, close the
+   simulated one with `lvpy.disconnect()` and set the example's first line to
+   `which_scope = 'scope';`.
+4. `lvpy.disconnect()` closes the scope when you are done.
+
+[`lvpy.m`](matlab/python/lvpy.m), beside them, connects. Your own script,
+kept anywhere, reaches it with `addpath` and that folder: leave `lvpy.m`
+where it is, since it finds LumaViewPro from there. These examples have been
+run call by call on the simulated scope, and not yet in MATLAB itself.
+
 ## Running a Python example
 
 A Python example needs LumaViewPro's source: it imports the API from
@@ -56,7 +89,7 @@ A Python example needs LumaViewPro's source: it imports the API from
    [Getting started](../guide/getting-started.md) says; the Python it
    installed into runs the examples.
 2. Open a terminal in the source folder, the one holding
-   `lumaviewpro.py`
+   `lumaviewpro_qt.py`
    ([The LumaViewPro folder and its Python](../guide/getting-started.md#the-lumaviewpro-folder-and-its-python)).
 3. Run the example by its path, with the Python the script installed into,
    `venv/` in the source folder:

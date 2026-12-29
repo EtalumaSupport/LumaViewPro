@@ -66,6 +66,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`PanelRunInputs`](#PanelRunInputs)
 - [`PluginRegistry`](#PluginRegistry)
 - [`PostProcessingRegistry`](#PostProcessingRegistry)
+- [`ProcessorInputs`](#ProcessorInputs)
 - [`Protocol`](#Protocol)
 - [`Server`](#Server)
 
@@ -118,6 +119,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`DegradedOutput`](#DegradedOutput)
 - [`DeliveredRate`](#DeliveredRate)
 - [`DepthAdvisories`](#DepthAdvisories)
+- [`DescribedProcessor`](#DescribedProcessor)
 - [`DisconnectFailure`](#DisconnectFailure)
 - [`DrawingGpu`](#DrawingGpu)
 - [`EnhanceResult`](#EnhanceResult)
@@ -185,6 +187,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`PluginSpec`](#PluginSpec)
 - [`PluginStatus`](#PluginStatus)
 - [`PositionChanged`](#PositionChanged)
+- [`PostProcessor`](#PostProcessor)
 - [`ProcessorResult`](#ProcessorResult)
 - [`ProgramCpu`](#ProgramCpu)
 - [`ProtocolSizeAdvisory`](#ProtocolSizeAdvisory)
@@ -261,6 +264,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`CameraShutter`](#CameraShutter)
 - [`CameraWriteAnswer`](#CameraWriteAnswer)
 - [`CameraWriteNode`](#CameraWriteNode)
+- [`ControlKind`](#ControlKind)
 - [`Counter`](#Counter)
 - [`DisconnectStep`](#DisconnectStep)
 - [`EntryKind`](#EntryKind)
@@ -470,7 +474,7 @@ Session things are its members; hardware is `scope`
 | [`end_control`](#ScopeSession.end_control) | End the control session named by its id: its taker ends it; the person at the scope uses `take_back_control`. |
 | [`engineering_mode`](#ScopeSession.engineering_mode) | Whether the session runs in engineering mode, as `create` began it or `set_engineering_mode` last set it. |
 | [`firmware_offer`](#ScopeSession.firmware_offer) | What an update of `board`'s firmware would install, and whether it may be asked for now. |
-| [`firmware_update_at_start`](#ScopeSession.firmware_update_at_start) | What the firmware install at this session's start ended in; None when none ran. |
+| [`firmware_update_at_start`](#ScopeSession.firmware_update_at_start) | What `board`'s firmware install at this session's start ended in; None when none ran. |
 | [`folder_to_load_protocol_from`](#ScopeSession.folder_to_load_protocol_from) | Where a window opens its question for the protocol to load: the remembered protocol's folder, else the live folder. |
 | [`folder_to_open`](#ScopeSession.folder_to_open) | The folder a person asking to see their saves is shown: the last save's, else the live folder. |
 | [`go_to_step`](#ScopeSession.go_to_step) | Go to step `step_index` of `protocol`; return once the camera holds the step's channel and the stage has arrived. |
@@ -563,7 +567,7 @@ Session things are its members; hardware is `scope`
 | [`unload_plugins`](#ScopeSession.unload_plugins) | Unload each loaded plugin, last loaded first. |
 | [`update_step`](#ScopeSession.update_step) | Rewrite a step of `protocol` from this session's settings and live position. |
 | [`user_settings_file`](#ScopeSession.user_settings_file) | The file the installation at `installation_path` keeps its user configuration in. |
-| [`withdraw_firmware_update`](#ScopeSession.withdraw_firmware_update) | Withdraw the firmware update waiting for the next start, if one is. |
+| [`withdraw_firmware_update`](#ScopeSession.withdraw_firmware_update) | Withdraw `board`'s firmware update waiting for the next start, if one is. |
 | [`zstack_slice_count`](#ScopeSession.zstack_slice_count) | How many slices the stored z-stack takes at each position: 0 when it takes none. |
 
 **Fields**
@@ -1803,19 +1807,28 @@ FirmwareOffer | None: The offer; None when the scope has no LED board an update 
 ### `ScopeSession.firmware_update_at_start`
 
 ```python
-firmware_update_at_start: UpdateAtStart | None  # property
+def firmware_update_at_start(self, board: UpdatableBoard) -> UpdateAtStart | None
 ```
 
 Marks: reads (changes nothing).  
 Route: `GET /api/v1/firmware_update_at_start`.  
 Raises nothing.
 
-What the firmware install at this session's start ended in; None when none ran.
+What `board`'s firmware install at this session's start ended in; None when none ran.
 
 An update asked for in an earlier session (`request_firmware_update`)
 is installed as the scope is built, before any board connects, and
 its outcome is reported then; this keeps it for the session's life,
-for a client that connects afterwards.
+for a client that connects afterwards. It answers for a board gone
+since, which `firmware_offer` offers nothing for.
+
+**Args**
+
+- `board`: The board, `led`.
+
+**Returns**
+
+UpdateAtStart | None: The notice, the failure or the refusal; None when no install of the board ran.
 
 <a id="ScopeSession.folder_to_load_protocol_from"></a>
 ### `ScopeSession.folder_to_load_protocol_from`
@@ -3192,7 +3205,7 @@ Ask for `board`'s firmware to be updated at LumaViewPro's next start.
 Nothing on the board changes in this session: the request is
 recorded, and the next start of any host on this installation
 installs it before the scope comes up, then reports the outcome
-(`firmware_update_at_start`). A second request replaces the first.
+(`firmware_update_at_start`). A second request for a board replaces its first.
 Nothing is held afterwards: a run started before the next start is
 stopped by the close, as every close stops one. Over REST it is
 served only where the installation's `rest_api.allow_firmware_update`
@@ -4980,15 +4993,19 @@ first. Nothing is read or created here.
 ### `ScopeSession.withdraw_firmware_update`
 
 ```python
-def withdraw_firmware_update(self) -> None
+def withdraw_firmware_update(self, board: UpdatableBoard) -> None
 ```
 
 Marks: enters: `guarded_write`.  
 Route: `POST /api/v1/withdraw_firmware_update`.
 
-Withdraw the firmware update waiting for the next start, if one is.
+Withdraw `board`'s firmware update waiting for the next start, if one is.
 
 Over REST it is served only where `request_firmware_update` is.
+
+**Args**
+
+- `board`: The board, `led`.
 
 **Raises**
 
@@ -5273,8 +5290,10 @@ The post-processing builds, each run on the post-processing lane.
 | [`graph_options`](#PostProcessingAPI.graph_options) | The columns of the cell-count `results` file a graph can take, and the trendlines the axes given so far take. |
 | [`load_cell_count_method`](#PostProcessingAPI.load_cell_count_method) | The cell-count method saved in the file at `file_path`. |
 | [`preview_cell_count`](#PostProcessingAPI.preview_cell_count) | Count the cells in `image` by `method`, as `count_cells` counts each image of a folder, and answer the outlines and the counts. |
+| [`processors`](#PostProcessingAPI.processors) | The post-processors a person can run on a folder, one per plugin that described one, in the order they loaded. |
 | [`read_cell_count_image`](#PostProcessingAPI.read_cell_count_image) | The image saved at `file_path`, as `preview_cell_count` counts it. |
 | [`save_cell_count_method`](#PostProcessingAPI.save_cell_count_method) | Write `method` to `file_path` as a cell-count method file, which `load_cell_count_method` reads back. |
+| [`start_processor`](#PostProcessingAPI.start_processor) | Start a plugin's post-processor on `folder`; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`with_pixels_per_um`](#PostProcessingAPI.with_pixels_per_um) | `method`, counting at `pixels_per_um` pixels per um. |
 
 <a id="PostProcessingAPI.build"></a>
@@ -5775,8 +5794,8 @@ Raises nothing.
 
 Where a window opens its question for the folder, or the one image, `operation` is to build from.
 
-Where that build's captures land: a stitch, a composite or a video
-at the live folder's `ProtocolData`, where a protocol writes its
+Where that build's captures land: a stitch, a composite, a video or
+a plugin's processing at the live folder's `ProtocolData`, where a protocol writes its
 runs. A z-projection at the one of `Manual/Z-Stacks` (the Z-Stack
 button's) and `ProtocolData` (a protocol's) that is there; when
 both are, at the live folder, so neither hides the other's stacks.
@@ -5958,6 +5977,22 @@ the image's color, brightened to full, and orange on gray.
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range), [`not_a_number`](#reason-not_a_number), [`channel_unknown`](#reason-channel_unknown)
 - [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 
+<a id="PostProcessingAPI.processors"></a>
+### `PostProcessingAPI.processors`
+
+```python
+processors: tuple[DescribedProcessor, ...]  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/post_processing/processors`.  
+Raises nothing.
+
+The post-processors a person can run on a folder, one per plugin that described one, in the order they loaded.
+
+A plugin that registered a plain callable is not among them: nothing
+says what a person could set.
+
 <a id="PostProcessingAPI.read_cell_count_image"></a>
 ### `PostProcessingAPI.read_cell_count_image`
 
@@ -6023,6 +6058,65 @@ was.
 - 422: [`PathRefusedError`](#PathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid)
 - 500: [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="PostProcessingAPI.start_processor"></a>
+### `PostProcessingAPI.start_processor`
+
+```python
+def start_processor(
+    self,
+    plugin_name: str,
+    folder: ExistingPath,
+    *,
+    values: Mapping[str, PanelValue] | None = None,
+    on_progress: ProgressCallback | None = None,
+) -> Operation[ProcessorResult]
+```
+
+Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `on_progress`; enters: `post_processing`, `guarded_write`.  
+Route: `POST /api/v1/post_processing/start_processor`.
+
+Start a plugin's post-processor on `folder`; returns its `Operation` without waiting for it to end, and `result()` waits.
+
+One task on the post-processing lane, as a build is. The plugin
+writes into a new folder inside `folder`, named for the plugin and
+numbered when that name is taken, so a run never overwrites
+another's files; it is removed again when the run leaves nothing in
+it. The operation is done with what the plugin answered. Its
+`stop()` tells the plugin, which ends between its images, and the
+operation raises `PostProcessingStoppedError` naming the files it
+made; stopped while it waits, it never starts. A plugin that failed
+is told as failed, a stop asked before that or not. The admission's
+refusals (`'scope_held'`, `'files_writing'` and the rest) are
+judged on the lane, so the operation raises them, never the call. A
+control session another client holds refuses the call itself, before
+anything is queued.
+
+**Args**
+
+- `plugin_name`: The plugin, by a `processors` item's `plugin_name`.
+- `folder`: The folder it processes.
+- `values`: Its controls' values by key, as a window holds them: a choice's option, a number box's text (or a number), a text box's text, a checkbox's bool. A key left out is its control's default; None for every default.
+- `on_progress`: As for `build`.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_offered'`, no plugin of that name described a post-processor, a key none of its controls holds, a choice not among its options or a checkbox given other than a bool; `'not_a_number'`, a number box's text spells no number, or is empty where the box has a default, naming the box; `'wrong_kind'`, a text box given other than text. Nothing was queued.
+- `PluginRunRefusedError`: `'plugin_unloaded'`, the plugin has been unloaded; nothing was queued.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is; the operation raises it, never the call.
+- `PostProcessingRefusedError`: `'capture_location_unusable'`, no folder can be made in `folder`; `'names_exhausted'`, the plugin's folder name and every numbered name after it are taken there; the operation raises it, never the call. Its `post_processing` door is asked on the lane, so the door's refusals are the operation's too, never the call's.
+- `PluginFailedError`: `'plugin_failed'`, the plugin raised, or answered a failure or other than a `ProcessorResult`; its words say where files it wrote were left; kept in the plugin's health; the operation raises it, never the call. An LVP outcome the plugin raised is raised as itself.
+- `PostProcessingStoppedError`: `'stopped'`, `stop()` ended it; `produced_paths` names what it made; the operation raises it, never the call.
+- `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
+
+**Outcomes by REST status**
+
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient); [`PostProcessingStoppedError`](#PostProcessingStoppedError): [`stopped`](#reason-stopped); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`wrong_kind`](#reason-wrong_kind); [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
+- 500: [`PluginFailedError`](#PluginFailedError): [`plugin_failed`](#reason-plugin_failed)
+- 503: [`PluginRunRefusedError`](#PluginRunRefusedError): [`plugin_unloaded`](#reason-plugin_unloaded); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.with_pixels_per_um"></a>
 ### `PostProcessingAPI.with_pixels_per_um`
@@ -11921,7 +12015,7 @@ with them.
 
 - <a id="CellCountImage.channel"></a>`channel`: `str | None` -- The key name of the channel the image was taken in, or None when it states none. An image of a channel is shown in its color and counted as its mono.
 - <a id="CellCountImage.pixel_size_um"></a>`pixel_size_um`: `float | None` -- The image's own scale, in um per pixel, or None when it states none. A count measures at it unless the method sets its own `pixels_per_um`, the reciprocal: pixels per um.
-- <a id="CellCountImage.pixels"></a>`pixels`: `ndarray` -- The stored pixels, values verbatim (right-aligned, dtype kept).
+- <a id="CellCountImage.pixels"></a>`pixels`: `ndarray` -- The stored pixels, values verbatim (right-aligned, dtype kept). Not to be changed in place: what a count made of them is kept with the image for the next count of it.
 - <a id="CellCountImage.significant_bits"></a>`significant_bits`: `int` -- Their payload depth, by which a 16-bit image is scaled to the 8 bits the count reads.
 
 <a id="CellCountLimits"></a>
@@ -12189,28 +12283,30 @@ and told, `'value_clamped'`; this record refuses nothing.
 ## `lumascope.Check`
 
 A record ([`to_dict()`](#to_dict)).  
-Held in: [`Folded.controls`](#Folded.controls), [`Tab.controls`](#Tab.controls).
+Held in: [`DescribedProcessor.controls`](#DescribedProcessor.controls), [`Folded.controls`](#Folded.controls), [`PostProcessor.controls`](#PostProcessor.controls), [`Tab.controls`](#Tab.controls).
 
 A checkbox: a run is handed True or False.
 
 **Fields**
 
 - <a id="Check.default"></a>`default`: `bool = False` -- Whether it is checked when the panel is drawn.
-- <a id="Check.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`; unique in the panel.
+- <a id="Check.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`, or a post-processor's `ProcessorInputs.values`; unique in the panel or the post-processor.
+- <a id="Check.kind"></a>`kind`: `ControlKind = ControlKind.CHECKBOX` -- `ControlKind.CHECKBOX`, whatever the control holds; never given.
 - <a id="Check.label"></a>`label`: `str` -- The words beside the box.
 
 <a id="Choice"></a>
 ## `lumascope.Choice`
 
 A record ([`to_dict()`](#to_dict)).  
-Held in: [`Folded.controls`](#Folded.controls), [`Tab.controls`](#Tab.controls).
+Held in: [`DescribedProcessor.controls`](#DescribedProcessor.controls), [`Folded.controls`](#Folded.controls), [`PostProcessor.controls`](#PostProcessor.controls), [`Tab.controls`](#Tab.controls).
 
 A choice from a list: a run is handed the option chosen, as its text.
 
 **Fields**
 
 - <a id="Choice.default"></a>`default`: `str` -- The option chosen when the panel is drawn; one of `options`.
-- <a id="Choice.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`; unique in the panel.
+- <a id="Choice.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`, or a post-processor's `ProcessorInputs.values`; unique in the panel or the post-processor.
+- <a id="Choice.kind"></a>`kind`: `ControlKind = ControlKind.CHOICE` -- `ControlKind.CHOICE`, whatever the control holds; never given.
 - <a id="Choice.label"></a>`label`: `str` -- The words beside the control.
 - <a id="Choice.options"></a>`options`: `tuple[str, ...]` -- The options, in the order they are shown; each once.
 
@@ -12413,6 +12509,21 @@ Sum, the binning, the output formats.
 - <a id="DepthAdvisories.binning"></a>`binning`: `bool` -- The camera bins in an 8-bit mode, so the binned range is cut back to 8 bits when it is saved.
 - <a id="DepthAdvisories.jpg"></a>`jpg`: `bool` -- A JPG is among the output formats in a mode that keeps more than 8 bits, so a JPG keeps only 8 of them; a TIFF keeps all.
 - <a id="DepthAdvisories.summing"></a>`summing`: `bool` -- The channel sums frames in an 8-bit mode, so the summed range is cut back to 8 bits when it is saved.
+
+<a id="DescribedProcessor"></a>
+## `lumascope.DescribedProcessor`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`PostProcessingAPI.processors`](#PostProcessingAPI.processors).
+
+A plugin's post-processor as a client lists it, to draw it and start it.
+
+**Fields**
+
+- <a id="DescribedProcessor.button"></a>`button`: `str` -- The words of the button that asks for the folder and starts it.
+- <a id="DescribedProcessor.controls"></a>`controls`: `tuple[Choice | NumberField | TextField | Check, ...]` -- Its controls, in order, each saying its `kind`.
+- <a id="DescribedProcessor.plugin_name"></a>`plugin_name`: `str` -- The plugin it is of, as `start_processor` takes it.
+- <a id="DescribedProcessor.title"></a>`title`: `str` -- The words over its box.
 
 <a id="DisconnectFailure"></a>
 ## `lumascope.DisconnectFailure`
@@ -12618,7 +12729,7 @@ An update asked for, as recorded for the next start.
 **Fields**
 
 - <a id="FirmwareUpdateRequest.build"></a>`build`: `str` -- The build the update installs, as the package states it.
-- <a id="FirmwareUpdateRequest.port"></a>`port`: `str` -- The serial port the LED board was on when it was asked for.
+- <a id="FirmwareUpdateRequest.port"></a>`port`: `str` -- The serial port the board was on when it was asked for.
 - <a id="FirmwareUpdateRequest.uid"></a>`uid`: `str | None` -- The board's `uid` as a 5.0 board states it; None for a board on the field or 3.0 firmware, which states none.
 
 <a id="FocusFailure"></a>
@@ -13501,15 +13612,21 @@ composes it.
 ## `lumascope.NumberField`
 
 A record ([`to_dict()`](#to_dict)).  
-Held in: [`Folded.controls`](#Folded.controls), [`Tab.controls`](#Tab.controls).
+Held in: [`DescribedProcessor.controls`](#DescribedProcessor.controls), [`Folded.controls`](#Folded.controls), [`PostProcessor.controls`](#PostProcessor.controls), [`Tab.controls`](#Tab.controls).
 
-A box a person types a number in: a run is handed the number, or None for an empty box.
+A box a person types a number in: a run is handed the number.
+
+A box with a `default` needs a number: emptied, it is refused as
+holding none. A box with none may be left empty, and the run is handed
+None.
 
 **Fields**
 
+- <a id="NumberField.default"></a>`default`: `int | float | None = None` -- The number in the box when it is drawn, a whole one for an `integer` box; None for a box that starts empty and may stay so.
 - <a id="NumberField.hint"></a>`hint`: `str = ''` -- The words shown in the empty box; '' for none.
 - <a id="NumberField.integer"></a>`integer`: `bool = False` -- True for a box that takes a whole number (an `int`); False for a decimal (a `float`).
-- <a id="NumberField.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`; unique in the panel.
+- <a id="NumberField.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`, or a post-processor's `ProcessorInputs.values`; unique in the panel or the post-processor.
+- <a id="NumberField.kind"></a>`kind`: `ControlKind = ControlKind.NUMBER` -- `ControlKind.NUMBER`, whatever the control holds; never given.
 - <a id="NumberField.label"></a>`label`: `str` -- The words beside the box, which a refusal of its text names.
 
 <a id="Objective"></a>
@@ -13582,7 +13699,7 @@ An objective question event: `objective_question`'s answer after a change of it.
 <a id="Operation"></a>
 ## `lumascope.Operation`
 
-Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PanelRegistry.start_run`](#PanelRegistry.start_run), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_fan_watch`](#ScopeSession.start_fan_watch), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
+Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PanelRegistry.start_run`](#PanelRegistry.start_run), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`PostProcessingAPI.start_processor`](#PostProcessingAPI.start_processor), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_fan_watch`](#ScopeSession.start_fan_watch), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
 Taken by: [`ScopeSession.held_by_other`](#ScopeSession.held_by_other).
 
 One operation in flight: its outcome, its done-callbacks, its stop and its progress.
@@ -13803,8 +13920,9 @@ A plugin's panel, described as data: whichever window LumaViewPro has draws it.
 
 Checked when it is registered: a key or run name that is empty or used
 twice in the panel, a tab or a `Folded` with no controls, a `Folded`
-inside a `Folded`, and a choice that lists an option twice or does not
-offer its default are refused then, never when it is drawn.
+inside a `Folded`, a choice that lists an option twice or does not
+offer its default, and a number box whose default is not a number of its
+kind are refused then, never when it is drawn.
 
 **Fields**
 
@@ -13955,11 +14073,11 @@ The description is checked here, never when it is drawn.
 
 **Raises**
 
-- `PluginRegistrationError`: `'name_taken'`, the plugin already registered a panel; `'panel_empty'`, `'not_a_tab'`, `'tab_empty'`, `'folded_empty'`, `'folded_in_folded'`, `'not_a_control'`, `'key_empty'`, `'key_taken'`, `'option_repeated'` or `'default_not_offered'`, the description is refused, saying where. A record built with a field of another type was refused as it was built (`ArgumentTypeRefusedError`).
+- `PluginRegistrationError`: `'name_taken'`, the plugin already registered a panel; `'panel_empty'`, `'not_a_tab'`, `'tab_empty'`, `'folded_empty'`, `'folded_in_folded'`, `'not_a_control'`, `'key_empty'`, `'key_taken'`, `'option_repeated'`, `'default_not_offered'` or `'default_not_a_number'`, the description is refused, saying where. A record built with a field of another type was refused as it was built (`ArgumentTypeRefusedError`).
 
 **Outcomes**
 
-- [`PluginRegistrationError`](#PluginRegistrationError): [`name_taken`](#reason-name_taken), [`panel_empty`](#reason-panel_empty), [`not_a_tab`](#reason-not_a_tab), [`tab_empty`](#reason-tab_empty), [`folded_empty`](#reason-folded_empty), [`folded_in_folded`](#reason-folded_in_folded), [`not_a_control`](#reason-not_a_control), [`key_empty`](#reason-key_empty), [`key_taken`](#reason-key_taken), [`option_repeated`](#reason-option_repeated), [`default_not_offered`](#reason-default_not_offered)
+- [`PluginRegistrationError`](#PluginRegistrationError): [`name_taken`](#reason-name_taken), [`panel_empty`](#reason-panel_empty), [`not_a_tab`](#reason-not_a_tab), [`tab_empty`](#reason-tab_empty), [`folded_empty`](#reason-folded_empty), [`folded_in_folded`](#reason-folded_in_folded), [`not_a_control`](#reason-not_a_control), [`key_empty`](#reason-key_empty), [`key_taken`](#reason-key_taken), [`option_repeated`](#reason-option_repeated), [`default_not_offered`](#reason-default_not_offered), [`default_not_a_number`](#reason-default_not_a_number)
 
 <a id="PanelRegistry.remove_panel_state_listener"></a>
 ### `PanelRegistry.remove_panel_state_listener`
@@ -14015,7 +14133,7 @@ Operation[PanelRunResult]: The run's.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'not_offered'`, no panel of that plugin, no run of that name, a key no control of the run's tab holds, a choice not among its options or a checkbox given other than a bool; `'not_a_number'`, a number box's text spells no number, naming the box; `'wrong_kind'`, a text box given other than text. Nothing was started.
+- `ArgumentRefusedError`: `'not_offered'`, no panel of that plugin, no run of that name, a key no control of the run's tab holds, a choice not among its options or a checkbox given other than a bool; `'not_a_number'`, a number box's text spells no number, or is empty where the box has a default, naming the box; `'wrong_kind'`, a text box given other than text. Nothing was started.
 - `PluginRunRefusedError`: `'plugin_run_live'`, a plugin run is live; `'plugin_unloaded'`, the plugin has been unloaded; `'runs_not_hosted'`, this registry runs no runs.
 - `SessionClosingError`: `'session_closing'`, LumaViewPro's close has begun, naming the run.
 - `PanelRunStoppedError`: `'panel_run_stopped'`, the run was stopped; the operation raises it, never the call.
@@ -14063,7 +14181,7 @@ What a panel's run is handed: its tab's values, its progress, its question and i
 
 **Fields**
 
-- <a id="PanelRunInputs.values"></a>`values`: `dict[str, PanelValue]` -- Each control of the run button's own tab by its key, those under a `Folded` included, with its checked value: a choice's option, a number box's `int`, `float` or None for an empty box, a text box's text and a checkbox's bool.
+- <a id="PanelRunInputs.values"></a>`values`: `dict[str, PanelValue]` -- Each control of the run button's own tab by its key, those under a `Folded` included, with its checked value: a choice's option, a number box's `int`, `float` or None for an empty box that has no default, a text box's text and a checkbox's bool.
 
 <a id="PanelRunInputs.ask"></a>
 ### `PanelRunInputs.ask`
@@ -14329,7 +14447,7 @@ made to it, such as its auto-run processor. Reported once and kept in
 **Fields**
 
 - <a id="PluginRuntimeFailure.exc_type"></a>`exc_type`: `str` -- The name of the exception's class, or '' when the plugin failed by what it returned rather than by raising.
-- <a id="PluginRuntimeFailure.hook"></a>`hook`: `str` -- What the host was calling the plugin for, such as `auto_run_on_protocol_complete`, `panel_run`, `mount` or `ui_event`.
+- <a id="PluginRuntimeFailure.hook"></a>`hook`: `str` -- What the host was calling the plugin for, such as `auto_run_on_protocol_complete`, `processor`, `panel_run`, `mount` or `ui_event`.
 - <a id="PluginRuntimeFailure.message"></a>`message`: `str` -- The account of the failure given with it (a failed ProcessorResult's message, or what the host found wrong with what the plugin returned), else the exception's text.
 - <a id="PluginRuntimeFailure.namespace"></a>`namespace`: `str` -- The namespace the plugin is registered in.
 - <a id="PluginRuntimeFailure.plugin_name"></a>`plugin_name`: `str` -- The plugin that failed.
@@ -14391,7 +14509,10 @@ Plugins that process saved files.
 Each registers a processor, which the host hands every folder
 `start_protocol` makes when the plugin's spec asks
 (`PluginSpec.auto_run_on_protocol_complete`), and which any caller
-can fetch with `get` and call itself.
+can fetch with `get` and call itself. One registered as a
+`PostProcessor` also says its title and controls, so a person or a
+client runs it on a folder they choose
+(`PostProcessingAPI.start_processor`).
 
 | Member | Summary |
 |---|---|
@@ -14417,7 +14538,7 @@ The processor a plugin registered, to call it directly.
 
 **Returns**
 
-Callable | None: The processor, or None when no plugin of that name is registered here.
+Callable | None: The processor, called `processor(input_dir, manifest, output_dir)`, or None when no plugin of that name is registered here. A `PostProcessor` is answered as such a callable, which runs it with its controls' defaults.
 
 <a id="PostProcessingRegistry.names"></a>
 ### `PostProcessingRegistry.names`
@@ -14438,7 +14559,7 @@ The names of the plugins registered here.
 def register(
     self,
     spec: PluginSpec,
-    processor: Callable[[str, dict, str], ProcessorResult],
+    processor: Callable[[str, dict, str], ProcessorResult] | PostProcessor,
 ) -> None
 ```
 
@@ -14446,24 +14567,106 @@ Marks: in-process.
 
 Register a processor of saved files.
 
+A `PostProcessor`'s description is checked here, never when it is
+drawn.
+
 **Args**
 
 - `spec`: The plugin.
-- `processor`: Called `processor(input_dir, manifest, output_dir)` with the folder to read, the run's manifest and the folder to write into; answers a `ProcessorResult`. After a run `start_protocol` started, `input_dir` is the run's folder, `manifest` is `{'protocol_name', 'run_dir', 'trigger_source'}` and `output_dir` is `<run folder>/<spec.name>`, made before the call, so a plugin's files are never mixed with the run's or another plugin's.
+- `processor`: A `PostProcessor`, which a person can run, or a callable, which only a protocol's end and `get`'s caller run. After a run a `PostProcessor` is run with its controls' defaults. The callable is called `processor(input_dir, manifest, output_dir)` with the folder to read, the run's manifest and the folder to write into; answers a `ProcessorResult`. After a run `start_protocol` started, `input_dir` is the run's folder, `manifest` is `{'protocol_name', 'run_dir', 'trigger_source'}` and `output_dir` is `<run folder>/<spec.name>`, made before the call, so a plugin's files are never mixed with the run's or another plugin's.
 
 **Raises**
 
-- `PluginRegistrationError`: `'name_taken'`, the namespace already holds a plugin of that name.
+- `PluginRegistrationError`: `'name_taken'`, the namespace already holds a plugin of that name; `'not_a_control'`, `'key_empty'`, `'key_taken'`, `'option_repeated'`, `'default_not_offered'`, `'default_not_a_number'` or `'name_not_a_folder'`, a `PostProcessor`'s description is refused, saying where.
 
 **Outcomes**
 
-- [`PluginRegistrationError`](#PluginRegistrationError): [`name_taken`](#reason-name_taken)
+- [`PluginRegistrationError`](#PluginRegistrationError): [`name_taken`](#reason-name_taken), [`not_a_control`](#reason-not_a_control), [`key_empty`](#reason-key_empty), [`key_taken`](#reason-key_taken), [`option_repeated`](#reason-option_repeated), [`default_not_offered`](#reason-default_not_offered), [`default_not_a_number`](#reason-default_not_a_number), [`name_not_a_folder`](#reason-name_not_a_folder)
+
+<a id="PostProcessor"></a>
+## `lumascope.PostProcessor`
+
+In-process only: `process` has no wire form.  
+Taken by: [`PostProcessingRegistry.register`](#PostProcessingRegistry.register).
+
+A plugin's post-processor a person runs on a folder, described as data.
+
+Checked when it is registered: a key that is empty or used twice, a
+control that holds no value, a choice that lists an option twice or does
+not offer its default, and a number box whose default is not a number of
+its kind are refused then, never when it is drawn.
+
+**Fields**
+
+- <a id="PostProcessor.button"></a>`button`: `str = 'Choose Folder...'` -- The words of the button that asks for the folder and starts it.
+- <a id="PostProcessor.controls"></a>`controls`: `tuple[Choice | NumberField | TextField | Check, ...] = ()` -- Its controls, in order; none for a post-processor that takes no values.
+- <a id="PostProcessor.process"></a>`process`: `Callable[[ProcessorInputs], ProcessorResult]` -- Called `process(inputs)` with a `ProcessorInputs`; answers a `ProcessorResult`. A plain blocking function LumaViewPro runs on its post-processing lane. It closes over the `ScopeSession` its plugin's `register` was handed, as every plugin callable does.
+- <a id="PostProcessor.title"></a>`title`: `str` -- The words over its box, as the window names it.
+
+<a id="ProcessorInputs"></a>
+## `lumascope.ProcessorInputs`
+
+Held in: [`PostProcessor.process`](#PostProcessor.process).
+
+What a post-processor is handed: its folders, its values, its progress and its stop.
+
+| Member | Summary |
+|---|---|
+| [`is_stopping`](#ProcessorInputs.is_stopping) | Whether a person's or a client's stop has been asked: a run reads it between its images, and ends. |
+| [`progress`](#ProcessorInputs.progress) | Say how far the run has got: a `ProgressCallback`, to hand on as one. |
+
+**Fields**
+
+- <a id="ProcessorInputs.input_folder"></a>`input_folder`: `pathlib.Path` -- The folder to read: the one the person chose, or after a run `start_protocol` started, the run's.
+- <a id="ProcessorInputs.manifest"></a>`manifest`: `dict[str, str]` -- After a run `start_protocol` started, `{'protocol_name', 'run_dir', 'trigger_source'}`; empty otherwise.
+- <a id="ProcessorInputs.output_folder"></a>`output_folder`: `pathlib.Path` -- The folder to write into, made before the call and this run's own. What the run made is read from it, whatever the answer lists; it is removed again when the run leaves nothing in it.
+- <a id="ProcessorInputs.values"></a>`values`: `dict[str, PanelValue]` -- Each control by its key, with its checked value: a choice's option, a number box's `int`, `float` or None for an empty box that has no default, a text box's text and a checkbox's bool.
+
+<a id="ProcessorInputs.is_stopping"></a>
+### `ProcessorInputs.is_stopping`
+
+```python
+is_stopping: bool  # property
+```
+
+Marks: in-process; reads (changes nothing).  
+Raises nothing.
+
+Whether a person's or a client's stop has been asked: a run reads it between its images, and ends.
+
+LumaViewPro's close does not ask it: the close waits for the run, as
+for any build. After a run `start_protocol` started there is no
+stop to ask, and it stays False.
+
+<a id="ProcessorInputs.progress"></a>
+### `ProcessorInputs.progress`
+
+```python
+def progress(self, progress_pct: float, status: str | None = None) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Say how far the run has got: a `ProgressCallback`, to hand on as one.
+
+A figure that is not a finite number from 0 to 100 never ends the
+run, where other members refuse one: it is dropped, the last good
+figure stays with the words given, and the first in a run is
+reported as the plugin's failure (`'processor_progress'`) and kept
+in its health under `post_processing`.
+
+**Args**
+
+- `progress_pct`: How far, 0 to 100.
+- `status`: What it is doing, in words a person reads; None for no words.
 
 <a id="ProcessorResult"></a>
 ## `lumascope.ProcessorResult`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`PostProcessingRegistry.get`](#PostProcessingRegistry.get).  
+Returned by: [`PostProcessingAPI.start_processor`](#PostProcessingAPI.start_processor), [`PostProcessingRegistry.get`](#PostProcessingRegistry.get).  
+Held in: [`PostProcessor.process`](#PostProcessor.process).  
 Taken by: [`PostProcessingRegistry.register`](#PostProcessingRegistry.register).
 
 What a post-processing processor answers to the host that called it.
@@ -14475,7 +14678,7 @@ a failure to the person with its message.
 
 - <a id="ProcessorResult.message"></a>`message`: `str = ''` -- A one-line summary for the person using the microscope.
 - <a id="ProcessorResult.outputs"></a>`outputs`: `tuple[FilePath, ...] = ()` -- The absolute paths of the files it wrote.
-- <a id="ProcessorResult.success"></a>`success`: `bool` -- Whether the processor completed.
+- <a id="ProcessorResult.success"></a>`success`: `bool` -- Whether the processor did what it was asked. One cut short by its stop (`ProcessorInputs.is_stopping`) answers True with what it made: False is a failure, told as one even after a stop.
 
 <a id="ProgramCpu"></a>
 ## `lumascope.ProgramCpu`
@@ -15780,14 +15983,15 @@ so a well and a reason cannot both be held.
 ## `lumascope.TextField`
 
 A record ([`to_dict()`](#to_dict)).  
-Held in: [`Folded.controls`](#Folded.controls), [`Tab.controls`](#Tab.controls).
+Held in: [`DescribedProcessor.controls`](#DescribedProcessor.controls), [`Folded.controls`](#Folded.controls), [`PostProcessor.controls`](#PostProcessor.controls), [`Tab.controls`](#Tab.controls).
 
 A box a person types text in: a run is handed the text, surrounding spaces stripped.
 
 **Fields**
 
 - <a id="TextField.hint"></a>`hint`: `str = ''` -- The words shown in the empty box; '' for none.
-- <a id="TextField.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`; unique in the panel.
+- <a id="TextField.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`, or a post-processor's `ProcessorInputs.values`; unique in the panel or the post-processor.
+- <a id="TextField.kind"></a>`kind`: `ControlKind = ControlKind.TEXT` -- `ControlKind.TEXT`, whatever the control holds; never given.
 - <a id="TextField.label"></a>`label`: `str` -- The words beside the box.
 
 <a id="TilingConfig"></a>
@@ -16455,7 +16659,7 @@ darkfield is transmitted light on a dark field.
 
 Returned by: [`Lumascope.unconnected_parts`](#Lumascope.unconnected_parts).  
 Held in: [`DisconnectFailure.board`](#DisconnectFailure.board), [`FirmwareOffer.board`](#FirmwareOffer.board), [`PartStatus.board`](#PartStatus.board), [`ProtocolRunRefusedError.unconnected_parts`](#ProtocolRunRefusedError.unconnected_parts), [`RunOutcome.unconnected_parts`](#RunOutcome.unconnected_parts), [`SimulatedScope.boards_without_firmware`](#SimulatedScope.boards_without_firmware).  
-Taken by: [`ScopeSession.firmware_offer`](#ScopeSession.firmware_offer), [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update), [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies).
+Taken by: [`ScopeSession.firmware_offer`](#ScopeSession.firmware_offer), [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start), [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update), [`ScopeSession.withdraw_firmware_update`](#ScopeSession.withdraw_firmware_update), [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies).
 
 A board a scope is brought up from, in the order bring-up connects them.
 
@@ -16547,6 +16751,25 @@ A camera setting whose write a simulated fault can refuse.
 - `black_level`
 - `auto_gain`
 - `auto_gain_once`
+
+<a id="ControlKind"></a>
+### `lumascope.ControlKind`
+
+Held in: [`Check.kind`](#Check.kind), [`Choice.kind`](#Choice.kind), [`NumberField.kind`](#NumberField.kind), [`TextField.kind`](#TextField.kind).
+
+What a control that holds a value is, so a client that cannot see its class can draw it.
+
+**Attributes**
+
+- `CHOICE`: A choice from a list, `Choice`.
+- `NUMBER`: A box a number is typed in, `NumberField`.
+- `TEXT`: A box text is typed in, `TextField`.
+- `CHECKBOX`: A checkbox, `Check`.
+
+- `choice`
+- `number`
+- `text`
+- `checkbox`
 
 <a id="Counter"></a>
 ### `lumascope.Counter`
@@ -17113,6 +17336,7 @@ its outcome is built, and no operation is declared without its label.
 - `graphing`
 - `trendline`
 - `quick_enhance`
+- `plugin_processing`
 - `post_processing`
 
 <a id="RecordingEndReason"></a>
@@ -18244,9 +18468,11 @@ Not a `HardwareError`: a backup that cannot be written to this
 computer fails it too. The words say whether the board was changed and,
 once its files are backed up, where the backup is.
 
-Outcomes, the first six with nothing on the board changed:
+Outcomes, the first seven with nothing on the board changed:
     `'no_unit_file'` -- the unit's file the build reads could not be
         read from the folder named for it, or the board holds none.
+    `'unit_file_refused'` -- the unit's file in the folder named for
+        it is not one the board would take.
     `'unit_file_not_made'` -- the unit's file could not be made from
         the field one the board holds.
     `'backup_failed'` -- the port could not be opened, the board could
@@ -18258,6 +18484,12 @@ Outcomes, the first six with nothing on the board changed:
         the backup does not take.
     `'runtime_not_supported'` -- the board's MicroPython loads another
         .mpy format than the build's.
+    `'runtime_not_changed'` -- after a MicroPython was copied to a
+        motor board, the board on the port runs another than the build
+        names; no file was written.
+    `'install_not_begun'` -- after a motor board's MicroPython was
+        replaced, the board could not be read or its root holds a
+        folder; no file was written.
     `'install_failed'` -- a removal or a write failed once the install
         had begun; the board runs no firmware until it is updated again.
     `'firmware_did_not_start'` -- after the restart the board is at its
@@ -18287,7 +18519,7 @@ Outcomes, the first six with nothing on the board changed:
 - `board`: The board updated, as its build names it (`led`, `motor`).
 - `backup`: The folder holding the board's files as they were, or None when the update failed before it held them.
 
-Reasons `backup_damaged`, `backup_failed`, `board_holds_a_folder`, `calibration_not_taken`, `drivers_not_ok`, `firmware_did_not_answer`, `firmware_did_not_start`, `folders_not_restored`, `install_failed`, `no_unit_file`, `not_the_board_asked`, `not_the_build_installed`, `not_the_firmware_restored`, `runtime_differs`, `runtime_not_supported`, `unit_file_not_made`, `unit_file_not_taken`: no cause, REST 500.
+Reasons `backup_damaged`, `backup_failed`, `board_holds_a_folder`, `calibration_not_taken`, `drivers_not_ok`, `firmware_did_not_answer`, `firmware_did_not_start`, `folders_not_restored`, `install_failed`, `install_not_begun`, `no_unit_file`, `not_the_board_asked`, `not_the_build_installed`, `not_the_firmware_restored`, `runtime_differs`, `runtime_not_changed`, `runtime_not_supported`, `unit_file_not_made`, `unit_file_not_taken`, `unit_file_refused`: no cause, REST 500.
 
 <a id="FirmwareUpdateRecordError"></a>
 ### `lumascope.FirmwareUpdateRecordError`
@@ -18304,6 +18536,7 @@ be read is removed by withdrawing the update.
 
 **Attributes**
 
+- `board`: The board the update is of.
 - `file_path`: The record's file.
 
 Reason `firmware_update_record_unusable`: no cause, REST 500.
@@ -18319,7 +18552,8 @@ A board's firmware update was offered, asked for or begun, and cannot be; nothin
 
 **Attributes**
 
-- `reason`: `'board_absent'` -- the board is not connected to this computer: none came up, or the one the update was asked for is gone. `'no_package'` -- the scope's LED is on no serial board of its own, as a Lumascope Classic's, so no firmware of LumaViewPro's runs it. `'needs_lvp_not_confirmed'` -- the request did not confirm the LumaViewPro version the board will need afterwards. `'not_released'` -- the update is not yet released, and is asked for only in engineering mode. `'package_changed'` -- the firmware this LumaViewPro carries is not the one the update was asked for with, as when another version of LumaViewPro started in its place.
+- `board`: The board the update is of.
+- `reason`: `'board_absent'` -- the board is not connected to this computer: none came up, or the one the update was asked for is gone. `'no_package'` -- the scope has no such board of its own, as a Lumascope Classic, its LED on the camera's USB, has no LED board, so no firmware of LumaViewPro's runs it. `'needs_lvp_not_confirmed'` -- the request did not confirm the LumaViewPro version the board will need afterwards. `'not_released'` -- the update is not yet released, and is asked for only in engineering mode. `'package_changed'` -- the firmware this LumaViewPro carries is not the one the update was asked for with, as when another version of LumaViewPro started in its place.
 
 | Reason | Cause | REST status |
 |---|---|---|
@@ -18336,10 +18570,11 @@ A notice; bases `Notice`, `Exception`.
 Returned by: [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start).  
 Held in: [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
 
-The LED board's firmware was updated, and the board answers as the build installed.
+A board's firmware was updated, and the board answers as the build installed.
 
 **Attributes**
 
+- `board`: The board updated.
 - `build`: The build installed, as the board's firmware states it.
 - `backup`: The folder holding the board's files as they were.
 
@@ -18989,14 +19224,15 @@ a fault for the person to hear about while the rest of the application
 carries on. A fault is chained from the plugin's exception when there is
 one, so the log record carries that traceback. Where the plugin host has
 no caller to raise to (a load, a post-processor, a callback) it reports
-the fault; a panel's run that failed raises `PluginFailedError` from
-its `Operation`, to whoever started it.
+the fault; a panel's run, or a post-processor's a person or client
+started, that failed raises `PluginFailedError` from its `Operation`,
+to whoever started it.
 
 The refusals are raised to the caller: `PluginRegistrationError` to
 the plugin's `register(ctx)`, by a namespace it asked for what this
 release does not give, which the loader reports as that plugin's load
-failure; `PluginRunRefusedError` to whoever asked for a panel's run
-that was not started.
+failure; `PluginRunRefusedError` to whoever asked for a run that was
+not started.
 
 Each kind's title is its class's; the words name the plugin.
 
@@ -19029,16 +19265,16 @@ is the request.
 
 **Attributes**
 
-- `reason`: `'name_taken'` -- the namespace already holds a plugin of that name; `'rest_namespace_reserved'` -- a plugin cannot add REST routes in this release. A panel's description refused (`PanelRegistry.register`): `'panel_empty'` -- it holds no tab; `'not_a_tab'` -- one of its tabs is not a `Tab`; `'tab_empty'` -- a tab holds no control; `'folded_empty'` -- a `Folded` holds no control; `'folded_in_folded'` -- a `Folded` holds a `Folded`; `'not_a_control'` -- a tab holds something that is not one of the control kinds; `'key_empty'` -- a control's key or a run's name is empty; `'key_taken'` -- a key or run name names two of its controls, so a run's values would collide; `'option_repeated'` -- a choice lists an option twice; `'default_not_offered'` -- a choice's default is not among its options.
+- `reason`: `'name_taken'` -- the namespace already holds a plugin of that name; `'rest_namespace_reserved'` -- a plugin cannot add REST routes in this release. A panel's description refused (`PanelRegistry.register`): `'panel_empty'` -- it holds no tab; `'not_a_tab'` -- one of its tabs is not a `Tab`; `'tab_empty'` -- a tab holds no control; `'folded_empty'` -- a `Folded` holds no control; `'folded_in_folded'` -- a `Folded` holds a `Folded`; `'not_a_control'` -- a tab holds something that is not one of the control kinds; `'key_empty'` -- a control's key or a run's name is empty; `'key_taken'` -- a key or run name names two of its controls, so a run's values would collide; `'option_repeated'` -- a choice lists an option twice; `'default_not_offered'` -- a choice's default is not among its options; `'default_not_a_number'` -- a number box's default is not a number of its kind. A post-processor's description refused (`PostProcessingRegistry.register`): the reasons of its controls, as a panel's, and `'name_not_a_folder'` -- the plugin's name cannot name the folder its files go into.
 
-Reasons `default_not_offered`, `folded_empty`, `folded_in_folded`, `key_empty`, `key_taken`, `name_taken`, `not_a_control`, `not_a_tab`, `option_repeated`, `panel_empty`, `rest_namespace_reserved`, `tab_empty`: cause request, REST 422.
+Reasons `default_not_a_number`, `default_not_offered`, `folded_empty`, `folded_in_folded`, `key_empty`, `key_taken`, `name_not_a_folder`, `name_taken`, `not_a_control`, `not_a_tab`, `option_repeated`, `panel_empty`, `rest_namespace_reserved`, `tab_empty`: cause request, REST 422.
 
 <a id="PluginRunRefusedError"></a>
 ### `lumascope.PluginRunRefusedError`
 
 A refusal; bases `Refusal`, `PluginError`.
 
-A run of a plugin's panel was not started (`PanelRegistry.start_run`); nothing was started.
+A plugin's run was not started: a panel's (`PanelRegistry.start_run`) or its post-processor's (`PostProcessingAPI.start_processor`); nothing was started.
 
 **Attributes**
 
@@ -19049,7 +19285,7 @@ A run of a plugin's panel was not started (`PanelRegistry.start_run`); nothing w
 - <a id="PluginRunRefusedError.live_plugin_name"></a>`live_plugin_name`: `str | None` -- For `'plugin_run_live'`, the plugin whose run is live; None otherwise.
 - <a id="PluginRunRefusedError.live_run_label"></a>`live_run_label`: `str | None` -- For `'plugin_run_live'`, the live run's label; None otherwise.
 - <a id="PluginRunRefusedError.plugin_name"></a>`plugin_name`: `str` -- The plugin whose run was asked for.
-- <a id="PluginRunRefusedError.run_label"></a>`run_label`: `str` -- The label of the run asked for.
+- <a id="PluginRunRefusedError.run_label"></a>`run_label`: `str` -- The label of the run asked for, or the post-processor's title.
 
 | Reason | Cause | REST status |
 |---|---|---|
@@ -19771,6 +20007,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-activity_ended"></a>`activity_ended` | refusal | request | REST 422 | Microscope Busy | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) | -- |
 | <a id="reason-already_running"></a>`already_running` | refusal | state | REST 409 | Already Running | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
 | <a id="reason-already_tiled"></a>`already_tiled` | refusal | request | REST 422 | Protocol Already Tiled | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
+| <a id="reason-another_board_in_its_bootloader"></a>`another_board_in_its_bootloader` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- | A drive is mounted while the motor board lists its port, so the drive is another's. |
 | <a id="reason-argument_not_on_board"></a>`argument_not_on_board` | refusal | request | REST 422 | Fault Not Injectable | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-auto_exposure_unsupported"></a>`auto_exposure_unsupported` | refusal | request | REST 422 | Not Available on This Camera | -- | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) | -- |
 | <a id="reason-auto_gain_not_settled"></a>`auto_gain_not_settled` | fault | -- | reported, never an answer | Auto-Gain Did Not Settle | -- | -- | Auto-gain locked with no usable exposure or gain from the camera. |
@@ -19876,12 +20113,14 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-control_session_held"></a>`control_session_held` | refusal | state | REST 409 | Under Remote Control | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError) | -- |
 | <a id="reason-controls_not_offered"></a>`controls_not_offered` | refusal | request | REST 422 | Protocol Controls Not Offered | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
 | <a id="reason-deadline_expired"></a>`deadline_expired` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) | -- |
+| <a id="reason-default_not_a_number"></a>`default_not_a_number` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) | -- |
 | <a id="reason-default_not_offered"></a>`default_not_offered` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) | -- |
 | <a id="reason-disconnect_failed"></a>`disconnect_failed` | fault | -- | REST 500 | Disconnect Failed | -- | [`ScopeDisconnectFailedError`](#ScopeDisconnectFailedError) | -- |
 | <a id="reason-disk_space_critical"></a>`disk_space_critical` | fault | -- | reported, never an answer | Disk Space Critical | -- | -- | Free disk at the save location fell below what the recording or run needs, so it stopped to save what it has. |
 | <a id="reason-disk_space_insufficient"></a>`disk_space_insufficient` | refusal | state | REST 409 | Not Enough Disk Space | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) | -- |
 | <a id="reason-dispatch_refused"></a>`dispatch_refused` | fault | -- | reported, never an answer | Run Failed to Start | -- | -- | The run loop was refused when it was dispatched, so it never ran. |
 | <a id="reason-drive_did_not_return"></a>`drive_did_not_return` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- | An erase image ended and the board did not come back in its bootloader. |
+| <a id="reason-drive_not_read"></a>`drive_not_read` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- | A mounted drive could not be read to tell whether it is a board's bootloader. |
 | <a id="reason-driver_already_ours"></a>`driver_already_ours` | refusal | request | REST 422 | Camera Driver Not Repaired | -- | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) | -- |
 | <a id="reason-driver_declined"></a>`driver_declined` | fault | -- | reported, never an answer | Driver Not Loaded | -- | -- | A driver found, when tried, that this installation cannot run it. |
 | <a id="reason-driver_failed"></a>`driver_failed` | fault | -- | REST 500 | Motor Command Failed | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) | -- |
@@ -19915,7 +20154,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-firmware_mismatch"></a>`firmware_mismatch` | fault | -- | reported, never an answer | Firmware Mismatch | -- | -- | The board works, and no driver in this LumaViewPro speaks its firmware. |
 | <a id="reason-firmware_stopped"></a>`firmware_stopped` | fault | -- | REST 500 | Board Firmware Stopped | -- | [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError) | -- |
 | <a id="reason-firmware_update_record_unusable"></a>`firmware_update_record_unusable` | fault | -- | REST 500 | Firmware Update Not Recorded | -- | [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError) | -- |
-| <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice) | The LED board's firmware was updated, and the board answers as the build installed. |
+| <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice) | A board's firmware was updated, and the board answers as the build installed. |
 | <a id="reason-fit_impossible"></a>`fit_impossible` | refusal | request | REST 422 | Fit Not Possible | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) | -- |
 | <a id="reason-focus_kept"></a>`focus_kept` | notice | -- | reported, never an answer | Autofocus Scan Ended Early | caution | -- | An Autofocus All Steps scan ended before it finished: how many steps keep the focus it found. |
 | <a id="reason-focus_not_given"></a>`focus_not_given` | refusal | request | REST 422 | No Focus Given | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
@@ -19951,6 +20190,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-input_frames_not_one_size"></a>`input_frames_not_one_size` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- | The frames are not all one size. |
 | <a id="reason-inside_installation"></a>`inside_installation` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) | -- |
 | <a id="reason-install_failed"></a>`install_failed` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
+| <a id="reason-install_not_begun"></a>`install_not_begun` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-installation_file_unusable"></a>`installation_file_unusable` | fault | -- | REST 500 | Installation File Unusable | -- | [`InstallationFileError`](#InstallationFileError) | -- |
 | <a id="reason-installation_only"></a>`installation_only` | refusal | request | REST 422 | Setting Not Changed | -- | [`SettingRefusedError`](#SettingRefusedError) | -- |
 | <a id="reason-interlock"></a>`interlock` | fault | -- | reported, never an answer | Run Failed -- Stage Interlock | -- | -- | The stage's interlock refused a move during a scan. |
@@ -19991,6 +20231,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-monitor_ended_mid_move"></a>`monitor_ended_mid_move` | fault | -- | REST 500 | Motion Monitor Stopped | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) | -- |
 | <a id="reason-motion_not_completed"></a>`motion_not_completed` | fault | -- | reported, never an answer | Motion Did Not Complete | -- | -- | A driven motion did not reach its end. |
 | <a id="reason-motor_stop_failed"></a>`motor_stop_failed` | fault | -- | REST 500 | Motor Stop Failed | -- | [`MotorStopFailedError`](#MotorStopFailedError) | -- |
+| <a id="reason-name_not_a_folder"></a>`name_not_a_folder` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) | -- |
 | <a id="reason-name_taken"></a>`name_taken` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) | -- |
 | <a id="reason-names_exhausted"></a>`names_exhausted` | refusal | state | REST 409 | No File Name Free | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) | -- |
 | <a id="reason-needs_lvp_not_confirmed"></a>`needs_lvp_not_confirmed` | refusal | request | REST 422 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) | -- |
@@ -20121,6 +20362,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-run_writes_ended"></a>`run_writes_ended` | refusal | state | reported, never an answer | Not Saved | -- | -- | The run's cleanup closed its writes. |
 | <a id="reason-runs_not_hosted"></a>`runs_not_hosted` | refusal | request | REST 422 | Plugin Run Not Started | -- | [`PluginRunRefusedError`](#PluginRunRefusedError) | -- |
 | <a id="reason-runtime_differs"></a>`runtime_differs` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
+| <a id="reason-runtime_not_changed"></a>`runtime_not_changed` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-runtime_not_supported"></a>`runtime_not_supported` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-runtime_not_the_builds"></a>`runtime_not_the_builds` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- | The MicroPython image states another MicroPython than the build needs, or none. |
 | <a id="reason-safety_off_failed"></a>`safety_off_failed` | fault | -- | reported, never an answer | LED Safety Off Not Confirmed | -- | -- | The LED board connected but did not confirm the LEDs-off sent on connect. |
@@ -20179,11 +20421,13 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-turret_objectives_unassigned"></a>`turret_objectives_unassigned` | refusal | state | REST 409 | Turret Configuration Required | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
 | <a id="reason-turret_slot_reassigned"></a>`turret_slot_reassigned` | refusal | state | REST 409 | Turret Slot Reassigned | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
 | <a id="reason-two_boards"></a>`two_boards` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- | More than one board of the kind sought is listed. |
+| <a id="reason-two_boards_after_the_copy"></a>`two_boards_after_the_copy` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- | A MicroPython image was copied and more than one motor board is then listed. |
 | <a id="reason-two_bootloader_drives"></a>`two_bootloader_drives` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- | More than one board is in its bootloader. |
 | <a id="reason-uf2_not_taken"></a>`uf2_not_taken` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- | The copy failed, or the drive stayed after it. |
 | <a id="reason-unexpected_error"></a>`unexpected_error` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- | The sweep raised; its cause is chained. |
 | <a id="reason-unit_file_not_made"></a>`unit_file_not_made` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-unit_file_not_taken"></a>`unit_file_not_taken` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
+| <a id="reason-unit_file_refused"></a>`unit_file_refused` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-unit_file_unusable"></a>`unit_file_unusable` | fault | -- | reported, never an answer | Motor Controller Unit File Not Usable | -- | -- | The motor board is up and cannot take its axes from its unit file. |
 | <a id="reason-unknown_save_encoding"></a>`unknown_save_encoding` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) | -- |
 | <a id="reason-unreadable_input_frame"></a>`unreadable_input_frame` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- | A frame could not be read. |
@@ -20303,10 +20547,12 @@ Each member's route. The server also answers routes of its own, which no member 
 | `POST` | `/api/v1/post_processing/graph` | [`PostProcessingAPI.graph`](#PostProcessingAPI.graph) |
 | `GET` | `/api/v1/post_processing/graph_options` | [`PostProcessingAPI.graph_options`](#PostProcessingAPI.graph_options) |
 | `GET` | `/api/v1/post_processing/load_cell_count_method` | [`PostProcessingAPI.load_cell_count_method`](#PostProcessingAPI.load_cell_count_method) |
+| `GET` | `/api/v1/post_processing/processors` | [`PostProcessingAPI.processors`](#PostProcessingAPI.processors) |
 | `POST` | `/api/v1/post_processing/save_cell_count_method` | [`PostProcessingAPI.save_cell_count_method`](#PostProcessingAPI.save_cell_count_method) |
 | `POST` | `/api/v1/post_processing/start_build` | [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build) |
 | `POST` | `/api/v1/post_processing/start_count_cells` | [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells) |
 | `POST` | `/api/v1/post_processing/start_enhance` | [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance) |
+| `POST` | `/api/v1/post_processing/start_processor` | [`PostProcessingAPI.start_processor`](#PostProcessingAPI.start_processor) |
 | `POST` | `/api/v1/post_processing/with_pixels_per_um` | [`PostProcessingAPI.with_pixels_per_um`](#PostProcessingAPI.with_pixels_per_um) |
 | `POST` | `/api/v1/protocol_runner/start_autofocus` | [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus) |
 | `POST` | `/api/v1/protocol_runner/start_autofocus_all_steps` | [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) |
@@ -20634,7 +20880,7 @@ Every setting a new install holds, one row each. The columns:
 | <a id="setting.video.max_duration_s"></a>`video.max_duration_s` | `300` | number | between 1 and 3600 | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | How long a manual recording runs before it stops, in seconds; a run's recording takes its step's own. |
 | <a id="setting.video.timestamp_overlay"></a>`video.timestamp_overlay` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Each frame's time burned into a recording saved as MP4, manual or a run's; frames saved as files carry none. |
 | <a id="setting.show_tooltips"></a>`show_tooltips` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The GUI shows a control's tooltip while the pointer rests on it. |
-| <a id="setting.live_view_fps"></a>`live_view_fps` | `30` | number | between 0 and 60 | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The most frames per second the GUI's live view draws; 0 draws every frame. |
+| <a id="setting.live_view_fps"></a>`live_view_fps` | `30` | number | between 0 and 60 | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The most frames per second the Kivy window's live view draws; 0 draws every frame. The Qt window has no such limit. |
 | <a id="setting.capture_shown_s"></a>`capture_shown_s` | `2` | number | a whole number between 1 and 10 | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | How long the GUI shows a still or a run's composite just taken before the live view returns, in seconds. |
 | <a id="setting.auto_gain.target_fraction.transmitted"></a>`auto_gain.target_fraction.transmitted` | `0.3` | number | above 0 and at most 1 | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | The brightness auto-gain drives a frame to on a transmitted-light channel, as a fraction of full scale, in the live view and in a run alike. |
 | <a id="setting.auto_gain.target_fraction.fluorescence"></a>`auto_gain.target_fraction.fluorescence` | `0.1` | number | above 0 and at most 1 | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | The brightness auto-gain drives a frame to on a fluorescence channel, and on any channel neither transmitted nor luminescence, as a fraction of full scale, in the live view and in a run alike. |

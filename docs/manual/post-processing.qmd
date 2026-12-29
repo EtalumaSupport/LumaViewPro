@@ -41,7 +41,8 @@ tile, Z-slice and time. The images must
 be TIFF or OME-TIFF. No tool will work on a run saved as JPG, because a
 JPG holds only what the screen showed, none of the capture's details.
 
-Click the tool's button and choose the folder. No tool starts on a drive
+Click the tool's button (for Stitch, [Quality Stitch]{.guilabel} or
+[Fast Preview Stitch]{.guilabel}) and choose the folder. No tool starts on a drive
 with less than 2 GB free ("Not Enough Disk Space"): free some space and
 start it again.
 
@@ -59,7 +60,7 @@ what it did:
 | `Stitched` | Stitched images. |
 | `Composite` | Composites. |
 | `ZProject` | Z-projections. |
-| `Composite-Stitched`, `Stitched-ZProject`, ... | Images made from images another tool made: for example, `Stitched-ZProject` holds stitched Z-projections. |
+| `Composite-Stitched`, `Stitched-ZProject`, ... | Images or videos made from what another tool made. The name lists the tools alphabetically, not in the order you ran them: for example, `Stitched-ZProject` holds stitched Z-projections. |
 
 : The folders the post-processing tools write {#tbl-pp-folders tbl-colwidths="[40,60]"}
 

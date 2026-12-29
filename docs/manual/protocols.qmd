@@ -8,7 +8,7 @@ scan.
 
 You build, save, load and run protocols in the [Protocol]{.guilabel}
 drawer of the left panel (@fig-protocol-panel). The panel is longer than
-the window, so scroll to reach its top and bottom.
+the window; scroll to see all of it.
 
 ![The Protocol drawer on an LS850, with a 6-well plate tiled 2x2](images/protocol-panel-steps-ls850.png){#fig-protocol-panel width=35%}
 

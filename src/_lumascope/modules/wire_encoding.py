@@ -169,6 +169,7 @@ PROJECT_PACKAGES = frozenset(
         'ui',
         'tools',
         'lumaviewpro',
+        'startup_window',
     }
 )
 
@@ -212,12 +213,26 @@ def _classes_in(hint: object) -> Iterable[type]:
         yield from _classes_in(argument)
 
 
+def resolved_hints(declared: type | Callable, namespace: dict[str, object]) -> dict[str, object]:
+    """Each annotation of *declared*, a class or a function, resolved: *namespace* for the names its module does not bind.
+
+    A generic's own type parameters (``R`` in ``def f[R]``) are handed in
+    by name: ``typing.get_type_hints`` does not look them up in Python
+    3.12's first releases, 3.12.3 (Ubuntu 24.04's own) among them.
+
+    Raises:
+        NameError: an annotation names something that does not resolve.
+    """
+    own = {parameter.__name__: parameter for parameter in declared.__type_params__}
+    return typing.get_type_hints(declared, localns={**namespace, **own})
+
+
 def _published_hints(cls: type, namespace: dict[str, object]) -> list[object]:
     """The resolved annotation of each member *cls* marks and each field it publishes."""
     hints = []
     if fields_of(cls):
         try:
-            resolved = typing.get_type_hints(cls, localns=namespace)
+            resolved = resolved_hints(cls, namespace)
         except NameError as e:
             raise NameError(f'{cls.__qualname__}: {e}', name=e.name) from e
         hints += [resolved[name] for name in fields_of(cls) if name in resolved]
@@ -226,7 +241,7 @@ def _published_hints(cls: type, namespace: dict[str, object]) -> list[object]:
             continue
         function = value.fget if isinstance(value, property) else getattr(value, '__func__', value)
         try:
-            resolved = typing.get_type_hints(inspect.unwrap(function), localns=namespace)
+            resolved = resolved_hints(inspect.unwrap(function), namespace)
         except NameError as e:
             raise NameError(f'{cls.__qualname__}.{name}: {e}', name=e.name) from e
         hints += resolved.values()

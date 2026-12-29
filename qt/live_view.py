@@ -52,7 +52,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QMouseEvent, QOpenGLContext, QSurfaceFormat, QWheelEvent
+from PySide6.QtGui import QMouseEvent, QOpenGLContext, QShowEvent, QSurfaceFormat, QWheelEvent
 from PySide6.QtOpenGL import (
     QOpenGLBuffer,
     QOpenGLShader,
@@ -63,6 +63,7 @@ from PySide6.QtOpenGL import (
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from _lumascope.modules import capture_overlays, channel_record, gui_logger, image_utils
+from _lumascope.modules.config_helpers import FrameMark, FramesSince, StepTimes
 from _lumascope.modules.contrast_stretcher import ContrastStretcher
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.scope_parts import Board
@@ -124,8 +125,8 @@ FOCUS_MODIFIER = (
     else Qt.KeyboardModifier.ControlModifier
 )
 
-# How many paints the latency figures are taken over, and how many drawn
-# frames the interval percentiles the session's metrics log are.
+# How many paints the latency figures are taken over, and how many the
+# percentiles the session's metrics log are.
 _LATENCY_WINDOW = 120
 _INTERVAL_WINDOW = 600
 
@@ -240,6 +241,48 @@ def _spread(values: collections.deque) -> tuple[float, float, float] | None:
     )
 
 
+class _NumberedTimes:
+    """A step's times by the number of the paint or draw each is of, read as those past a number.
+
+    The last ``_INTERVAL_WINDOW`` are kept for the percentiles. The longest
+    past any number is kept however long ago: ``_longest`` holds only times
+    no later one reached, longest first, so it stays a few entries long.
+    """
+
+    def __init__(self) -> None:
+        self._last: collections.deque[tuple[int, float]] = collections.deque(
+            maxlen=_INTERVAL_WINDOW
+        )
+        self._longest: collections.deque[tuple[int, float]] = collections.deque()
+
+    def add(self, number: int, ms: float) -> None:
+        self._last.append((number, ms))
+        while self._longest and self._longest[-1][1] <= ms:
+            self._longest.pop()
+        self._longest.append((number, ms))
+
+    def percentiles(self, past: int = 0) -> dict[str, float]:
+        """``p50``, ``p95`` and ``p99`` of the ``n`` kept times past ``past``, and ``max`` of all of them; empty with none."""
+        times = sorted(ms for number, ms in self._last if number > past)
+        if not times:
+            return {}
+
+        def at(share: float) -> float:
+            return times[min(len(times) - 1, int(len(times) * share))]
+
+        return {
+            'p50': at(0.50),
+            'p95': at(0.95),
+            'p99': at(0.99),
+            'max': next(ms for number, ms in self._longest if number > past),
+            'n': len(times),
+        }
+
+    def step(self, past: int) -> StepTimes | None:
+        figures = self.percentiles(past)
+        return StepTimes(figures['p50'], figures['max']) if figures else None
+
+
 @dataclasses.dataclass(frozen=True)
 class _Held:
     """A frame shown in place of the live view until ``until`` (monotonic s)."""
@@ -281,7 +324,9 @@ class LiveView(QOpenGLWidget):
         # each, so a read sees a whole record.
         self._latest: Frame | None = None
         self._latest_heard_ns = 0
-        self._repaint_asked = False
+        # When the first repaint not yet painted was asked for, None with none
+        # asked: one field, so a time is never read beside another ask's flag.
+        self._asked_ns: int | None = None
         self._frames_heard = 0
 
         # The UI thread's own state.
@@ -336,8 +381,22 @@ class LiveView(QOpenGLWidget):
         self._heard_to_paint = collections.deque(maxlen=_LATENCY_WINDOW)
         self._arrival_to_swap = collections.deque(maxlen=_LATENCY_WINDOW)
         self._paint_ms = collections.deque(maxlen=_LATENCY_WINDOW)
-        self._draw_intervals = collections.deque(maxlen=_INTERVAL_WINDOW)
+        self._draw_intervals = _NumberedTimes()
+        # When the last live frame was drawn, for the interval to the next;
+        # None once live frames stopped being due (a held picture, a freeze,
+        # the view hidden), so that time is not read as a slow frame.
+        self._last_live_draw: float | None = None
         self._painted_arrival_ns: int | None = None
+        # The asked paints that reached the screen, counted, and their steps.
+        self._paints = 0
+        self._wait_steps = _NumberedTimes()
+        self._paint_steps = _NumberedTimes()
+        self._swap_steps = _NumberedTimes()
+        # The asked paint not yet handed to the screen, as (ready to paint,
+        # begun, ended) in steady ns: a swap comes for every drawing of the
+        # window, so it is taken once.
+        self._painted: tuple[int, int, int] | None = None
+        self._last_swapped_ns = 0
         self._figures_lock = threading.Lock()
 
     # ---- the camera's side ----
@@ -353,8 +412,8 @@ class LiveView(QOpenGLWidget):
         self._frames_heard += 1
         if self._frozen:
             return
-        if not self._repaint_asked:
-            self._repaint_asked = True
+        if self._asked_ns is None:
+            self._asked_ns = self._latest_heard_ns
             self._repaint.emit()
 
     # ---- lifecycle, on the UI thread ----
@@ -481,13 +540,13 @@ class LiveView(QOpenGLWidget):
         recordings and runs carry on as they were. A frame held while
         frozen (a run's saved still) is drawn, and stays until the picture
         is let go, as nothing live replaces it. Let go, the newest frame is
-        drawn, and the draw timing starts over, so the freeze is not counted
-        as a slow frame.
+        drawn, and the intervals between frames start over, so the freeze is
+        not counted as a slow frame.
         """
         if frozen:
             self._frozen_color = self._color
         else:
-            self._draw_times.clear()
+            self._last_live_draw = None
         self._frozen = frozen
         self.update()
 
@@ -638,22 +697,22 @@ class LiveView(QOpenGLWidget):
         return self.stats().display_fps
 
     def frame_interval_percentiles_ms(self) -> dict[str, float]:
-        """The intervals between drawn frames, ``p50``, ``p95``, ``p99``, ``max`` and ``n`` (``DisplayRates``)."""
+        """The intervals between drawn frames since the view started, ``p50``, ``p95``, ``p99``, ``max`` and ``n`` (``DisplayRates``)."""
         with self._figures_lock:
-            intervals = sorted(self._draw_intervals)
-        if not intervals:
-            return {}
+            return self._draw_intervals.percentiles()
 
-        def at(share: float) -> float:
-            return intervals[min(len(intervals) - 1, int(len(intervals) * share))]
-
-        return {
-            'p50': at(0.50),
-            'p95': at(0.95),
-            'p99': at(0.99),
-            'max': intervals[-1],
-            'n': float(len(intervals)),
-        }
+    def frames_since(self, mark: FrameMark | None) -> FramesSince:
+        """What was painted since the reading that answered ``mark``, and where each paint's time went (``DisplayRates``); from any thread."""
+        since = mark or FrameMark(paints=0, live_draws=0)
+        with self._figures_lock:
+            return FramesSince(
+                mark=FrameMark(paints=self._paints, live_draws=self._frames_drawn),
+                paints=self._paints - since.paints,
+                wait=self._wait_steps.step(since.paints),
+                paint=self._paint_steps.step(since.paints),
+                swap=self._swap_steps.step(since.paints),
+                intervals_ms=self._draw_intervals.percentiles(since.live_draws),
+            )
 
     # ---- color ----
 
@@ -810,9 +869,16 @@ class LiveView(QOpenGLWidget):
             return self._zoom, self._zoom * view_aspect / image_aspect
         return self._zoom * image_aspect / view_aspect, self._zoom
 
+    def showEvent(self, event: QShowEvent) -> None:
+        # An ask made while hidden waited for the person, not for the thread.
+        self._asked_ns = None
+        self._last_live_draw = None
+        super().showEvent(event)
+
     def paintGL(self) -> None:
+        # The ask first, so it is never later than the paint that answers it.
+        asked_ns, self._asked_ns = self._asked_ns, None
         begun = self._session.host_steady_ns()
-        self._repaint_asked = False
         frame = self._latest
         heard_ns = self._latest_heard_ns
 
@@ -821,6 +887,7 @@ class LiveView(QOpenGLWidget):
             self._held = held = None
         drew_live = False
         if held is not None:
+            self._last_live_draw = None
             key = ('held', held.number)
             if key != self._uploaded_key:
                 self._upload(held.image, held.white_bits)
@@ -882,13 +949,21 @@ class LiveView(QOpenGLWidget):
             program.release()
 
         ended = self._session.host_steady_ns()
+        # From the last swap where that is later: a frame that arrives during
+        # a paint asks at once, and that paint and swap are not its wait.
+        self._painted = (
+            None if asked_ns is None else (max(asked_ns, self._last_swapped_ns), begun, ended)
+        )
         with self._figures_lock:
             self._paint_ms.append((ended - begun) / 1e6)
             if drew_live:
                 self._frames_drawn += 1
                 now = time.monotonic()
-                if self._draw_times:
-                    self._draw_intervals.append((now - self._draw_times[-1]) * 1000.0)
+                if self._last_live_draw is not None:
+                    self._draw_intervals.add(
+                        self._frames_drawn, (now - self._last_live_draw) * 1000.0
+                    )
+                self._last_live_draw = now
                 self._draw_times.append(now)
                 while self._draw_times and self._draw_times[0] < now - 1.0:
                     self._draw_times.popleft()
@@ -899,14 +974,19 @@ class LiveView(QOpenGLWidget):
 
     @Slot()
     def _swapped(self) -> None:
-        """A paint reached the screen: the arrival-to-swap figure of the live frame it drew."""
-        arrived = self._painted_arrival_ns
-        if arrived is None:
-            return
-        self._painted_arrival_ns = None
-        swapped = self._session.host_steady_ns()
+        """The window reached the screen: the steps of the paint it carried, and the arrival-to-swap figure of the live frame drawn."""
+        swapped = self._last_swapped_ns = self._session.host_steady_ns()
+        painted, self._painted = self._painted, None
+        arrived, self._painted_arrival_ns = self._painted_arrival_ns, None
         with self._figures_lock:
-            self._arrival_to_swap.append((swapped - arrived) / 1e6)
+            if arrived is not None:
+                self._arrival_to_swap.append((swapped - arrived) / 1e6)
+            if painted is not None:
+                ready, begun, ended = painted
+                self._paints += 1
+                self._wait_steps.add(self._paints, (begun - ready) / 1e6)
+                self._paint_steps.add(self._paints, (ended - begun) / 1e6)
+                self._swap_steps.add(self._paints, (swapped - ended) / 1e6)
 
     def resizeGL(self, w: int, h: int) -> None:
         gui_logger.display('LIVE_VIEW_SIZE', f'{w}x{h}')

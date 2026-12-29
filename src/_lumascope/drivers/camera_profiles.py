@@ -5,7 +5,7 @@ Each profile captures hardware characteristics that don't change at runtime:
 sensor identity, shutter type, pixel size, gain architecture, etc.
 
 Dynamic values (actual gain min/max, exposure limits) are queried from the
-SDK at connect time and merged into the profile by the Camera base class.
+camera by its driver when asked, and are not stored here.
 
 
 Adding a new camera model
@@ -166,10 +166,10 @@ _daA3840_45um = CameraProfile(
     driver='pylon',
 )
 
-# Basler dart MIPI -- dmA3536-9gm
-# Same IMX676 sensor as the USB3 a2A3536-31umBAS body, but the dart-
-# MIPI body has lower native frame rate (9 fps vs 31 fps) and may
-# expose a restricted pixel-format set over the MIPI interface. Most
+# Basler dart GigE -- dmA3536-9gm
+# Same IMX676 sensor as the USB3 a2A3536-31umBAS body, but the
+# GigE body has a lower native frame rate (9 fps vs 31 fps) and may
+# expose a restricted pixel-format set. Most
 # fields mirror the a2A3536 entry since the sensor itself is the same;
 # capabilities listed conservatively pending bench verification on the
 # actual unit at issue 676. Adding the entry now removes the "using defaults"
@@ -181,8 +181,8 @@ _dmA3536_9gm = CameraProfile(
     sensor_pitch_um=2.0,
     shutter='rolling',
     native_resolution={'width': 3536, 'height': 3552},
-    # MIPI pixel-format set listed conservatively as Mono8/Mono10
-    # (USB3 sibling exposes Mono12 variants but MIPI may not); the
+    # Pixel-format set listed conservatively as Mono8/Mono10 (the USB3
+    # sibling exposes Mono12 variants but this body may not); the
     # bench unit at issue 676 should confirm the exact set so this
     # list can be tightened.
     pixel_formats=['Mono8', 'Mono10', 'Mono10p'],
@@ -194,8 +194,8 @@ _dmA3536_9gm = CameraProfile(
         has_digital=True,
         gain_selector='All',
     ),
-    has_auto_gain=True,  # sensor-shared default; bench-verify on MIPI body
-    has_auto_exposure=True,  # sensor-shared default; bench-verify on MIPI body
+    has_auto_gain=True,  # sensor-shared default; bench-verify on this body
+    has_auto_exposure=True,  # sensor-shared default; bench-verify on this body
     driver='pylon',
 )
 
@@ -233,7 +233,7 @@ _U3_34L0XCP_M = CameraProfile(
     shutter='rolling',
     native_resolution={'width': 3552, 'height': 3552},
     # IDS Peak SDK on this body exposes only packed 10-/12-bit. NOTE:
-    # the same IMX676 sensor in the Basler a2A3536 body (line 163)
+    # the same IMX676 sensor in the Basler a2A3536 body
     # exposes Mono8 via Pylon -- this is a body/SDK property, not a
     # sensor property. Always key support to camera model, not sensor.
     pixel_formats=['Mono10g40IDS', 'Mono12g24IDS'],

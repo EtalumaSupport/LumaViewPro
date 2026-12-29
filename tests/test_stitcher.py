@@ -1492,7 +1492,16 @@ from tests.peak_memory import peak_of
 
 folder, df = pathlib.Path(sys.argv[1]), pd.DataFrame(json.loads(sys.argv[2]))
 colors = release_colors()
-print(peak_of(lambda: stage_position_stitcher(folder, df, pixel_size_um=1.0, channel_colors=colors)))
+
+
+def stitch():
+    return stage_position_stitcher(folder, df, pixel_size_um=1.0, channel_colors=colors)
+
+
+# Once unmeasured: the first can tip the interpreter's table of interned
+# strings into its next size, 1.8 MB on Python 3.12, counted as the stitch's.
+stitch()
+print(peak_of(stitch))
 """
 
 

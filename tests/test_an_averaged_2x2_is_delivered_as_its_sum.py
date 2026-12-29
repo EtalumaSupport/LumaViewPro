@@ -68,10 +68,12 @@ def _stored(monkeypatch, cam, wire, counts):
     cam.get_pixel_format = lambda: wire
     handler = idscamera.ImageHandler.__new__(idscamera.ImageHandler)
     handler._parent = cam
+    handler.frame_window = None
     monkeypatch.setattr(
         idscamera.ids_peak_ipl_extension, 'BufferToImage', lambda buffer: _image(wire, counts)
     )
-    return handler._unpack(object())
+    image, _, depth, white = handler._unpack(object())
+    return image, depth, white
 
 
 AVERAGED = {'vertical': (2, 'Average'), 'horizontal': (2, 'Average')}

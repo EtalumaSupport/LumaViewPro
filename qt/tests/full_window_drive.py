@@ -148,8 +148,7 @@ def _scenario(host, report: dict):
     folder = str(session.last_save_folder)
     from qt.tests.progress_popup_watch import PopupWatch
 
-    popup = PopupWatch()
-    press(post, 'Z-Project Folder...')
+    popup = PopupWatch(lambda: press(post, 'Z-Project Folder...'))
     yield (popup.sample, 120)
     note('zproject', popup=popup.seen(), folder=folder)
     shot('post_processing', 'Post Processing')
@@ -160,8 +159,7 @@ def _scenario(host, report: dict):
     # Set as a person lets go of it: the slider's write signal.
     counting._threshold.setValue(35)
     counting._threshold.set_by_hand.emit()
-    popup = PopupWatch()
-    press(counting, 'Apply Method to Folder')
+    popup = PopupWatch(lambda: press(counting, 'Apply Method to Folder'))
     yield (popup.sample, 120)
     note('count', popup=popup.seen())
     shot('object_analysis')

@@ -21,7 +21,7 @@ import pytest
 
 from _lumascope.modules.exceptions import ArgumentRefusedError, ValueClampedNotice
 from _lumascope.modules.lumascope_api.camera import CameraSettingsInEffect
-from tests.scope_fakes import set_camera_limits
+from tests.scope_fakes import set_camera_limits, stock_unit
 
 
 def _clamp_notices(centre_posts):
@@ -37,7 +37,7 @@ def test_a_gain_above_the_maximum_is_set_at_it_and_told(sim_camera, centre_posts
     assert cam.get_gain() == pytest.approx(maximum)
     assert camera.gain_db == pytest.approx(maximum)
     assert _clamp_notices(centre_posts) == [
-        str(ValueClampedNotice([('camera', 'gain_db', maximum + 5.0, maximum)]))
+        str(ValueClampedNotice([('camera', 'gain_db', maximum + 5.0, maximum)], stock_unit()))
     ]
 
 
@@ -51,7 +51,7 @@ def test_a_gain_below_a_declared_floor_is_raised_to_it_and_told(
 
     assert cam.get_gain() == pytest.approx(2.0)
     assert _clamp_notices(centre_posts) == [
-        str(ValueClampedNotice([('camera', 'gain_db', 1.0, 2.0)]))
+        str(ValueClampedNotice([('camera', 'gain_db', 1.0, 2.0)], stock_unit()))
     ]
 
 
@@ -63,7 +63,7 @@ def test_an_exposure_above_the_maximum_is_set_at_it_and_told(sim_camera, centre_
 
     assert cam.get_exposure_t() == pytest.approx(maximum)
     assert _clamp_notices(centre_posts) == [
-        str(ValueClampedNotice([('camera', 'exposure_ms', maximum * 3, maximum)]))
+        str(ValueClampedNotice([('camera', 'exposure_ms', maximum * 3, maximum)], stock_unit()))
     ]
 
 
@@ -76,7 +76,7 @@ def test_an_exposure_under_the_floor_is_raised_to_it_and_told(sim_camera, centre
 
     assert cam.get_exposure_t() == pytest.approx(floor)
     assert _clamp_notices(centre_posts) == [
-        str(ValueClampedNotice([('camera', 'exposure_ms', 0.001, floor)]))
+        str(ValueClampedNotice([('camera', 'exposure_ms', 0.001, floor)], stock_unit()))
     ]
 
 
@@ -121,7 +121,8 @@ def test_the_layer_apply_clamps_both_values_in_one_notice(sim_scope, centre_post
                 [
                     ('camera', 'gain_db', limits.max_gain_db + 5.0, limits.max_gain_db),
                     ('camera', 'exposure_ms', limits.max_exposure_ms * 3, limits.max_exposure_ms),
-                ]
+                ],
+                stock_unit(),
             )
         )
     ]
@@ -135,7 +136,7 @@ def test_a_black_level_above_the_range_is_set_at_it_and_told(sim_scope, centre_p
 
     assert camera.read_black_level() == high
     assert _clamp_notices(centre_posts) == [
-        str(ValueClampedNotice([('camera', 'black_level', high + 10.0, high)]))
+        str(ValueClampedNotice([('camera', 'black_level', high + 10.0, high)], stock_unit()))
     ]
 
 
@@ -198,5 +199,5 @@ def test_a_clamped_value_the_camera_took_but_could_not_read_back_is_told(
 
     setting = 'gain_db' if node == 'gain' else 'exposure_ms'
     assert _clamp_notices(centre_posts) == [
-        str(ValueClampedNotice([('camera', setting, asked, maximum)]))
+        str(ValueClampedNotice([('camera', setting, asked, maximum)], stock_unit()))
     ]

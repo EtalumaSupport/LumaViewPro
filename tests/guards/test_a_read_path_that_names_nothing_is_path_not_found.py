@@ -22,6 +22,8 @@ from collections.abc import Callable
 from _lumascope.modules.cell_count_method import CellCountMethod
 from _lumascope.modules.exceptions import PathRefusedError
 from _lumascope.modules.image_utils import read_file_record
+from _lumascope.modules.plugins.processor import PostProcessor
+from tests.test_a_person_runs_a_plugins_post_processor import _load, _writes_its_values
 from _lumascope.modules.operation import Operation
 from tests.guards.test_the_api_is_declared import _PATH_NAMES, _edges, _named
 from tests.marked_set import declared_classes, marked_set
@@ -63,6 +65,7 @@ def _calls(session, nothing: pathlib.Path) -> dict[str, Callable[[], object]]:
         'PostProcessingAPI.start_enhance': lambda: pp.start_enhance(nothing),
         'PostProcessingAPI.count_cells': lambda: pp.count_cells(nothing, method=method),
         'PostProcessingAPI.start_count_cells': lambda: pp.start_count_cells(nothing, method=method),
+        'PostProcessingAPI.start_processor': lambda: pp.start_processor('blur', nothing),
         'PostProcessingAPI.read_cell_count_image': lambda: pp.read_cell_count_image(nothing),
         'PostProcessingAPI.load_cell_count_method': lambda: pp.load_cell_count_method(nothing),
         'PostProcessingAPI.graph_options': lambda: pp.graph_options(nothing),
@@ -95,6 +98,8 @@ def _refusal(call: Callable[[], object]) -> BaseException | None:
 
 def test_every_read_path_that_names_nothing_is_refused_path_not_found(sim_session, tmp_path):
     nothing = tmp_path / 'nothing here' / 'B2_BF_000001.tiff'
+    # start_processor names its plugin first, so there is one to name.
+    _load(sim_session, blur=PostProcessor('Blur', _writes_its_values))
     calls = _calls(sim_session, nothing)
     readers = sorted(
         {

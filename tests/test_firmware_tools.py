@@ -1,7 +1,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The firmware tool's bring-up and erase refuse what they cannot finish,
-an image among it, before they touch a board (`tools.firmware_tools.bring_up`,
-`tools.firmware_tools.erase`), its erase stops with nothing erased when no
+"""The firmware tool's erase refuses what it cannot finish, an image among
+it, before it touches a board (`tools.firmware_tools.erase`), and stops with nothing erased when no
 backup could be taken unless told to go on, its INI push keeps a
 backup of what it overwrites (`tools.firmware_tools.cmd_push_ini`), and
 it refuses a board whose firmware reads no INI file, and
@@ -50,46 +49,6 @@ class _Untouched:
         raise AssertionError('a port was opened')
 
 
-def test_a_unit_folder_without_its_unit_file_is_refused_before_any_board_is_touched(tmp_path):
-    (tmp_path / 'unit').mkdir()
-    (tmp_path / 'unit' / 'motorconfig.json').write_text('{}')
-    said = []
-
-    with pytest.raises(FirmwareUpdateFailedError) as told:
-        firmware_tools.bring_up(
-            _Untouched(),
-            tmp_path / 'unit',
-            tmp_path / 'runtime.uf2',
-            tmp_path / 'b',
-            said.append,
-        )
-
-    assert told.value.reason == 'no_unit_file'
-    assert said == []
-    assert not (tmp_path / 'b').exists()
-
-
-def test_bring_up_given_the_erase_image_as_its_runtime_is_refused_before_any_board_is_touched(
-    tmp_path,
-):
-    (tmp_path / 'unit').mkdir()
-    (tmp_path / 'unit' / 'motorconfig2.json').write_text('{}')
-    said = []
-
-    with pytest.raises(BoardBootloaderError) as told:
-        firmware_tools.bring_up(
-            _Untouched(),
-            tmp_path / 'unit',
-            erase_image(tmp_path / 'flash_nuke.uf2'),
-            tmp_path / 'b',
-            said.append,
-        )
-
-    assert told.value.reason == 'runtime_not_the_builds'
-    assert said == []
-    assert not (tmp_path / 'b').exists()
-
-
 def test_erase_given_a_runtime_as_its_erase_image_is_refused_before_any_board_is_touched(
     tmp_path,
 ):
@@ -119,7 +78,7 @@ def _erase(tmp_path, *, without_backup):
 
 
 def test_erase_of_a_board_no_backup_could_be_taken_of_stops_with_nothing_erased(
-    mounts, tmp_path, capsys
+    mounts, file_ports, tmp_path, capsys
 ):
     # A board already in its bootloader: no session can back it up.
     drive = bootloader_drive(tmp_path / 'RPI-RP2')
@@ -135,7 +94,7 @@ def test_erase_of_a_board_no_backup_could_be_taken_of_stops_with_nothing_erased(
     assert out[-1] == 'No backup was taken.'
 
 
-def test_erase_without_backup_erases_and_says_none_was_taken(mounts, tmp_path, capsys):
+def test_erase_without_backup_erases_and_says_none_was_taken(mounts, file_ports, tmp_path, capsys):
     drive = bootloader_drive(tmp_path / 'RPI-RP2')
     gone = []
 

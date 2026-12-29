@@ -25,6 +25,7 @@ from _lumascope.modules.exceptions import (
     Remedy,
     RemedyName,
 )
+from _lumascope.modules.scope_parts import Board
 from _lumascope.rest.problems import answered_by_member
 from _lumascope.rest.routes import OutcomeAnswer, answer_type
 
@@ -73,7 +74,9 @@ def test_a_held_refusal_carries_the_fields_its_type_publishes():
 
 
 def test_a_held_notice_and_a_held_fault_cross_as_a_refusal_does():
-    notice = FirmwareUpdatedNotice(build='abc1234', backup=pathlib.Path('backups', 'led'))
+    notice = FirmwareUpdatedNotice(
+        board=Board.LED, build='abc1234', backup=pathlib.Path('backups', 'led')
+    )
     fault = FirmwareUpdateFailedError('install_failed', 'the write failed', board='led')
 
     sent = {'notice': _encoded(notice), 'fault': _encoded(fault)}

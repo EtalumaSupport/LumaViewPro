@@ -12,7 +12,12 @@ Quick Enhance of an image or a folder, each one call to
 as Kivy's. Opening the last save folder is
 the camera row's, as it is the Kivy window's.
 
-The builds are grayed while the session locks the controls; Object Analysis
+After them, a box for each post-processor a plugin describes
+(``session.post_processing.processors``): its title, its controls and a
+button that asks for a folder and starts it there with the values as they
+stand (``start_processor``), which checks them.
+
+The builds and the plugins' boxes are grayed while the session locks the controls; Object Analysis
 draws its own lock, as Kivy's stays live through a recording.
 
 Every build is started through its ``start_`` member, which queues it on
@@ -27,7 +32,8 @@ Each build asks for its folder at the press, as Kivy's folder buttons do,
 and a cancel starts nothing.
 
 The panel holds only what a person has entered and not yet sent: the
-projection method, the playback rate, the overlay switch. The
+projection method, the playback rate, the overlay switch, a plugin's
+values. The
 Quick Enhance switches are settings, read from the session at each redraw
 and written through ``set_setting``.
 """
@@ -37,6 +43,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pathlib
+from collections.abc import Callable
 
 import numpy as np
 from PySide6.QtCore import QRegularExpression, QSize
@@ -60,13 +67,14 @@ from _lumascope.modules.scope_session import ScopeSession
 from qt import modality
 from qt.commit_box import CommitBox
 from qt.panels import Panel, PanelContext, close_row, held_frames, show_kept_dialog
+from qt.panels.described_controls import add_control, controls_form
 from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_graphing import GraphingPanel
 from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
-from qt.panels.rows import centered, section_box, stacked
+from qt.panels.rows import centered, section_box, stacked, wrap_long_rows
 
 if TYPE_CHECKING:
-    from lumascope import SettingsChanged
+    from lumascope import DescribedProcessor, SettingsChanged
 
 _ANALYSIS_TITLE = 'Post Processing - Object Analysis'
 _PLOTTING_TITLE = 'Post Processing - Object Plotting'
@@ -283,19 +291,24 @@ class PostProcessingPanel(Panel):
                 analysis_page,
             )
         }
+        # Each plugin's box by its plugin, never by its title, which another box may have too.
+        self.plugin_boxes: dict[str, QGroupBox] = {
+            processor.plugin_name: self._plugin_box(processor) for processor in post.processors
+        }
         # What a person works, grayed together while the session locks it.
         self._locked = (
             video_page,
             stitch_page,
             composite_page,
             zproject_page,
+            *self.plugin_boxes.values(),
         )
 
         # The boxes one under another at the section's own padding, each as
         # tall as its controls, the rest of the section empty below them.
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        for box in self.boxes.values():
+        for box in (*self.boxes.values(), *self.plugin_boxes.values()):
             layout.addWidget(box)
         layout.addStretch(1)
 
@@ -419,6 +432,43 @@ class PostProcessingPanel(Panel):
                 path,
                 video=Video(frame_rate_fps=fps, timestamp_overlay=overlay),
                 on_progress=progress,
+            ),
+        )
+
+    def _plugin_box(self, processor: DescribedProcessor) -> QGroupBox:
+        """A plugin's post-processor, framed as the tools are: its controls, then the button that starts it."""
+        readers: dict[str, Callable[[], object]] = {}
+        start = centered(
+            button(processor.button, '', lambda: self._run_processor(processor, readers))
+        )
+        if not processor.controls:
+            return _page(processor.title, start)
+        holder = QWidget()
+        form = controls_form(holder)
+        for control in processor.controls:
+            add_control(control, form, readers, processor.plugin_name)
+        wrap_long_rows(form)
+        return _page(processor.title, holder, start)
+
+    def _run_processor(
+        self, processor: DescribedProcessor, readers: dict[str, Callable[[], object]]
+    ) -> None:
+        plugin = processor.plugin_name
+        folder = self._ask(f'run_{plugin}_on_folder', PostProcessingOperation.PLUGIN_PROCESSING)
+        if folder is None:
+            return
+        values = {key: read() for key, read in readers.items()}
+        post = self.session.post_processing
+        gui_logger.button(f'{plugin}.RUN_PROCESSOR', f'path={folder}')
+        run_build(
+            self,
+            self.session,
+            label=f'PLUGIN_PROCESSOR:{plugin}',
+            title=processor.title,
+            words=f'Running {processor.title}...',
+            target=folder,
+            start=lambda path, progress: post.start_processor(
+                plugin, path, values=values, on_progress=progress
             ),
         )
 

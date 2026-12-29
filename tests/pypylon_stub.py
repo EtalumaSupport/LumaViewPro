@@ -288,7 +288,6 @@ _PYLON_MEMBERS = {
     'LogicalErrorException': LogicalErrorException,
     'OutOfRangeException': OutOfRangeException,
     # Enum stand-ins: distinct ints so identity/equality checks behave.
-    'GrabStrategy_OneByOne': 0,
     'GrabStrategy_LatestImageOnly': 1,
     'GrabLoop_ProvidedByInstantCamera': 2,
     'RegistrationMode_Append': 3,

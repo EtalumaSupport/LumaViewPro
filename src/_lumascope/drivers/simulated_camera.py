@@ -546,7 +546,7 @@ class SimulatedCamera(Camera):
         'black_level': 'get_black_level',
         'black_level_range': 'read_black_level_range',
         'frame_rate': 'get_resulting_frame_rate',
-        'minimum_exposure': 'get_min_exposure',
+        'minimum_exposure': '_read_min_exposure',
         'auto_gain': 'get_auto_gain_mode',
         'auto_exposure': 'get_auto_exposure_mode',
         'grabbing': '_is_grabbing',
@@ -771,12 +771,7 @@ class SimulatedCamera(Camera):
             # The camera stamps each frame on its own clock, read at connect
             # as the Pylon driver reads its body's tick rate.
             self.timestamp_tick_frequency_hz = self.TIMESTAMP_TICK_HZ
-            # A fresh handler per connection, as the real drivers build one:
-            # its frame count starts over, and the durable callback registry
-            # is pushed onto it so a listener registered before a reconnect
-            # keeps receiving frames.
             self.cam_image_handler = ImageHandlerBase()
-            self._reapply_frame_callbacks()
             # connect() returns CONFIGURED but NOT grabbing; the single
             # start fires later via open_and_start() (the start gate).
 
@@ -806,12 +801,6 @@ class SimulatedCamera(Camera):
         # it while holding that lock stalls the full join timeout whenever a
         # frame is due to start or leave.
         self._stop_acquisition()
-        # Reset base lifecycle state OUTSIDE self._lock too:
-        # _reset_lifecycle_state takes _lifecycle_lock, and holding sim's _lock
-        # across it would create a _lock -> _lifecycle_lock acquisition order
-        # (the base config path takes them the other way). Acquisition is
-        # stopped above, so nothing writes the frame buffer from here on.
-        self._reset_lifecycle_state()
         # A disconnected camera keeps no frame it cut. Its scope and the
         # scope's API modules refer to each other, so the camera goes only at
         # the collector's full pass, and its cut frames would go with it
@@ -987,10 +976,8 @@ class SimulatedCamera(Camera):
 
     def leave_bus(self) -> None:
         """The camera leaves the bus, as a real one is marked when its
-        device is removed, and is torn down as a real one is
-        (``_schedule_async_teardown``); its own reconnect brings it back."""
-        self._mark_disconnected()
-        self._schedule_async_teardown()
+        device is removed, and is torn down as a real one is."""
+        self._handle_device_lost()
 
     @classmethod
     def answers_for(cls, node: str) -> tuple[str, ...]:
@@ -1481,6 +1468,10 @@ class SimulatedCamera(Camera):
     @property
     def min_exposure(self) -> float:
         """The shortest exposure the simulated camera takes in the format it holds, in ms."""
+        return self._read_min_exposure()
+
+    def _read_min_exposure(self) -> float:
+        """``min_exposure``'s read, a method so that ``refuse_read`` can fail it."""
         depth = 8 if self.significant_bits_for_format(self._pixel_format) <= 8 else 12
         return self._EXPOSURE_FLOOR_MS[depth]
 
@@ -1524,7 +1515,7 @@ class SimulatedCamera(Camera):
             raise CameraWriteFailedError(
                 f'Exposure {exposure_ms} ms was not written: no camera is open'
             )
-        low, high = self.get_min_exposure(), self.max_exposure
+        low, high = self.min_exposure, self.max_exposure
         if (low is not None and exposure_ms < low) or exposure_ms > high:
             _cam_log.warning(
                 f'sim ExposureTime.SetValue({exposure_ms}ms) REFUSED range=[{low}, {high}]ms'
@@ -2261,7 +2252,7 @@ class SimulatedCamera(Camera):
         if not self.active:
             raise CameraWriteFailedError(f'Gain {value} dB was not written: no camera is open')
         low, high = self.min_gain, self.max_gain
-        if (low is not None and float(value) < low) or float(value) > high:
+        if (low is not None and float(value) < low) or (high is not None and float(value) > high):
             raise CameraWriteFailedError(
                 f'The camera did not take Gain = {value} dB: outside [{low}, {high}] dB'
             )
@@ -2313,7 +2304,8 @@ class SimulatedCamera(Camera):
             )
         gain = self._auto_gain_max if gain_spent else self._auto_gain_min
         low = self.min_gain if self.min_gain is not None else gain
-        return min(max(gain, low), self.max_gain)
+        high = self.max_gain if self.max_gain is not None else gain
+        return min(max(gain, low), high)
 
     def auto_gain(
         self,

@@ -40,7 +40,7 @@ from _lumascope.modules.scheduler import Scheduler
 
 # Default cadences. system_metrics is the verbose snapshot (CPU, RAM,
 # GC, page-faults, Defender, buffer-churn, handle counts, queue depth,
-# caller_futures alloc/pop drift, frame-interval percentiles).
+# caller_futures alloc/pop drift, frame-interval percentiles, frame path).
 #
 # This default was 60 s for three months, on the strength of a comment
 # claiming the snapshot cost ~10-50 ms per tick. Measurement later put
@@ -109,6 +109,10 @@ class MetricsLogger:
         # The host's live display, handed in by attach_display, its one
         # writer, and read at each system tick; None on a host with none.
         self._display: config_helpers.DisplayRates | None = None
+        # Where the last system tick's reading of the display reached: the
+        # display keeps no reader's place, so a second reader takes nothing
+        # from this one.
+        self._display_mark: config_helpers.FrameMark | None = None
 
         # Scheduler bound at start() -- None means not started.
         self._scheduler: Scheduler | None = None
@@ -151,11 +155,12 @@ class MetricsLogger:
         cadence.
         """
         try:
-            config_helpers.log_system_metrics(
+            self._display_mark = config_helpers.log_system_metrics(
                 self._settings_snapshot(),
                 scope=self._scope,
                 executors=self._bundle,
                 display=self._display,
+                display_mark=self._display_mark,
             )
         except Exception as e:
             logger.warning(f'[MetricsLogger] tick_system_metrics failed: {type(e).__name__}: {e}')
@@ -313,6 +318,7 @@ class MetricsLogger:
     def attach_display(self, display: config_helpers.DisplayRates) -> None:
         """Log the host's live display's rates beside the camera's, from the next system tick on."""
         self._display = display
+        self._display_mark = None
 
     def start(
         self,

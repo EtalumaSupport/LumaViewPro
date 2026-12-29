@@ -368,8 +368,7 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
         ]
 
     try:
-        watch = PopupWatch()
-        press_zip()
+        watch = PopupWatch(press_zip)
         pump_until(app, watch.sample, 120)
         assert watch.title == 'Zipping Logs...' and watch.holds is True
         # Opened with no words, as Kivy's, then the zip's own.
@@ -644,11 +643,8 @@ def test_each_picker_offers_and_each_slider_spans_what_the_session_says_the_sett
         }
         for path, slider in slider_ranges.items():
             assert (slider.minimum(), slider.maximum()) == ends(path), path
-        for path, cap in (
-            ('video.max_fps', dialog._recording_fps),
-            ('live_view_fps', dialog._display_fps),
-        ):
-            assert (cap.slider.minimum(), cap.slider.maximum()) == (1, ends(path)[1] + 1), path
+        cap = dialog._recording_fps
+        assert (cap.slider.minimum(), cap.slider.maximum()) == (1, ends('video.max_fps')[1] + 1)
     finally:
         panel._advanced.close()
         panel.close_panel()
@@ -658,7 +654,7 @@ def test_each_advanced_settings_row_a_person_sets_is_stored_through_the_session(
     """Each row's press goes to its API writer, and the row then shows what is held.
 
     The model picked is the one saved for the next start; the acceleration
-    slider's step is the motors' limit; each rate cap's top is Max, stored as
+    slider's step is the motors' limit; the rate cap's top is Max, stored as
     no cap, and its bottom 1; the capture shown time is the slider's. High
     Conversion Gain and Line Noise Reduction are not offered by a camera that
     answers it has neither, as the simulated camera does, so their presses
@@ -683,8 +679,7 @@ def test_each_advanced_settings_row_a_person_sets_is_stored_through_the_session(
 
     model_before = session.selected_model
     acceleration_before = session.acceleration_limit_pct
-    caps = ('video.max_fps', 'live_view_fps')
-    settings_before = {path: session.setting(path) for path in (*caps, 'capture_shown_s')}
+    settings_before = {path: session.setting(path) for path in ('video.max_fps', 'capture_shown_s')}
     panel, _window = _panel(session, _LiveViewStandIn())
     try:
         panel.open_advanced_settings()
@@ -717,14 +712,14 @@ def test_each_advanced_settings_row_a_person_sets_is_stored_through_the_session(
         assert not dialog._hcg.isVisibleTo(dialog)
         assert not dialog._lnr.isVisibleTo(dialog)
 
-        # Each rate cap at its top is Max, no cap, stored 0; at its bottom, 1.
-        for path, cap in zip(caps, (dialog._recording_fps, dialog._display_fps), strict=True):
-            paged_to(cap.slider, cap.slider.maximum())
-            assert held_after(lambda path=path: session.setting(path) == 0), path
-            assert cap.value_label.text() == 'Max'
-            paged_to(cap.slider, cap.slider.minimum())
-            assert held_after(lambda path=path: session.setting(path) == 1), path
-            assert cap.value_label.text() == '1'
+        # The rate cap at its top is Max, no cap, stored 0; at its bottom, 1.
+        cap = dialog._recording_fps
+        paged_to(cap.slider, cap.slider.maximum())
+        assert held_after(lambda: session.setting('video.max_fps') == 0)
+        assert cap.value_label.text() == 'Max'
+        paged_to(cap.slider, cap.slider.minimum())
+        assert held_after(lambda: session.setting('video.max_fps') == 1)
+        assert cap.value_label.text() == '1'
 
         # The capture shown time at the slider's top.
         shown = dialog._capture_shown

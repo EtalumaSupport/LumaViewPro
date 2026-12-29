@@ -196,7 +196,7 @@ def test_pylon_failed_read_back_answers_nothing():
 def test_pylon_failed_probe_raises():
     cam = bare_pylon_camera()
     cam.active.GetNodeMap.side_effect = genicam.RuntimeException('transient')
-    with pytest.raises(HardwareError, match='BlackLevel probe failed'):
+    with pytest.raises(HardwareError, match=r'BlackLevel.*transient'):
         cam.supports_black_level()
     cam._mark_disconnected.assert_not_called()
 
@@ -204,7 +204,7 @@ def test_pylon_failed_probe_raises():
 def test_pylon_failed_read_raises_and_keeps_the_camera():
     cam = _pylon()
     cam.active.BlackLevel.GetValue.side_effect = genicam.RuntimeException('transient')
-    with pytest.raises(HardwareError, match='BlackLevel read failed'):
+    with pytest.raises(HardwareError, match=r'BlackLevel.*transient'):
         cam.get_black_level()
     cam._mark_disconnected.assert_not_called()
 
@@ -260,5 +260,5 @@ def test_ids_failed_write_raises():
 def test_ids_failed_probe_raises():
     cam, _node = _ids(auto='Off')
     cam.remote_nodemap.HasNode.side_effect = ids_peak.IOException('peak: probe failed')
-    with pytest.raises(HardwareError, match='BlackLevel probe failed'):
+    with pytest.raises(HardwareError, match=r'BlackLevel.*probe failed'):
         cam.supports_black_level()

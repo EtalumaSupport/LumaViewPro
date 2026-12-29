@@ -107,13 +107,11 @@ from _lumascope.lib.log_helpers import VERBOSE
 
 from _lumascope.drivers import libusb_windows
 from _lumascope.drivers.camera import (
-    AutoGainProfile,
     Camera,
     FrameGrid,
     HandOver,
     ImageHandlerBase,
     link_info,
-    no_hardware_auto_mode,
 )
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
@@ -2705,11 +2703,10 @@ class FX2Camera(Camera):
         self.model_name = 'MT9P031-LS620'
         # The connection is open from here: a fault is the camera's set-up.
         try:
-            self._init_sensor()
+            # Before the sensor's init, which sets the first window: the
+            # window is handed to the handler as it is set.
             self.cam_image_handler = ImageHandlerBase()
-            # Fresh handler starts with an empty dispatch list; re-push any durable
-            # listeners so a reconnect keeps delivering frames to recording / plugins.
-            self._reapply_frame_callbacks()
+            self._init_sensor()
             self._active = True
             self._load_profile()
             self.init_camera_config()
@@ -2728,9 +2725,6 @@ class FX2Camera(Camera):
             # the disconnect goes on.
             _cam_log.warning('fx2 stop_grabbing during disconnect: %s; continuing', e)
         self._active = None
-        # Clear the start gate + last-frame buffer so a same-instance reconnect
-        # starts clean (re-grabs, no stale image).
-        self._reset_lifecycle_state()
         logger.info('[FX2 Cam   ] disconnected')
         return True
 
@@ -3071,7 +3065,7 @@ class FX2Camera(Camera):
         connection records it before it calls here, so whoever waits on the
         camera finds the LED's answer already given.
         """
-        self._mark_disconnected()
+        self._handle_device_lost()
         if ended.gone:
             logger.warning(
                 '[FX2 Cam   ] the FX2 was unplugged (%s); replug it and restart LumaViewPro',
@@ -3083,7 +3077,6 @@ class FX2Camera(Camera):
                 'restart LumaViewPro',
                 ended.reason,
             )
-        self._schedule_async_teardown()
 
     # -- Frame size --------------------------------------------------------
 
@@ -3289,9 +3282,6 @@ class FX2Camera(Camera):
         start = (1944 - h) // 2 + 54
         return start + start % 2
 
-    def auto_exposure_t(self, state: bool = True) -> NoReturn:
-        raise no_hardware_auto_mode('FX2', 'auto_exposure_t', 'auto-exposure')
-
     # -- Gain --------------------------------------------------------------
 
     def gain(self, g: float) -> float:
@@ -3355,30 +3345,6 @@ class FX2Camera(Camera):
             raise CameraReadFailedError(f'Link speed read failed: {type(e).__name__}: {e}') from e
         # libusb answers no speed while it does not know one.
         return link_info(transport='USB2', link_speed=None if speed is None else (speed, 'Mbps'))
-
-    def auto_gain(
-        self,
-        state: bool = True,
-        target_brightness: float = 0.5,
-        min_gain_db: float | None = None,
-        max_gain_db: float | None = None,
-        ae_max_exposure_ms: float | None = None,
-        ae_min_exposure_ms: float | None = None,
-        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
-    ) -> NoReturn:
-        raise no_hardware_auto_mode('FX2', 'auto_gain', 'auto-gain')
-
-    def auto_gain_once(
-        self,
-        state: bool = True,
-        target_brightness: float = 0.5,
-        min_gain_db: float | None = None,
-        max_gain_db: float | None = None,
-        ae_max_exposure_ms: float | None = None,
-        ae_min_exposure_ms: float | None = None,
-        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
-    ) -> NoReturn:
-        raise no_hardware_auto_mode('FX2', 'auto_gain_once', 'auto-gain')
 
     # -- Misc (no-op or trivial) ------------------------------------------
 
@@ -3474,12 +3440,6 @@ class FX2LEDController:
     _BRIGHTNESS_MAX = 0xFE
 
     def __init__(self, *, connection: _FX2Connection | None = None):
-        # Attributes the Lumascope API / SerialBoard pattern expects to
-        # be able to read directly without method calls. ``driver`` is
-        # a truthy sentinel; ``found`` means an FX2 is attached;
-        # ``port`` is a human-readable tag for the settings UI.
-        self.driver = True
-        self.port = 'FX2-USB'
         # The FX2's LED peripheral has no firmware of its own and no INFO
         # command, so no version, no date and no answer. The scope's model
         # says it is an FX2 scope.
@@ -3515,15 +3475,9 @@ class FX2LEDController:
         leaves as the fault ``i2c_write`` raised, which ``i2c_write`` logs,
         for its caller to report.
 
-        NOTE: the 3x 10 ms delays (30 ms total per LED command) are
-        the known root cause of the slider-corruption effect, a frame
-        corrupted while an LED slider is dragged. During streaming, each
-        LED command holds the FX2 USB connection for 30 ms, during which ISO data keeps
-        arriving but cannot be drained. If the UI sends dozens of LED
-        writes per second (Kivy slider drags), the ISO buffer can
-        desync the frame parser. Stage 3.5 will verify and fix --
-        leading candidate is a debounce on the UI side (16 ms minimum
-        between writes).
+        A command takes 30 ms, and streaming goes on through it: the
+        connection's lock is held for each transfer, never across the
+        sleeps.
 
         Raises:
             _PartAbsentError: ``channel`` is not one of this board's LEDs;
@@ -3616,10 +3570,7 @@ class FX2LEDController:
         if first is not None:
             raise first
 
-    # -- Connection no-ops (USB owned by _FX2Connection) ------------------
-
-    def connect(self):
-        pass
+    # -- Connection (USB owned by _FX2Connection) -------------------------
 
     def disconnect(self):
         pass
@@ -3638,12 +3589,6 @@ class FX2LEDController:
         return None
 
     # -- Diagnostics / protocol completeness ------------------------------
-
-    def get_status(self):
-        return 'FX2-Classic LED controller'
-
-    def wait_until_on(self, timeout: float = 5.0):
-        pass  # no serial handshake to wait for
 
     def read_led_current(self, channel: int):
         return None  # no ADC feedback on FX2 LED peripheral

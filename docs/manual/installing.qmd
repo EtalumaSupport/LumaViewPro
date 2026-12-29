@@ -6,9 +6,11 @@ recognized as soon as you plug it in.
 
 ## What your computer needs {#sec-computer}
 
-LumaViewPro runs on Windows 10 or 11, on a desktop or a laptop. The
-monitor doesn't affect the images LumaViewPro saves; a poor monitor just
-makes focus harder to judge by eye.
+LumaViewPro needs:
+
+- Windows 10 or 11, on a desktop or a laptop;
+- a USB3 port on the computer itself, not on a hub (the LS460, LS560, LS620
+  and LS720 also work on USB2).
 
 A computer short of memory or disk space, or busy with other programs,
 makes LumaViewPro slow and can make the camera seem to drop out. Each time
@@ -116,10 +118,10 @@ upper back wall.
 
 When LumaViewPro starts, it looks for the microscope's camera, its LED board
 and, on a Lumascope with motors, its motor controller. If none of them is
-found, you'll see "No Microscope Connected" once. LumaViewPro carries on
-without it: you can design protocols and look through the controls, but
-nothing is captured. If just one part is missing, the message names it,
-for example "Camera not found. Check the camera's cable and power." While no camera is connected, the image
+found, a "No Microscope Connected" message appears. You can still design
+protocols and look through the controls, but you can't capture images. If just one part is missing, the message names it,
+for example "Camera not found. Please check the camera's cable and power, then
+restart LumaViewPro." While no camera is connected, the image
 area shows a picture of a camera and a USB cable.
 
 Check, then restart LumaViewPro:
@@ -155,11 +157,11 @@ restart LumaViewPro.
 
 ### LumaViewPro says it's already running {#sec-already-running}
 
-Only one LumaViewPro, or one REST server, runs on a computer at a time. A
-second start shows "LumaViewPro: already running" and closes. Switch to
-the LumaViewPro window that's open, which may be behind another window, or
-close the other program, such as a REST server started from the source,
-and start LumaViewPro again.
+Only one copy of LumaViewPro can run on a computer at a time. A second one
+shows "LumaViewPro: already running" and closes. Switch to the window that's
+already open; it may be behind another window. If you can't find one,
+another program may be controlling the microscope through LumaViewPro's API
+(@sec-integrators). Close that program, then start LumaViewPro again.
 
 ### LumaViewPro doesn't open on Windows 11 {#sec-smart-app-control}
 
@@ -230,8 +232,9 @@ The installer sets LumaViewPro to the faster chip. To set it yourself:
 4. Close LumaViewPro and start it again.
 
 If you run LumaViewPro from its source code, the program to set is the
-`python.exe` that runs it. The install script `install_windows.bat` sets it
-for you, which also sets every other program run with that Python. After
+`python.exe` that runs it. The install script
+`scripts\install_windows.bat` sets it for you. The setting then applies to
+every program run with that Python. After
 you install a new version of Python, run the install script again.
 
 ### Sending a support report {#sec-support-report}

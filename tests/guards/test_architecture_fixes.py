@@ -372,11 +372,12 @@ def _except_handlers_in_source(source, relpath):
 
 
 def _ui_except_counts():
-    """{('ui/<file>.py', '<type names>'): count} -- the GUI's `except`
-    handlers, each a place the GUI catches an outcome and decides what it
-    means. The rule is `_except_handlers_in_source`."""
+    """{('<gui file>', '<type names>'): count} -- the GUI's `except`
+    handlers, the startup window's beside ui/, each a place the GUI catches
+    an outcome and decides what it means. The rule is
+    `_except_handlers_in_source`."""
     counts = {}
-    for path in _ui_source_files():
+    for path in [*_ui_source_files(), os.path.join(REPO_ROOT, 'startup_window.py')]:
         with open(path, encoding='utf-8') as fh:
             counts.update(_except_handlers_in_source(fh.read(), _relpath(path)))
     return counts
@@ -448,9 +449,9 @@ _UI_EXCEPT_PIN = {
     # The startup window's own failures before the API exists (no tkinter,
     # no display, the install script not started), each returned as one
     # line for its caller to report; not API outcomes (Eric, 2026-11-18).
-    ('ui/startup_window.py', 'ImportError'): 1,
-    ('ui/startup_window.py', 'OSError'): 1,
-    ('ui/startup_window.py', 'TclError'): 1,
+    ('startup_window.py', 'ImportError'): 1,
+    ('startup_window.py', 'OSError'): 1,
+    ('startup_window.py', 'TclError'): 1,
     ('ui/stage.py', 'Exception'): 0,
     ('ui/step_navigation.py', 'ProtocolRunRefusedError'): 0,
     # The walk driver's own stop (a step it cannot perform, or a fault it
@@ -694,7 +695,7 @@ class TestGuiIsDisplayOnly:
 
     def test_ui_except_handlers_match_the_pin(self):
         report = _ratchet_report(
-            'GUI: except handlers in ui/',
+            'GUI: except handlers in ui/ and startup_window.py',
             _UI_EXCEPT_PIN,
             _ui_except_counts(),
             'except handlers',

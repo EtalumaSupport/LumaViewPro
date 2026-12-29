@@ -14,6 +14,7 @@ is pinned in ``test_a_layer_or_led_channel_the_scope_cannot_act_on_is_refused.py
 import pytest
 
 from _lumascope.modules.exceptions import ValueClampedNotice
+from tests.scope_fakes import stock_unit
 from tests.stock_channels import LED0
 
 
@@ -34,7 +35,11 @@ def test_a_channel_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, centre
 
     assert _lit_ma(sim_scope, illumination.led_address_of(LED0)) == pytest.approx(maximum)
     assert _clamp_notices(centre_posts) == [
-        str(ValueClampedNotice([(LED0, 'illumination_ma', float(maximum + 500), float(maximum))]))
+        str(
+            ValueClampedNotice(
+                [(LED0, 'illumination_ma', float(maximum + 500), float(maximum))], stock_unit()
+            )
+        )
     ]
     illumination.led_off(LED0)
 
@@ -50,7 +55,8 @@ def test_an_address_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, centr
     assert _clamp_notices(centre_posts) == [
         str(
             ValueClampedNotice(
-                [(f'LED address {address}', 'illumination_ma', float(maximum + 1), float(maximum))]
+                [(f'LED address {address}', 'illumination_ma', float(maximum + 1), float(maximum))],
+                stock_unit(),
             )
         )
     ]

@@ -696,7 +696,7 @@ class TestSimulatedCamera:
         does too, so the refusal is reachable without a bench."""
         cam = SimulatedCamera()
         cam.exposure_t(50.0)
-        floor_ms = cam.get_min_exposure()
+        floor_ms = cam.min_exposure
         assert floor_ms is not None and floor_ms > 0.001, 'the test needs a camera with a floor'
 
         with pytest.raises(CameraWriteFailedError):
@@ -1912,7 +1912,8 @@ class TestTheCamerasFaultDoors:
         cam.open_and_start()
         try:
             handler = cam.cam_image_handler
-            assert handler.wait_for_frame_after(handler.delivered_counts[0], 2.0)
+            # The first frame may draw the whole sample, seconds on a slow host.
+            assert handler.wait_for_frame_after(handler.delivered_counts[0], 60.0)
             cam.leave_bus()
             # A frame already on its way when the camera left may still land.
             handler.wait_for_frame_after(handler.delivered_counts[0], 0.1)

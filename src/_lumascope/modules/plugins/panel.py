@@ -19,8 +19,8 @@ from __future__ import annotations
 import enum
 import itertools
 import threading
-from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
@@ -55,87 +55,122 @@ def _refuse_fields_of_another_type(record: object) -> None:
     refuse_fields_of_another_type(record)
 
 
-@api_fields('key', 'label', 'options', 'default')
+class ControlKind(enum.StrEnum):
+    """What a control that holds a value is, so a client that cannot see its class can draw it.
+
+    Attributes:
+        CHOICE: A choice from a list, ``Choice``.
+        NUMBER: A box a number is typed in, ``NumberField``.
+        TEXT: A box text is typed in, ``TextField``.
+        CHECKBOX: A checkbox, ``Check``.
+    """
+
+    CHOICE = 'choice'
+    NUMBER = 'number'
+    TEXT = 'text'
+    CHECKBOX = 'checkbox'
+
+
+@api_fields('key', 'label', 'options', 'default', 'kind')
 @dataclass(frozen=True)
 class Choice:
     """A choice from a list: a run is handed the option chosen, as its text.
 
     Attributes:
-        key: The value's name in a run's ``PanelRunInputs.values``; unique in the
-            panel.
+        key: The value's name in a run's ``PanelRunInputs.values``, or a
+            post-processor's ``ProcessorInputs.values``; unique in the panel
+            or the post-processor.
         label: The words beside the control.
         options: The options, in the order they are shown; each once.
         default: The option chosen when the panel is drawn; one of
             ``options``.
+        kind: ``ControlKind.CHOICE``, whatever the control holds; never given.
     """
 
     key: str
     label: str
     options: tuple[str, ...]
     default: str
+    kind: ControlKind = field(default=ControlKind.CHOICE, init=False)
 
     def __post_init__(self) -> None:
         _refuse_fields_of_another_type(self)
 
 
-@api_fields('key', 'label', 'integer', 'hint')
+@api_fields('key', 'label', 'integer', 'hint', 'default', 'kind')
 @dataclass(frozen=True)
 class NumberField:
-    """A box a person types a number in: a run is handed the number, or None for an empty box.
+    """A box a person types a number in: a run is handed the number.
+
+    A box with a ``default`` needs a number: emptied, it is refused as
+    holding none. A box with none may be left empty, and the run is handed
+    None.
 
     Attributes:
-        key: The value's name in a run's ``PanelRunInputs.values``; unique in the
-            panel.
+        key: The value's name in a run's ``PanelRunInputs.values``, or a
+            post-processor's ``ProcessorInputs.values``; unique in the panel
+            or the post-processor.
         label: The words beside the box, which a refusal of its text names.
         integer: True for a box that takes a whole number (an ``int``);
             False for a decimal (a ``float``).
         hint: The words shown in the empty box; '' for none.
+        default: The number in the box when it is drawn, a whole one for an
+            ``integer`` box; None for a box that starts empty and may stay so.
+        kind: ``ControlKind.NUMBER``, whatever the control holds; never given.
     """
 
     key: str
     label: str
     integer: bool = False
     hint: str = ''
+    default: int | float | None = None
+    kind: ControlKind = field(default=ControlKind.NUMBER, init=False)
 
     def __post_init__(self) -> None:
         _refuse_fields_of_another_type(self)
 
 
-@api_fields('key', 'label', 'hint')
+@api_fields('key', 'label', 'hint', 'kind')
 @dataclass(frozen=True)
 class TextField:
     """A box a person types text in: a run is handed the text, surrounding spaces stripped.
 
     Attributes:
-        key: The value's name in a run's ``PanelRunInputs.values``; unique in the
-            panel.
+        key: The value's name in a run's ``PanelRunInputs.values``, or a
+            post-processor's ``ProcessorInputs.values``; unique in the panel
+            or the post-processor.
         label: The words beside the box.
         hint: The words shown in the empty box; '' for none.
+        kind: ``ControlKind.TEXT``, whatever the control holds; never given.
     """
 
     key: str
     label: str
     hint: str = ''
+    kind: ControlKind = field(default=ControlKind.TEXT, init=False)
 
     def __post_init__(self) -> None:
         _refuse_fields_of_another_type(self)
 
 
-@api_fields('key', 'label', 'default')
+@api_fields('key', 'label', 'default', 'kind')
 @dataclass(frozen=True)
 class Check:
     """A checkbox: a run is handed True or False.
 
     Attributes:
-        key: The value's name in a run's ``PanelRunInputs.values``; unique in the
-            panel.
+        key: The value's name in a run's ``PanelRunInputs.values``, or a
+            post-processor's ``ProcessorInputs.values``; unique in the panel
+            or the post-processor.
         label: The words beside the box.
         default: Whether it is checked when the panel is drawn.
+        kind: ``ControlKind.CHECKBOX``, whatever the control holds; never given.
     """
 
     key: str
     label: str
     default: bool = False
+    kind: ControlKind = field(default=ControlKind.CHECKBOX, init=False)
 
     def __post_init__(self) -> None:
         _refuse_fields_of_another_type(self)
@@ -246,8 +281,9 @@ class Panel:
 
     Checked when it is registered: a key or run name that is empty or used
     twice in the panel, a tab or a ``Folded`` with no controls, a ``Folded``
-    inside a ``Folded``, and a choice that lists an option twice or does not
-    offer its default are refused then, never when it is drawn.
+    inside a ``Folded``, a choice that lists an option twice or does not
+    offer its default, and a number box whose default is not a number of its
+    kind are refused then, never when it is drawn.
 
     Attributes:
         title: The panel's title, as the window names it.
@@ -395,28 +431,47 @@ def description_refused(panel: Panel) -> tuple[str, str] | None:
                 return 'folded_empty', f'The Folded "{control.title}" holds no control.'
             if any(isinstance(c, Folded) for c in control.controls):
                 return 'folded_in_folded', f'"{control.title}" holds a Folded; a Folded holds none.'
-        for control in controls_in(tab.controls):
-            if not isinstance(control, (*_VALUED, Facts, RunButton)):
-                return 'not_a_control', f'{control!r} is not one of the control kinds.'
-            name = control.name if isinstance(control, RunButton) else getattr(control, 'key', None)
-            if name is None:
-                continue
-            if not name:
-                return 'key_empty', f'"{control.label}" has an empty key or run name.'
-            if name in names:
-                return 'key_taken', f'"{name}" names two of the panel\'s controls.'
-            names.add(name)
-            if not isinstance(control, Choice):
-                continue
-            if len(set(control.options)) != len(control.options):
-                return 'option_repeated', (
-                    f'"{control.label}" lists an option twice: {control.options}.'
-                )
-            if control.default not in control.options:
-                return 'default_not_offered', (
-                    f'"{control.label}" offers {control.options}; its default '
-                    f'{control.default!r} is not one.'
-                )
+        refused = controls_refused(controls_in(tab.controls), (*_VALUED, Facts, RunButton), names)
+        if refused is not None:
+            return refused
+    return None
+
+
+def controls_refused(
+    controls: Iterable[Control], kinds: tuple[type, ...], names: set[str]
+) -> tuple[str, str] | None:
+    """Why ``controls`` cannot be registered together, as ``(reason, words)``; None when they can.
+
+    The one judge of a control, for a panel's tab and a post-processor
+    alike. ``kinds`` are the control kinds taken there. ``names`` holds the
+    keys and run names already used in the same description, and gains
+    these controls'.
+    """
+    for control in controls:
+        if not isinstance(control, kinds):
+            return 'not_a_control', f'{control!r} is not one of the control kinds taken here.'
+        name = control.name if isinstance(control, RunButton) else getattr(control, 'key', None)
+        if name is None:
+            continue
+        if not name:
+            return 'key_empty', f'"{control.label}" has an empty key or run name.'
+        if name in names:
+            return 'key_taken', f'"{name}" names two of the controls.'
+        names.add(name)
+        if isinstance(control, NumberField) and control.default is not None:
+            try:
+                _number_of(control, control.default)
+            except ArgumentRefusedError as refused:
+                return 'default_not_a_number', f'The default of a number box: {refused}'
+        if not isinstance(control, Choice):
+            continue
+        if len(set(control.options)) != len(control.options):
+            return 'option_repeated', f'"{control.label}" lists an option twice: {control.options}.'
+        if control.default not in control.options:
+            return 'default_not_offered', (
+                f'"{control.label}" offers {control.options}; its default '
+                f'{control.default!r} is not one.'
+            )
     return None
 
 
@@ -438,28 +493,32 @@ def run_button_in(panel: Panel, run_name: str) -> tuple[Tab, RunButton]:
     )
 
 
-def checked_values(tab: Tab, values: Mapping[str, PanelValue]) -> dict[str, PanelValue]:
-    """``values`` checked against ``tab``'s controls: each key's value as its run is handed it.
+def checked_values(
+    controls: tuple[Control, ...], values: Mapping[str, PanelValue]
+) -> dict[str, PanelValue]:
+    """``values`` checked against ``controls``, a tab's or a post-processor's: each key's value as the plugin is handed it.
 
-    A key not given is its control's default: a choice's and a checkbox's
-    own, an empty number box's None, an empty text box's ''. A number box is
-    given its text, as a window holds it, or a number, as a script has it.
+    A key not given is its control's default: a choice's, a checkbox's and
+    a number box's own, None for a number box with none, an empty text
+    box's ''. A number box is given its text, as a window holds it, or a
+    number, as a script has it.
 
     Raises:
         ArgumentRefusedError: ``'not_a_number'``, a number box's text spells
-            no number of its kind, naming the box by its label;
+            no number of its kind, or is empty where the box has a default,
+            naming the box by its label;
             ``'not_offered'``, a choice not among its options, a checkbox
-            given other than True or False, or a key no control of the tab
-            holds; ``'wrong_kind'``, a text box given other than text.
+            given other than True or False, or a key none of the
+            controls holds; ``'wrong_kind'``, a text box given other than text.
     """
-    controls = {c.key: c for c in controls_in(tab.controls) if isinstance(c, _VALUED)}
+    valued = {c.key: c for c in controls_in(controls) if isinstance(c, _VALUED)}
     for key in values:
-        if key not in controls:
+        if key not in valued:
             raise ArgumentRefusedError(
-                'not_offered', argument='a key of values', value=key, offered=tuple(controls)
+                'not_offered', argument='a key of values', value=key, offered=tuple(valued)
             )
     checked: dict[str, PanelValue] = {}
-    for key, control in controls.items():
+    for key, control in valued.items():
         given = values.get(key)
         if isinstance(control, Choice):
             value = control.default if given is None else given
@@ -474,7 +533,7 @@ def checked_values(tab: Tab, values: Mapping[str, PanelValue]) -> dict[str, Pane
                     'not_offered', argument=control.label, value=value, offered=(True, False)
                 )
         elif isinstance(control, NumberField):
-            value = _number_of(control, given)
+            value = _number_of(control, values.get(key, control.default))
         else:
             value = '' if given is None else given
             if not isinstance(value, str):
@@ -489,7 +548,10 @@ def checked_values(tab: Tab, values: Mapping[str, PanelValue]) -> dict[str, Pane
 def _number_of(box: NumberField, given: PanelValue) -> int | float | None:
     """A number box's value: its text read, or a number a script handed, judged by the box's kind."""
     if given is None or isinstance(given, str):
-        return typed_number(given or '', box.label, integer=box.integer)
+        typed = typed_number(given or '', box.label, integer=box.integer)
+        if typed is None and box.default is not None:
+            raise ArgumentRefusedError('not_a_number', argument=box.label, value=given or '')
+        return typed
     if not is_finite_number(given) or (box.integer and not is_integer_number(given)):
         raise ArgumentRefusedError('not_a_number', argument=box.label, value=given)
     return int(given) if box.integer else float(given)
@@ -502,6 +564,38 @@ def _number_of(box: NumberField, given: PanelValue) -> int | float | None:
 # Every question a run asks has its own number, across every panel, so an
 # answer names the one question it answers.
 _question_ids = itertools.count(1)
+
+
+class ProgressFigures:
+    """The progress figures one call of a plugin's code gives: a bad one never ends the call.
+
+    The one judge of a figure, for a panel's run and a post-processor
+    alike. The first bad one is reported as the plugin's failure, for
+    ``hook``, and no later one: the plugin's health is never trimmed, and a
+    call may report its progress for hours. ``failed`` is
+    ``PluginRegistry.record_runtime_error``.
+    """
+
+    def __init__(self, plugin_name: str, hook: str, failed: Callable[..., None]) -> None:
+        self._plugin_name = plugin_name
+        self._hook = hook
+        self._failed = failed
+        self._lock = threading.Lock()
+        self._told = False
+
+    def is_good(self, percent: object) -> bool:
+        """Whether ``percent`` is a finite number from 0 to 100; the first that is not is reported."""
+        if is_finite_number(percent) and 0 <= percent <= 100:
+            return True
+        with self._lock:
+            tell, self._told = not self._told, True
+        if tell:
+            self._failed(
+                self._plugin_name,
+                self._hook,
+                detail=f'its run gave {percent!r} as its progress, not a number from 0 to 100',
+            )
+        return False
 
 
 class LiveRun:
@@ -532,7 +626,7 @@ class LiveRun:
         self.button = button
         self._tell = tell
         self._call = call
-        self._failed = failed
+        self._figures = ProgressFigures(plugin_name, 'progress', failed)
         self._changed = threading.Condition()
         self.stop_asked = False
         self.closing = False
@@ -541,7 +635,6 @@ class LiveRun:
         self._answer: bool | None = None
         self.progress_pct: float | None = None
         self.status = ''
-        self._bad_progress_told = False
         # Set by the run's task as it ends; None when it never ran.
         self.end: PanelRunEnd | None = None
         self.result: PanelRunResult | None = None
@@ -614,23 +707,13 @@ class LiveRun:
         return True
 
     def progress(self, percent: float, status: str | None) -> None:
-        good = is_finite_number(percent) and 0 <= percent <= 100
+        good = self._figures.is_good(percent)
         with self._changed:
             if good:
                 self.progress_pct = percent
             if status is not None:
                 self.status = status
-            # Once a run: the plugin's health is never trimmed, and a run may
-            # report its progress for hours.
-            tell_bad = not good and not self._bad_progress_told
-            self._bad_progress_told = self._bad_progress_told or tell_bad
         self._tell(self.plugin_name)
-        if tell_bad:
-            self._failed(
-                self.plugin_name,
-                'progress',
-                detail=f'its run gave {percent!r} as its progress, not a number from 0 to 100',
-            )
 
 
 @api_fields('values')
@@ -641,7 +724,7 @@ class PanelRunInputs:
         values: Each control of the run button's own tab by its key, those
             under a ``Folded`` included, with its checked value: a choice's
             option, a number box's ``int``, ``float`` or None for an empty
-            box, a text box's text and a checkbox's bool.
+            box that has no default, a text box's text and a checkbox's bool.
     """
 
     values: dict[str, PanelValue]

@@ -4,8 +4,6 @@ docstring records both of Basler's range warnings."""
 
 from __future__ import annotations
 
-from unittest.mock import PropertyMock
-
 import pytest
 from pypylon import genicam
 
@@ -45,8 +43,8 @@ class TestPylonDltlClampAndDocWarnings:
 
     def _camera_with_dltl_range(self, lo=1000, hi=5000):
         cam = _bare_pylon_camera()
-        cam.active.DeviceLinkThroughputLimit.Min = lo
-        cam.active.DeviceLinkThroughputLimit.Max = hi
+        cam.active.DeviceLinkThroughputLimit.GetMin.return_value = lo
+        cam.active.DeviceLinkThroughputLimit.GetMax.return_value = hi
         return cam
 
     def _set_dltl(self, caplog, cam, value_bps):
@@ -81,8 +79,8 @@ class TestPylonDltlClampAndDocWarnings:
         """The range is a read the write needs: a value cannot be clamped to
         a range not read, so a failed read raises and nothing is written."""
         cam = _bare_pylon_camera()
-        type(cam.active.DeviceLinkThroughputLimit).Min = PropertyMock(
-            side_effect=genicam.RuntimeException('no node')
+        cam.active.DeviceLinkThroughputLimit.GetMin.side_effect = genicam.RuntimeException(
+            'no node'
         )
         with pytest.raises(CameraReadFailedError, match='no node'):
             self._set_dltl(caplog, cam, 12345)

@@ -62,7 +62,15 @@ SHOTS = REPO / 'qt' / '_shots'
 
 # What the Kivy window needs beside what make_installation links: its own
 # package and the files the launch reads, as the simulator recipe links them.
-_KIVY_LINKED = ('tools', 'scripts', 'firmware', 'docs', 'tests', 'requirements-dev.txt')
+_KIVY_LINKED = (
+    'ui',
+    'tools',
+    'scripts',
+    'firmware',
+    'docs',
+    'tests',
+    'requirements-dev.txt',
+)
 _KIVY_COPIED = ('lumaviewpro.py',)
 
 CONDITIONS = {

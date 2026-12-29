@@ -20,6 +20,7 @@ import pytest
 
 from _lumascope.drivers.registry import (
     DeclinedDriver,
+    DriverDeclinedError,
     DriverFallback,
     DriverNotLiveError,
     DriverRegistry,
@@ -745,18 +746,20 @@ class TestAKindWithNoNullDriverThatFindsNothing:
         class Alpha:
             found = False
 
-        @reg.decline('gamma', 'pyusb is not installed', person_words='Reinstall LumaViewPro.')
+        gamma = DeclinedDriver('gamma', 'pyusb is not installed', 'Reinstall LumaViewPro.')
+
+        @reg.register('gamma', priority=80)
         class Gamma:
-            pass
+            def __init__(self):
+                raise DriverDeclinedError(gamma)
 
         with pytest.raises(_NoLiveDriverError) as caught:
             reg.create('auto')
 
         assert caught.value.fallback.cause == 'not_detected'
-        assert caught.value.fallback.declined == (
-            DeclinedDriver('gamma', 'pyusb is not installed', 'Reinstall LumaViewPro.'),
-        )
-        assert 'gamma' not in reg.registered_names()
+        assert caught.value.fallback.tried == ('Alpha',)
+        assert caught.value.fallback.declined == (gamma,)
+        assert reg.availability_line().endswith('declined gamma: pyusb is not installed')
 
 
 def _a_driver_whose_check_raises(check: str, released: list[str]) -> type:

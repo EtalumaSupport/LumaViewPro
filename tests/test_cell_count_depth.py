@@ -51,33 +51,16 @@ def _write_plain_tiff(path, value, significant_bits):
 
 
 def _capture_depth(post):
-    """Replace the leaf process_image with a recorder; return the capture dict."""
+    """Record the depth the leaf ``denoise`` is handed, the count itself real; return the capture dict."""
     captured = {}
 
-    def fake_process_image(
-        image,
-        settings,
-        significant_bits=16,
-        pixels_per_um=None,
-        include_images=None,
-        *,
-        baked,
-        color,
-    ):
-        captured['significant_bits'] = significant_bits
-        return (
-            {'filtered_contours': np.zeros((8, 8, 3), dtype=np.uint8)},
-            {
-                'summary': {
-                    'num_regions': 0,
-                    'total_object_area_px2': 0.0,
-                    'total_object_area_um2': None,
-                    'total_object_intensity': 0.0,
-                }
-            },
-        )
+    real = post._cell_count.denoise
 
-    post._cell_count.process_image = fake_process_image
+    def recorded(image, significant_bits, **kwargs):
+        captured['significant_bits'] = significant_bits
+        return real(image, significant_bits, **kwargs)
+
+    post._cell_count.denoise = recorded
     return captured
 
 
