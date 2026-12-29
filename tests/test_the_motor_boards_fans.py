@@ -22,6 +22,7 @@ from _lumascope.modules.exceptions import (
     FanAbsentNotice,
     FanOffNotice,
     HardwareCommandRefusedError,
+    SessionClosingError,
 )
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_parts import Board, Part
@@ -365,3 +366,24 @@ def test_the_sessions_shutdown_ends_a_running_fan_watch(tmp_path):
 
     assert watch.result(timeout=0) is None
     assert scheduler.callbacks == []
+
+
+@pytest.mark.slow
+@pytest.mark.firmware_tier
+def test_a_fan_watch_asked_for_as_the_session_closes_is_refused_and_starts_nothing(tmp_path):
+    """The first read answers while the close finishes the session's work and
+    the watch is asked for after the timers went down: refused as anything
+    asked of a closing session is, with nothing left scheduled."""
+    session = _session(tmp_path)
+    scheduler = _ticked(session)
+    heard = []
+
+    def the_close_overtakes_the_read(state):
+        heard.append(state.pwm_fan_pct)
+        session.shutdown()
+
+    with pytest.raises(SessionClosingError) as refused:
+        session.start_fan_watch(the_close_overtakes_the_read)
+
+    assert refused.value.reason == 'session_closing'
+    assert (heard, scheduler.callbacks) == ([100], [])

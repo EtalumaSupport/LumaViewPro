@@ -228,7 +228,8 @@ tachometer once a second, so a count read just after a set is from before
 the fan settled: a caller in the process that shows the fans calls the
 session's `start_fan_watch(listener)`, which reads now and once a second
 after until its operation is stopped, and a REST client polls `read_fans()`.
-A watch whose read fails reports it once and ends with it. Both fans pulse one
+A watch whose read fails reports it once and ends with it. One asked for
+as the session closes is refused `'session_closing'`. Both fans pulse one
 tachometer line: with both fitted (`capabilities.tachometer_shared`) the
 count is neither fan's speed, and says only whether pulses arrive. `set_on_off_fan(speed)`
 and `set_pwm_fan_pct(pct)` set a fan and store the choice, which every

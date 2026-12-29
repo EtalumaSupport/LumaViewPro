@@ -4333,6 +4333,7 @@ Operation[None]: The watch: `stop()` ends it, settled with None; ended by a fail
 **Raises**
 
 - `HardwareCommandRefusedError`: `'scope_disconnected'` after the scope's shutdown; `'not_connected'` or `'axis_absent'`, no motor controller; `'not_on_this_scope'`, a controller whose firmware drives no fan; `'fans_not_known'`, the controller did not state its fans. Nothing was started.
+- `SessionClosingError`: `'session_closing'`, the session's close has begun. The first read may have reached `listener`; nothing was started.
 - `BoardNoReplyError`: `'board_no_reply'`, the first read was not answered. Nothing was started.
 - `BoardPortFailedError`: `'board_port_failed'`, the port to the board failed or is not open. Nothing was started.
 - `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the first answer could not be read. Nothing was started.
@@ -4345,6 +4346,7 @@ Operation[None]: The watch: `stop()` ends it, settled with None; ended by a fail
 - [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
 - [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
 - [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.start_go_to_bookmark"></a>
 ### `ScopeSession.start_go_to_bookmark`

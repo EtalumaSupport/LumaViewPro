@@ -1001,8 +1001,12 @@ class ScopeSession:
             )
         self._scheduler = scheduler
         # The fan watches running now: each removes itself as it ends, and
-        # the teardown stops the rest before the scheduler goes down.
+        # the teardown stops the rest. The lock makes a watch's ask of the
+        # lifecycle and its joining one step against the teardown's shutdown
+        # of the scheduler, so no watch is started on a scheduler gone down
+        # or left out of the teardown's stop.
         self._fan_watches: set[_FanWatch] = set()
+        self._fan_watches_lock = threading.Lock()
         # The one store for "metrics are running"; _start_metrics and
         # _stop_metrics are its only writers, each under the lock. The start
         # runs on the diagnostics lane, which the close does not wait for, so
@@ -2324,6 +2328,9 @@ class ScopeSession:
                 no motor controller; ``'not_on_this_scope'``, a controller
                 whose firmware drives no fan; ``'fans_not_known'``, the
                 controller did not state its fans. Nothing was started.
+            SessionClosingError: ``'session_closing'``, the session's close
+                has begun. The first read may have reached ``listener``;
+                nothing was started.
             BoardNoReplyError: ``'board_no_reply'``, the first read was not
                 answered. Nothing was started.
             BoardPortFailedError: ``'board_port_failed'``, the port to the
@@ -2335,8 +2342,10 @@ class ScopeSession:
         """
         read = self.scope.motion.read_fans
         listener(read())
-        watch = _FanWatch(read, listener, self._scheduler, self._fan_watches.discard)
-        self._fan_watches.add(watch)
+        with self._fan_watches_lock:
+            self._refuse_once_closing('start_fan_watch')
+            watch = _FanWatch(read, listener, self._scheduler, self._fan_watches.discard)
+            self._fan_watches.add(watch)
         return watch.operation
 
     def _run_went_idle(self) -> None:
@@ -9447,11 +9456,14 @@ class ScopeSession:
         # nothing the request protected is still under way.
         self._keep_awake.release()
         # The session's timers end first: a live health check outliving the
-        # session would fire into torn-down state. A fan watch is stopped
-        # before them, so its operation settles rather than waiting forever.
-        for watch in list(self._fan_watches):
+        # session would fire into torn-down state. Then each fan watch is
+        # stopped, so its operation settles rather than waiting forever;
+        # outside the lock, since a stop waits for a listener's call to end.
+        with self._fan_watches_lock:
+            self._scheduler.shutdown()
+            watches = list(self._fan_watches)
+        for watch in watches:
             watch.stop()
-        self._scheduler.shutdown()
         if self.autofocus_thread is not None:
             self.autofocus_thread.stop(timeout=2.0)
         if self.io_executor.worker_alive and self.io_executor.accepts_work():
