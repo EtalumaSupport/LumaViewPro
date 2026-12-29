@@ -17,6 +17,7 @@ import pytest
 from _lumascope.modules import settings_init
 from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.scope_session import ObjectiveQuestionChanged, ScopeSession
+from _lumascope.modules.sequential_io_executor import IOTask
 from tests.scope_fakes import drain_objective_question
 from tests.settings_fixtures import complete_settings
 
@@ -167,6 +168,31 @@ class TestEachChangeIsToldOnce:
         session.select_labware('384 well microplate')
         drain_objective_question(session)
         assert len(heard.answers) == 1, heard.answers
+
+    def test_only_a_change_of_who_holds_the_scope_asks_again_not_work_that_never_held_it(
+        self, sessions
+    ):
+        # An ask left queued is work the session names as in flight, so the
+        # end of a plugin run would leave more work behind it.
+        session = _started(_new_turret_install(sessions))
+        worker = session.executor_bundle.objective_question_executor
+        held, let_go = threading.Event(), threading.Event()
+
+        def hold():
+            held.set()
+            let_go.wait(30)
+
+        worker.submit(IOTask(action=hold), 'hold')
+        try:
+            assert held.wait(30)
+            with pytest.warns(FutureWarning), session.plugin_run_in_flight():
+                pass
+            assert worker.queue_size() == 0, 'a plugin run took nothing, so nothing is asked'
+            with calling(Caller.REST):
+                session.take_control('plate reader')
+            assert worker.queue_size() > 0, 'a control session withholds the question'
+        finally:
+            let_go.set()
 
     def test_a_home_withholds_the_question_and_its_end_tells_it_again(self, sessions):
         session = _started(_new_turret_install(sessions))

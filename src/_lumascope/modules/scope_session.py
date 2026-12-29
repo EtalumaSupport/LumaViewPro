@@ -1133,6 +1133,9 @@ class ScopeSession:
         # the person lit in between. Forgotten at every run transition, so
         # the first click after a run previews whatever the run left.
         self._last_step_gone_to: tuple | None = None
+        # The scope was taken, let go or changed by its holder since the
+        # objective question was last asked again for it: the next tell asks.
+        self._objective_ask_owed = False
         # Held by one go-to-step from its refusals to the camera's channel,
         # across its motion lane and LED board's lane halves, so a second
         # cannot interleave with it. Taken by no lane worker.
@@ -1163,7 +1166,7 @@ class ScopeSession:
         # run or recording taken for that session, whoever ends it.
         self._activity_claim = ActivityClaim(
             on_transition=self.notify_run_state,
-            on_change=self._forget_the_last_step,
+            on_change=self._scope_changed_hands,
             on_control_ended=self._stop_the_work_taken_for,
         )
         # The device lanes ask the claim before running work, so while a run,
@@ -2467,9 +2470,15 @@ class ScopeSession:
             held.release()
         self._activity_claim.announce()
 
-    def _forget_the_last_step(self) -> None:
-        """The scope was taken, let go or changed by its holder: the next go-to-step is a first visit."""
+    def _scope_changed_hands(self) -> None:
+        """The scope was taken, let go or changed by its holder.
+
+        The next go-to-step is a first visit, and the objective question is
+        owed another ask. The ask itself waits for the tell: this runs under
+        whatever lock the announcing thread holds, so it only stores.
+        """
         self._last_step_gone_to = None
+        self._objective_ask_owed = True
 
     def _panel_run_changed(self, state: 'PanelRunState') -> None:
         """Tell the status listeners once a panel has no run live: it ended, or its start was refused."""
@@ -2487,8 +2496,12 @@ class ScopeSession:
 
         notifications.tell_listeners(list(self._run_state_listeners), category='Run State')
         # A grant or release, of an activity or a control session, can
-        # withhold the question or free it.
-        self._ask_objective_question_again()
+        # withhold the question or free it; the end of work that never held
+        # the scope cannot. Cleared before the ask, so a change made
+        # meanwhile is asked by its own tell.
+        if self._objective_ask_owed:
+            self._objective_ask_owed = False
+            self._ask_objective_question_again()
 
     @api(in_process=True, event=Notification)
     def add_outcome_listener(self, listener: Callable[['Notification'], None]) -> None:
