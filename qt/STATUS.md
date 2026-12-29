@@ -155,8 +155,6 @@ Most used first:
    Log box per channel (Qt has one for all); the "step" record when a
    person goes to a step.
 6. **Engineering mode:** the reduced preview for slow GPUs.
-7. **A walk driver** for the Qt window, as `ui/walk.py` is for Kivy's. No
-   person sees it.
 
 ### Waits on the API
 

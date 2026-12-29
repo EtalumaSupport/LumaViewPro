@@ -174,6 +174,10 @@ class _Hold(QObject):
     def _is_live(self, widget: QWidget) -> bool:
         return any(_within(widget, control) for control in self.live)
 
+    def takes_input(self, widget: QWidget) -> bool:
+        top = self.top()
+        return top is None or _within(widget, top) or self._is_live(widget)
+
     def _places_a_live(self, widget: QWidget) -> bool:
         return isinstance(widget, BoxLayer) or any(
             _within(control, widget) for control in self.live
@@ -288,6 +292,11 @@ def holds(box: QWidget) -> bool:
     a window when its window modality is set.
     """
     return _held(box) and not box.isWindow()
+
+
+def takes_input(widget: QWidget) -> bool:
+    """Whether a press on ``widget`` reaches it now: no box holds the window, or it is in the box on top or kept live."""
+    return _hold is None or _hold.takes_input(widget)
 
 
 def held_by() -> QWidget | None:

@@ -24,6 +24,8 @@ import cv2
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+# What Kivy's launcher says its driver needs.
+_NEEDS = ('pytest', 'the development requirements: pip install -r requirements-dev.txt')
 
 pytestmark = pytest.mark.skipif(
     sys.platform.startswith('linux') and not __import__('os').environ.get('DISPLAY'),
@@ -947,7 +949,7 @@ def test_the_flag_is_refused_and_taken_out_of_argv(tmp_path, args, simulate, say
         '--other',
     ]
     with pytest.raises(WalkFileError, match=__import__('re').escape(says)):
-        take_walk_flag(argv, simulate=simulate)
+        take_walk_flag(argv, simulate=simulate, needs=_NEEDS)
     assert argv == ['lumaviewpro.py', '--other']
 
 
@@ -957,9 +959,9 @@ def test_the_flag_gives_the_walk_and_leaves_argv_for_kivy(tmp_path):
     walk = tmp_path / 'walk.json'
     walk.write_text(json.dumps([{'do': 'quit'}]))
     argv = ['lumaviewpro.py', f'--walk={walk}']
-    assert take_walk_flag(argv, simulate=True) == (walk.resolve(), [{'do': 'quit'}])
+    assert take_walk_flag(argv, simulate=True, needs=_NEEDS) == (walk.resolve(), [{'do': 'quit'}])
     assert argv == ['lumaviewpro.py']
-    assert take_walk_flag(argv, simulate=True) is None
+    assert take_walk_flag(argv, simulate=True, needs=_NEEDS) is None
 
 
 def test_a_walk_that_injects_nothing_is_taken_for_a_real_scope(tmp_path):
@@ -968,7 +970,7 @@ def test_a_walk_that_injects_nothing_is_taken_for_a_real_scope(tmp_path):
     walk = tmp_path / 'walk.json'
     walk.write_text(json.dumps([{'do': 'press', 'path': 'Panel/btn'}, {'do': 'quit'}]))
     argv = ['lumaviewpro.py', f'--walk={walk}']
-    assert take_walk_flag(argv, simulate=False) == (
+    assert take_walk_flag(argv, simulate=False, needs=_NEEDS) == (
         walk.resolve(),
         [{'do': 'press', 'path': 'Panel/btn'}, {'do': 'quit'}],
     )
@@ -989,7 +991,8 @@ def test_a_walk_without_the_development_requirements_is_refused_before_kivy(tmp_
             "import sys; sys.modules['pytest'] = None; "
             'from _lumascope.modules.walk_file import WalkFileError, take_walk_flag\n'
             'try:\n'
-            f'    take_walk_flag(["lumaviewpro.py", "--walk={walk}"], simulate=True)\n'
+            f'    argv = ["lumaviewpro.py", "--walk={walk}"]\n'
+            f'    take_walk_flag(argv, simulate=True, needs={_NEEDS})\n'
             'except WalkFileError as e:\n'
             '    print(e)',
         ],

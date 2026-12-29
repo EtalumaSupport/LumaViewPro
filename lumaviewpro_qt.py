@@ -17,7 +17,8 @@ Automation flags, for a check or a benchmark with no person at the screen:
 the live view's figures there as JSON. ``--background`` runs the window as
 macOS's background app, for a check with a person working at the Mac: the
 launch takes nobody's focus and the window stays behind theirs
-(``qt.background``).
+(``qt.background``). ``--walk=FILE`` performs the file's steps on the window
+once the start has finished (``qt.walk``).
 """
 
 import os
@@ -52,15 +53,17 @@ preload_camera_sdks()
 import argparse  # noqa: E402
 import json  # noqa: E402
 import pathlib  # noqa: E402
+import time  # noqa: E402
 
 
 def _arguments(argv: list[str]):
-    """The window's flags, and the simulated scope its ``--sim-*`` flags name (None for a real scope)."""
+    """The window's flags, the simulated scope its ``--sim-*`` flags name (None for a real scope), and the walk ``--walk`` names (None without one)."""
     from _lumascope.modules.sim_launch import (
         SIM_LAUNCH_FLAGS,
         SimLaunchFlagError,
         take_simulated_scope,
     )
+    from _lumascope.modules.walk_file import take_walk_flag
 
     parser = argparse.ArgumentParser(
         prog='lumaviewpro_qt.py',
@@ -69,7 +72,8 @@ def _arguments(argv: list[str]):
         # --simulate, which the shared --sim-* parse reads first.
         allow_abbrev=False,
         epilog='with --simulate: '
-        + ', '.join(f'--{flag.name}={flag.usage}' for flag in SIM_LAUNCH_FLAGS),
+        + ', '.join(f'--{flag.name}={flag.usage}' for flag in SIM_LAUNCH_FLAGS)
+        + '; --walk=FILE performs the steps in FILE on the window once it has started',
     )
     parser.add_argument('--simulate', action='store_true', help='drive the simulated scope')
     parser.add_argument(
@@ -112,13 +116,24 @@ def _arguments(argv: list[str]):
         simulated = take_simulated_scope(argv, simulate='--simulate' in argv)
     except SimLaunchFlagError as error:
         sys.exit(str(error))
+    try:
+        walk = take_walk_flag(
+            argv,
+            simulate='--simulate' in argv,
+            needs=(
+                'PySide6.QtTest',
+                "PySide6's QtTest module, which this installation does not hold",
+            ),
+        )
+    except (OSError, ValueError) as error:
+        sys.exit(f'--walk=<file>: {error}')
     arguments = parser.parse_args(argv)
     # Each acts only in the automatic close's run, so alone it would do nothing.
     if arguments.quit_after is None:
         for flag in ('light', 'show_panel', 'screenshot', 'stats'):
             if getattr(arguments, flag):
                 parser.error(f'--{flag.replace("_", "-")} acts only with --quit-after')
-    return arguments, simulated
+    return arguments, simulated, walk
 
 
 def _finish_automatically(host, arguments: argparse.Namespace) -> None:
@@ -187,7 +202,8 @@ def _tell_before_the_window(title: str, body: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    arguments, simulated = _arguments(argv)
+    launched_s = time.monotonic()
+    arguments, simulated, walk = _arguments(argv)
 
     # LumaViewPro owns this process: the logging, its crash hooks with it,
     # start before anything below can write a record or raise.
@@ -219,6 +235,13 @@ def main(argv: list[str]) -> int:
     import _lumascope.modules.lvp_lock as lvp_lock
 
     instance_lock = lvp_lock.take_instance_lock(installation_path)
+    # Nobody is there to close a box that says why there is no window.
+    from _lumascope.modules.walk_file import unattended
+
+    nobody_watches = walk is not None and unattended(walk[1])
+    if instance_lock is None and nobody_watches:
+        logger.warning(f'[WALK      ] {walk[0]}: not started: another copy is running')
+        return 1
     if instance_lock is None:
         # Kivy's refusal, in its window and words, so a second launch looks
         # the same whichever window the first copy is.
@@ -294,11 +317,18 @@ def main(argv: list[str]) -> int:
     except OpenGlNotAvailableError as no_opengl:
         # Before the window exists: logged once, then told in a box of its own.
         notifications.report_outcome(no_opengl, solicited=False, category='Host')
-        _tell_before_the_window(no_opengl.title, str(no_opengl))
+        if nobody_watches:
+            logger.warning(f'[WALK      ] {walk[0]}: not started: {no_opengl.title}')
+        else:
+            _tell_before_the_window(no_opengl.title, str(no_opengl))
         instance_lock.close()
         return 1
     if arguments.quit_after is not None:
         _finish_automatically(host, arguments)
+    if walk is not None:
+        from qt.walk import perform_when_started
+
+        perform_when_started(host, walk, launched_s=launched_s, stop_dir=pathlib.Path(log_dir))
     # Every call the Qt main thread makes is the GUI's, bring-up's start with
     # them; the threads the GUI hands work to are stamped where it hands it
     # (gui_request, start_window_bring_up).

@@ -71,7 +71,16 @@ if __name__ == '__main__':
     from _lumascope.modules.walk_file import take_walk_flag
 
     try:
-        walk = take_walk_flag(sys.argv, simulate=simulate_mode)
+        # The driver's touches are kivy.tests' UnitTestTouch, whose module
+        # imports pytest, which only requirements-dev.txt installs.
+        walk = take_walk_flag(
+            sys.argv,
+            simulate=simulate_mode,
+            needs=(
+                'pytest',
+                'the development requirements: pip install -r requirements-dev.txt',
+            ),
+        )
     except (OSError, ValueError) as _walk_error:
         sys.exit(f'--walk=<file>: {_walk_error}')
 

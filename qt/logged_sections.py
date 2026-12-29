@@ -45,6 +45,7 @@ class LoggedSections(QToolBox):
         self._log_group = log_group
         self._page = page
         self._sections: list[Section] = []
+        self._headers: list[QAbstractButton] = []
         self._choosing = False
         self.currentChanged.connect(self._changed)
         for section in sections:
@@ -67,6 +68,7 @@ class LoggedSections(QToolBox):
             # has just made is the one with no name yet.
             if not header.accessibleIdentifier():
                 name_control(header, f'{self._log_group}_{section.log_item}')
+                self._headers.append(header)
         self._draw_triangles()
 
     def _draw_triangles(self) -> None:
@@ -80,6 +82,10 @@ class LoggedSections(QToolBox):
     @property
     def sections(self) -> list[Section]:
         return list(self._sections)
+
+    def is_open(self, header: QAbstractButton) -> bool:
+        """Whether the section ``header`` heads is the open one."""
+        return self._headers.index(header) == self.currentIndex()
 
     def choose(self, title: str) -> bool:
         """Open the section titled ``title``, as the app chooses, unrecorded; False when none has that title."""

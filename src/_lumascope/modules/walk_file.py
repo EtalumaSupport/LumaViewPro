@@ -1,10 +1,10 @@
 """A walk file: the steps ``--walk`` performs, read and checked whole.
 
-Read in ``lumaviewpro.py`` beside ``--simulate``, before Kivy is imported, so
-a malformed walk stops the launch before anything starts; hence no GUI
+Read beside ``--simulate`` by each GUI's launcher, before its window starts,
+so a malformed walk stops the launch before anything does; hence no GUI
 toolkit is imported here, and the reader sits below the GUI, where every
-GUI's driver reads the same script. Kivy's driver, which performs the
-steps, is ``ui.walk``.
+GUI's driver reads the same script. The drivers, which perform the steps,
+are ``qt.walk`` and ``ui.walk``.
 
 A walk is a JSON list of steps, each an object with ``do`` naming the action
 and the keys that action takes. Any step may carry ``settle_s`` (seconds to
@@ -61,16 +61,24 @@ class WalkFileError(Refusal, ValueError):
     title = 'Walk File Refused'
 
 
-def take_walk_flag(argv: list[str], *, simulate: bool) -> tuple[pathlib.Path, list[dict]] | None:
+def take_walk_flag(
+    argv: list[str], *, simulate: bool, needs: tuple[str, str]
+) -> tuple[pathlib.Path, list[dict]] | None:
     """The walk ``--walk=<file>`` names, as (its resolved path, its steps).
 
     Every ``--walk=`` argument is removed from ``argv`` first, refused or
     not, because Kivy exits on a flag it does not know. None when none is given.
 
+    Args:
+        argv: The launch's arguments.
+        simulate: Whether the launch is on the simulator.
+        needs: The module the launcher's driver cannot run without, and what
+            a launch without it is told it needs.
+
     Raises:
         WalkFileError: given more than once, a walk with an ``inject`` step
             without ``simulate`` (a real scope presents no simulator
-            faults), or without the development requirements.
+            faults), or without the module ``needs`` names.
         OSError, ValueError: from ``read_walk``.
     """
     flags = [arg for arg in argv if arg.startswith('--walk=')]
@@ -80,13 +88,10 @@ def take_walk_flag(argv: list[str], *, simulate: bool) -> tuple[pathlib.Path, li
         return None
     if len(flags) > 1:
         raise WalkFileError('give --walk once')
-    # The driver's touches are kivy.tests' UnitTestTouch, whose module imports
-    # pytest, which only requirements-dev.txt installs. Looked up, not imported,
-    # so the flag is still read before Kivy.
-    if importlib.util.find_spec('pytest') is None:
-        raise WalkFileError(
-            '--walk needs the development requirements: pip install -r requirements-dev.txt'
-        )
+    # Looked up, not imported, so the flag is still read before Kivy.
+    module, told = needs
+    if importlib.util.find_spec(module) is None:
+        raise WalkFileError(f'--walk needs {told}')
     path = pathlib.Path(flags[0].split('=', 1)[1]).resolve()
     steps = read_walk(path)
     # Refused at launch, not at the step: on a real scope the walk would
