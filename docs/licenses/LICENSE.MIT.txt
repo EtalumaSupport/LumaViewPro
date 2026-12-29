@@ -3,7 +3,6 @@ MIT License (SPDX: MIT)
 The following third-party components bundled with LumaViewPro are distributed
 under the MIT License:
 
-  - Kivy (https://kivy.org/)
   - platformdirs (https://github.com/platformdirs/platformdirs)
   - Brotli (https://github.com/google/brotli) — bundled via imagecodecs wheel
   - pytest (development only)

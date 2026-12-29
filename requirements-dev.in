@@ -7,6 +7,11 @@
 # The build file includes requirements.in and names PyInstaller.
 -r requirements-build.in
 
+# The Kivy window (lumaviewpro.py, ui/), which the developers still start and
+# the suite still tests. No user's install and no installer has it: the
+# product is the Qt window.
+Kivy>=2.3.1
+
 # The lock makes CI run what local verification ran; the development
 # environment is installed from requirements-dev.txt like CI's.
 pytest>=9.0.2

@@ -775,7 +775,7 @@ def log_environment_banner(
     place a support bundle gets them.
 
     Logs git hash, the process ID, run time, host/OS, Python interpreter +
-    version, Kivy, the camera-SDK lines and the driver lines, so a support bundle identifies
+    version, Kivy in the window that runs it, the camera-SDK lines and the driver lines, so a support bundle identifies
     the exact environment that produced the log. The PID ties the banner to
     its process: every process that starts its log files writes to the same
     log, and the CPU profiler finds the build it profiles by it.
@@ -901,13 +901,10 @@ def log_environment_banner(
     except Exception as e:
         logger.info(f'[LVP Main  ] OS: unavailable ({e})')
     logger.info(f'[LVP Main  ] Python: {_sys.version.split()[0]} ({_sys.executable})')
-    # Kivy's version is read from a Kivy this process already runs, never
-    # imported for the line: every host writes this banner, and a REST
-    # server, a script or a probe drives the scope without the UI.
+    # The developers' Kivy window alone runs Kivy; its version is read from
+    # the module that window loaded, and no other host has the line.
     _kivy = _sys.modules.get('kivy')
-    if _kivy is None:
-        logger.info('[LVP Main  ] Kivy: not loaded by this process')
-    else:
+    if _kivy is not None:
         logger.info(f'[LVP Main  ] Kivy: {getattr(_kivy, "__version__", "unknown")}')
 
     # Camera SDKs -- log both the Python binding version AND the

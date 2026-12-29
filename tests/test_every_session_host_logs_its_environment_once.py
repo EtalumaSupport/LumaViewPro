@@ -75,7 +75,7 @@ def test_two_sessions_in_one_process_log_one_banner_from_the_script_root(tmp_pat
     # A host without the UI writes the banner too, and the banner must not
     # load the UI for it.
     assert not heard['kivy'], 'writing the banner imported Kivy into a headless process'
-    assert '[LVP Main  ] Kivy: not loaded by this process' in lines
+    assert not [line for line in lines if line.startswith('[LVP Main  ] Kivy:')]
 
 
 # Every level is open before the drivers import: a record a level check drops

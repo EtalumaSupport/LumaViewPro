@@ -61,9 +61,8 @@ have both; Enter takes the newest), makes `venv`, and installs the packages.
 On Linux it installs system packages with `sudo`, so it asks your password,
 and it uses `python3`, which must itself be 3.12 or 3.13 (Ubuntu 24.04 to
 25.10, Fedora 40 to 42; later releases ship Python 3.14, which the script
-refuses). Lines beginning `Ignoring` (`ids-peak...`,
-`kivy-deps-...`, `pywin32`) are expected: those packages are for another
-platform. It ends with
+refuses). Lines beginning `Ignoring` (`ids-peak...`, `pywin32`) are
+expected: those packages are for another platform. It ends with
 `LumaViewPro installation complete!`. After an update, a new ZIP or a
 `git pull`, run the script again: a LumaViewPro whose packages are not the
 ones `requirements.txt` pins refuses to start and says so. Run again where
