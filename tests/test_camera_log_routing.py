@@ -1,101 +1,106 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Regression test: camera-driver warning/error/exception sites route to
-the camera log (not the parent lvp_logger).
+"""Which log a camera driver's line goes to is one rule, held in one place.
 
-Background -- `src/_lumascope/drivers/pyloncamera.py`, `src/_lumascope/drivers/camera.py`, and
-`src/_lumascope/drivers/idscamera.py` all `from _lumascope.lib.log_helpers import logger`. That bare
-`logger` is the main logger (name `lvp_logger`), whose handlers
-include the main log + errors log but NOT `camera_file_handler`. The
-dedicated `_cam_log` alias (`_lumascope.lib.log_helpers.camera_logger`, name
-`LVP.camera`) propagates to camera.log + errors.log.
-
-Before this fix, ~180 `logger.warning/error/exception` call sites in
-the three driver files routed camera failures away from camera.log,
-defeating the dedicated log's purpose. The canonical exemplar is
-`src/_lumascope/modules/autofocus_runner.py:24` which uses
-`_af_log = logging.getLogger('LVP.autofocus')`.
-
-This test is AST-based against the source files so it survives
-whitespace / argument changes and runs without hardware. It catches
-any future reintroduction of bare `logger.warning|error|exception(`
-in the three driver files.
-
-`logger.info(` and `logger.debug(` are intentionally NOT covered --
-state transitions belong in the main log per the src/_lumascope/lvp_logger.py
-docstring + Rule 5.
+Every line goes to ``camera.log``. What the camera is or has become (its
+identity, a connect, a configuration) and every fault also go to the main log,
+a fault to the errors log besides; the per-command traffic and the debug lines
+stay in ``camera.log``. ``CameraLinesForTheMainLog`` holds the rule, so a
+driver chooses no file: it writes to the camera logger alone. The rule was a
+choice at each call, and the IDS driver's connect was missing from
+``camera.log`` and its faults from the main log.
 """
 
 from __future__ import annotations
 
 import ast
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from tests.ast_seams import parse_module
+from tests.bench_results import launched_from, linked_checkout
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DRIVER_FILES = (
-    REPO_ROOT / 'src/_lumascope/drivers' / 'pyloncamera.py',
-    REPO_ROOT / 'src/_lumascope/drivers' / 'camera.py',
-    REPO_ROOT / 'src/_lumascope/drivers' / 'idscamera.py',
-    REPO_ROOT / 'src/_lumascope/drivers' / 'named_node_camera.py',
-)
-BANNED_LEVELS = ('warning', 'error', 'exception')
+_DRIVERS = 'src/_lumascope/drivers'
 
 
-def _find_banned_logger_calls(source: str) -> list[tuple[int, str]]:
-    """Return list of (line_number, level) for every bare `logger.<level>(...)`
-    call in the source where level is in BANNED_LEVELS.
-
-    Bare means the receiver identifier is exactly `logger` (not
-    `self.logger`, not `something_logger`). Matches the actual
-    `from _lumascope.lib.log_helpers import logger` import shape.
-    """
-    tree = ast.parse(source)
-    hits: list[tuple[int, str]] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        if not isinstance(func, ast.Attribute):
-            continue
-        receiver = func.value
-        if not isinstance(receiver, ast.Name):
-            continue
-        if receiver.id != 'logger':
-            continue
-        if func.attr in BANNED_LEVELS:
-            hits.append((node.lineno, func.attr))
-    return hits
+def _camera_driver_code():
+    """Each camera driver's name and code: its module, or its class where the module holds more."""
+    for name in (
+        'camera.py',
+        'camera_profiles.py',
+        'idscamera.py',
+        'named_node_camera.py',
+        'pyloncamera.py',
+        'simulated_camera.py',
+    ):
+        yield name, parse_module(f'{_DRIVERS}/{name}')
+    # The module also holds the USB connection and the LED driver.
+    fx2 = parse_module(f'{_DRIVERS}/fx2driver.py')
+    (camera,) = (n for n in fx2.body if isinstance(n, ast.ClassDef) and n.name == 'FX2Camera')
+    yield 'fx2driver.py FX2Camera', camera
 
 
-@pytest.mark.parametrize('driver_path', DRIVER_FILES, ids=lambda p: p.name)
-def test_camera_driver_routes_warning_error_exception_to_cam_log(driver_path):
-    """No bare `logger.warning|error|exception(` sites may remain in the
-    camera driver files. They must route through `_cam_log` so failures
-    land in camera.log (plus errors.log via the shared handler)."""
-    source = driver_path.read_text()
-    hits = _find_banned_logger_calls(source)
-    assert hits == [], (
-        f'{driver_path.name} contains {len(hits)} bare logger.<level>(...) '
-        f'sites that should route through _cam_log instead: {hits[:10]}'
+def _main_logger_uses(tree: ast.AST) -> list[int]:
+    return [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == 'logger']
+
+
+def test_a_camera_driver_never_writes_to_the_main_logger_itself():
+    offenders = [
+        f'{name}:{line}' for name, tree in _camera_driver_code() for line in _main_logger_uses(tree)
+    ]
+    assert not offenders, (
+        'log through log_camera_event (an event) or camera_logger (a command, a fault):\n'
+        + '\n'.join(offenders)
     )
 
 
-def test_camera_driver_modules_define_cam_log_alias():
-    """Each driver module must bind `_cam_log` at module scope so the
-    routed call sites resolve. Defensive against a future commit
-    removing the alias without removing its users."""
-    import importlib
+def test_the_guard_sees_a_line_written_to_the_main_logger():
+    assert _main_logger_uses(ast.parse("def f():\n    logger.info('x')\n")) == [2]
 
-    for module_name in (
-        '_lumascope.drivers.pyloncamera',
-        '_lumascope.drivers.camera',
-        '_lumascope.drivers.idscamera',
-        '_lumascope.drivers.named_node_camera',
-    ):
-        module = importlib.import_module(module_name)
-        assert getattr(module, '_cam_log', None) is not None, (
-            f'{module_name} is missing the _cam_log alias but contains '
-            f'_cam_log.* call sites. Add the alias to keep the routing intact.'
-        )
+
+_LINES = """
+import sys
+import _lumascope.modules.settings_init as settings_init
+settings_init.load_debug_setting = lambda directory: False
+from _lumascope import lvp_logger
+getattr(lvp_logger, sys.argv[1])()
+from _lumascope.lib.log_helpers import camera_logger, log_camera_event
+camera_logger.info('a command')
+log_camera_event('an %s', 'event')
+camera_logger.warning('a warning')
+camera_logger.error('an error')
+import logging
+logging.shutdown()
+print(lvp_logger.log_dir)
+"""
+
+
+@pytest.mark.parametrize('start', ['start_program_logging', 'start_session_logging'])
+def test_events_and_faults_reach_both_logs_once_and_a_command_the_camera_log(tmp_path, start):
+    """In a LumaViewPro program and in an integrator's process, which hang the
+    main log on different loggers."""
+    folder = linked_checkout(tmp_path)
+    script = tmp_path / 'camera_lines.py'
+    script.write_text(_LINES)
+    ran = subprocess.run(
+        [sys.executable, str(script), start],
+        cwd=str(folder),
+        env=launched_from(folder),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert ran.returncode == 0, ran.stderr[-2000:]
+    log_dir = Path(ran.stdout.splitlines()[-1])
+    lines = ('a command', 'an event', 'a warning', 'an error')
+    held = {
+        name: [(log_dir / name).read_text(encoding='utf-8').count(line) for line in lines]
+        for name in ('camera.log', 'lumaviewpro.log', 'lumaviewpro_errors.log')
+    }
+    assert held == {
+        'camera.log': [1, 1, 1, 1],
+        'lumaviewpro.log': [0, 1, 1, 1],
+        'lumaviewpro_errors.log': [0, 0, 1, 1],
+    }

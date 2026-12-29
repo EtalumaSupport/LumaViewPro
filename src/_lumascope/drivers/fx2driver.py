@@ -102,7 +102,7 @@ import usb1
 from _lumascope.lib.build_files import build_root
 from _lumascope.lib.lumascope_error import INTERNAL_FAULT_SENTENCE, Fault, RefusalCause
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
-from _lumascope.lib.log_helpers import logger
+from _lumascope.lib.log_helpers import log_camera_event, logger
 from _lumascope.lib.log_helpers import VERBOSE
 
 from _lumascope.drivers import libusb_windows
@@ -2693,7 +2693,7 @@ class FX2Camera(Camera):
                     else _FX2Connection.get()
                 )
             except _FX2AbsentError as e:
-                logger.debug('[FX2 Cam   ] %s', e)
+                _cam_log.debug('[FX2 Cam   ] %s', e)
                 return False
         # Before the first transfer, so a device gone during bring-up is
         # this camera's removal too.
@@ -2714,7 +2714,7 @@ class FX2Camera(Camera):
             raise CameraSetupFailedError(
                 f'FX2 camera found, its set-up failed: {type(e).__name__}: {e}'
             ) from e
-        logger.info('[FX2 Cam   ] connected: %s', self.model_name)
+        log_camera_event('[FX2 Cam   ] connected: %s', self.model_name)
         return True
 
     def _disconnect(self) -> bool:
@@ -2725,7 +2725,7 @@ class FX2Camera(Camera):
             # the disconnect goes on.
             _cam_log.warning('fx2 stop_grabbing during disconnect: %s; continuing', e)
         self._active = None
-        logger.info('[FX2 Cam   ] disconnected')
+        log_camera_event('[FX2 Cam   ] disconnected')
         return True
 
     # One second, deliberately: as long as these units need, and no longer.
@@ -2824,7 +2824,7 @@ class FX2Camera(Camera):
                 f'The camera did not take its initial window during sensor init: {e}'
             ) from e
 
-        logger.info('[FX2 Cam   ] MT9P031 sensor initialized (reset, PLL, window)')
+        log_camera_event('[FX2 Cam   ] MT9P031 sensor initialized (reset, PLL, window)')
 
     def _program_pll(self, p1_divider: int) -> None:
         """Run the sensor from the PLL at ``p1_divider``, as DS p22-23 programs it.
@@ -2909,7 +2909,7 @@ class FX2Camera(Camera):
         s = self.stream_stats.summary()
         causes = '; '.join(f'{cause} x{n}' for cause, n in s['usb_failures'].items())
         causes = f' ({causes})' if causes else ''
-        logger.info(
+        log_camera_event(
             '[FX2 Cam   ] streaming stopped: %d frames in %.1fs (%.1f fps avg), '
             '%d partial, %d shifted, %d USB errors%s, %.1f MB total, '
             'delimiters %d missing / %d wrong',
@@ -3006,7 +3006,7 @@ class FX2Camera(Camera):
 
                     if not first_frame_logged:
                         first_frame_logged = True
-                        logger.info(
+                        log_camera_event(
                             '[FX2 Cam   ] first frame: %dx%d, stride=%d, %d bytes, mean=%.1f',
                             w,
                             h,
@@ -3023,7 +3023,7 @@ class FX2Camera(Camera):
             if not framing_reported and now - last_stored >= self.FRAMING_STALL_S:
                 framing_reported = True
                 shifted, partial = stats.rejected()
-                logger.warning(
+                _cam_log.warning(
                     '[FX2 Cam   ] no frame stored for %.0f s while bytes keep arriving: '
                     '%d shifted and %d partial frames discarded, window %dx%d',
                     now - last_stored,
@@ -3037,7 +3037,7 @@ class FX2Camera(Camera):
             if self.STATS_LOG_INTERVAL > 0 and (now - last_stats_log) >= self.STATS_LOG_INTERVAL:
                 last_stats_log = now
                 s = stats.summary()
-                logger.info(
+                log_camera_event(
                     '[FX2 Cam   ] stream: %.1f fps (avg %.2f), '
                     '%d good / %d partial / %d shifted, '
                     '%.1f MB/s, %d errors, delimiters %d missing / %d wrong',
@@ -3067,12 +3067,12 @@ class FX2Camera(Camera):
         """
         self._handle_device_lost()
         if ended.gone:
-            logger.warning(
+            _cam_log.warning(
                 '[FX2 Cam   ] the FX2 was unplugged (%s); replug it and restart LumaViewPro',
                 ended.reason,
             )
         else:
-            logger.warning(
+            _cam_log.warning(
                 '[FX2 Cam   ] the FX2 stopped streaming and did not recover (%s); '
                 'restart LumaViewPro',
                 ended.reason,
@@ -3141,7 +3141,7 @@ class FX2Camera(Camera):
             # The window fields mutate only after all five writes land, so a
             # failed apply never lets get_frame_size() report geometry the
             # sensor never took.
-            logger.error(
+            _cam_log.error(
                 '[FX2 Cam   ] set_frame_size(%dx%d) register write failed: %s: %s '
                 '(sensor window may be partially applied until the next '
                 'successful set_frame_size)',
@@ -3167,7 +3167,7 @@ class FX2Camera(Camera):
         # now misaligned and would desync the frame parser.
         self._fx2.stream.flush()
 
-        logger.info(
+        log_camera_event(
             '[FX2 Cam   ] window %dx%d (sensor %dx%d, row_start=%d, col_start=%d)',
             w,
             h,

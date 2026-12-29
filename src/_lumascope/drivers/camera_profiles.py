@@ -86,7 +86,7 @@ import pathlib
 from dataclasses import dataclass, field, replace
 
 from _lumascope.lib.build_files import build_root
-from _lumascope.lib.log_helpers import logger
+from _lumascope.lib.log_helpers import camera_logger as _cam_log
 
 
 @dataclass
@@ -404,7 +404,7 @@ def lookup_profile(model_name: str | None) -> CameraProfile:
             result.model_name = model_name  # Use the actual full model name
             return result
 
-    logger.warning(f'[CAM Prof  ] No profile found for model: {model_name}, using defaults')
+    _cam_log.warning(f'[CAM Prof  ] No profile found for model: {model_name}, using defaults')
 
     result = copy.deepcopy(_DEFAULT)
     result.model_name = model_name

@@ -15,7 +15,7 @@ import numpy as np
 
 from _lumascope.lib import profile_trace
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
-from _lumascope.lib.log_helpers import log_to, logger
+from _lumascope.lib.log_helpers import log_camera_event
 from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.lib.sum_depth import summed_significant_bits
@@ -1993,11 +1993,8 @@ class Camera(ABC):
             answer = self.read_node(name, 'device')
             if isinstance(answer, CameraNodeValue):
                 applied = unit(float(answer.value))
-                log_to(
-                    logger,
-                    _cam_log,
-                    level='debug',
-                    message=f'[CAM Class ] {name} set to {applied} (requested {unit(value)})',
+                _cam_log.debug(
+                    f'[CAM Class ] {name} set to {applied} (requested {unit(value)})',
                 )
                 return applied
         except CameraReadFailedError as e:
@@ -2023,7 +2020,7 @@ class Camera(ABC):
         try:
             answer = self.read_node(name, node_map)
         except CameraReadFailedError as e:
-            logger.debug(f'[CAM Class ] {name} not read before its write; writing: {e}')
+            _cam_log.debug(f'[CAM Class ] {name} not read before its write; writing: {e}')
             return None
         return answer.value if isinstance(answer, CameraNodeValue) else None
 
@@ -2061,7 +2058,7 @@ class Camera(ABC):
         try:
             in_effect = unit(float(held))
         except CameraReadFailedError as e:
-            logger.debug(f'[CAM Class ] {name} not known before its write; writing: {e}')
+            _cam_log.debug(f'[CAM Class ] {name} not known before its write; writing: {e}')
             return None
         if abs(in_effect - unit(value)) >= within:
             return None
@@ -2092,7 +2089,7 @@ class Camera(ABC):
         ``min_gain``, ``max_gain``).
         """
         self.profile = lookup_profile(self.model_name)
-        logger.info(
+        log_camera_event(
             f'[CAM Class ] Loaded profile: {self.profile.model_name} '
             f'(sensor={self.profile.sensor}, driver={self.profile.driver})'
         )

@@ -40,7 +40,7 @@ from _lumascope.drivers.exceptions import (
 from _lumascope.drivers.named_node_camera import NamedNodeCamera
 from _lumascope.drivers.registry import camera_registry
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
-from _lumascope.lib.log_helpers import FRAME_FAULT_QUIET_S, FaultBurst, log_to, logger
+from _lumascope.lib.log_helpers import FRAME_FAULT_QUIET_S, FaultBurst, log_camera_event
 from _lumascope.lib.log_helpers import VERBOSE
 
 from _lumascope.lib import profile_trace
@@ -70,31 +70,6 @@ def _log_safely(message: str, level: int = logging.WARNING) -> None:
         # If the logger itself fails there is no safer fallback from
         # a native callback context. The swallow stands.
         _ = None  # intentional no-op marker for the AST scan
-
-
-def _log_cam(level: str, message: str) -> None:
-    """Mirror a camera-relevant log entry to BOTH the main log AND camera.log.
-
-    Use for events that future debuggers will want to see in either file:
-    identity readback (serial, firmware, profile), connect / disconnect,
-    configuration changes (gain, exposure, frame size), TlFactory device
-    enumeration, MaxNumBuffer + StreamGrabber settings, GetArray failures
-    on the worker. High-volume per-frame SDK trace lines (Gain.SetValue,
-    ExposureTime.SetValue) stay on _cam_log directly -- those are
-    deliberately kept out of the main log to control noise.
-
-    Thin wrapper over ``_lumascope.lib.log_helpers.log_to`` so the same dual-write
-    pattern can be reused by motorboard / ledboard / idscamera once
-    they grow per-subsystem dedicated log files (motor.log / led.log /
-    ids.log). When that lands, drop this wrapper in favor of direct
-    ``log_to(logger, <subsystem>_log, ...)`` calls at the use sites.
-
-    Args:
-        level: 'info' / 'warning' / 'error' / 'debug' / 'exception'.
-        message: The full log message. Convention: include '[CAM Class ]'
-            prefix for grep-ability (matches the prefix in the main log).
-    """
-    log_to(logger, _cam_log, level=level, message=message)
 
 
 def pylon_versions() -> dict:
@@ -297,7 +272,7 @@ _PROFILE_NODE_VALUES = {
 class PylonCamera(NamedNodeCamera):
     def __init__(self, **kwargs):
         if os.getenv('PYLON_CAMEMU', None) is not None:
-            logger.info(
+            log_camera_event(
                 '[CAM Class ] PylonCamera.connect() detected request to use camera emulation'
             )
             self._use_camera_emulation = True
@@ -341,7 +316,7 @@ class PylonCamera(NamedNodeCamera):
             )
         else:
             self.profile.pixel_formats = list(supported)
-            logger.info(f'[CAM Class ] Supported PixelFormat entries: {list(supported)}')
+            log_camera_event(f'[CAM Class ] Supported PixelFormat entries: {list(supported)}')
 
         # Sensor pixel pitch (micrometers). Read live so the micron scale
         # bar and click-to-center distance are correct for ANY Basler body,
@@ -354,13 +329,13 @@ class PylonCamera(NamedNodeCamera):
         try:
             px_node = self._node('SensorPixelWidth')
             if px_node is None:
-                logger.info(
+                log_camera_event(
                     '[CAM Class ] SensorPixelWidth not offered by this camera; '
                     'pixel pitch left unset'
                 )
             else:
                 sensor_px_um = px_node.GetValue()
-                logger.info(f'[CAM Class ] SensorPixelWidth: {sensor_px_um:.4f} um')
+                log_camera_event(f'[CAM Class ] SensorPixelWidth: {sensor_px_um:.4f} um')
                 if sensor_px_um and sensor_px_um > 0 and not self.profile.sensor_pitch_um:
                     self.profile.sensor_pitch_um = float(sensor_px_um)
         except _PYLON_ERRORS as e:
@@ -405,7 +380,7 @@ class PylonCamera(NamedNodeCamera):
         self.profile.has_auto_exposure = auto_exposure
         self.profile.has_auto_gain = auto_gain
         self.profile.binning_sizes = binnings
-        logger.info(
+        log_camera_event(
             f'[CAM Class ] No profile names this camera; read from it: '
             f'auto gain {auto_gain}, auto exposure {auto_exposure}, binning sizes {binnings}'
         )
@@ -540,9 +515,9 @@ class PylonCamera(NamedNodeCamera):
                         'disconnect: the camera was not closed, so its device is '
                         'not destroyed; it is left to the process until LumaViewPro exits'
                     )
-                _log_cam('info', '[CAM Class ] Disconnected from Pylon camera')
+                log_camera_event('[CAM Class ] Disconnected from Pylon camera')
                 return True
-            _log_cam('info', '[CAM Class ] Pylon camera not connected')
+            log_camera_event('[CAM Class ] Pylon camera not connected')
             return False
         finally:
             self.active = None
@@ -669,7 +644,7 @@ class PylonCamera(NamedNodeCamera):
 
                 # Underrun: prominent marker, on its own log line.
                 if underrun_value is not None:
-                    logger.info(f'[INSTR UNDERRUN] {underrun_name}={underrun_value}')
+                    log_camera_event(f'[INSTR UNDERRUN] {underrun_name}={underrun_value}')
 
                 # Resync: prominent marker on positive delta. Per Basler
                 # doc stream-grabber-parameters.html, "A host
@@ -722,7 +697,7 @@ class PylonCamera(NamedNodeCamera):
                             f'(was {prev_temp_state!r})'
                         )
                     else:
-                        logger.info(
+                        log_camera_event(
                             f'[INSTR TEMP] TemperatureState={temp_state!r} '
                             f'(was {prev_temp_state!r})'
                         )
@@ -1199,18 +1174,17 @@ class PylonCamera(NamedNodeCamera):
             step = 'the device lookup'
             try:
                 _devs = pylon.TlFactory.GetInstance().EnumerateDevices()
-                _log_cam(
-                    'info',
+                log_camera_event(
                     f'[CAM Class ] pylon TlFactory.EnumerateDevices() returned '
                     f'{len(_devs)} device(s)',
                 )
                 for _i, _d in enumerate(_devs):
-                    _log_cam('info', f'[CAM Class ]   device[{_i}]: {describe_device_info(_d)}')
+                    log_camera_event(f'[CAM Class ]   device[{_i}]: {describe_device_info(_d)}')
             # Held broad: what EnumerateDevices raises on a host with no
             # Basler transport is unrecorded (the bench list).
             except Exception as _e_enum:  # noqa: BLE001 -- a hold, named above
-                _log_cam(
-                    'warning', f'[CAM Class ] pylon TlFactory.EnumerateDevices() failed: {_e_enum}'
+                _cam_log.warning(
+                    f'[CAM Class ] pylon TlFactory.EnumerateDevices() failed: {_e_enum}'
                 )
 
             if self._use_camera_emulation:
@@ -1319,7 +1293,7 @@ class PylonCamera(NamedNodeCamera):
             step = 'its post-open configuration'
             if camera.IsGrabbing():
                 self._timed_stop_grabbing(camera, 'post-Open')
-                _log_cam('info', '[CAM Class ] post-Open: stopped SDK auto-start grab (start gate)')
+                log_camera_event('[CAM Class ] post-Open: stopped SDK auto-start grab (start gate)')
 
             # The camera's identity. The model chooses its profile, so a model
             # the camera does not state or that cannot be read fails the
@@ -1340,32 +1314,31 @@ class PylonCamera(NamedNodeCamera):
             try:
                 nm = camera.GetNodeMap()
 
-                _log_cam('info', f'[CAM Class ] Pylon SDK version: {pylon_versions()["version"]}')
+                log_camera_event(f'[CAM Class ] Pylon SDK version: {pylon_versions()["version"]}')
 
                 # Transport + device class identify the kernel
                 # driver stack Pylon is routing through -- useful
                 # when the runtime SDK says one thing but Device
                 # Manager shows a stale WinUSB/USB3Vision driver.
                 try:
-                    _log_cam(
-                        'info',
+                    log_camera_event(
                         f'[CAM Class ] Transport: {dev_info.GetTLType()} '
                         f'/ DeviceClass: {dev_info.GetDeviceClass()}',
                     )
                 except _PYLON_ERRORS as e:
-                    _log_cam('info', f'[CAM Class ] TLType/DeviceClass unavailable: {e}')
+                    log_camera_event(f'[CAM Class ] TLType/DeviceClass unavailable: {e}')
 
-                _log_cam('info', f'[CAM Class ] Camera Serial Number: {self._device_serial}')
+                log_camera_event(f'[CAM Class ] Camera Serial Number: {self._device_serial}')
 
                 firmware_node = self._node_in(nm, 'DeviceFirmwareVersion')
                 if firmware_node is None:
-                    _log_cam(
-                        'info', '[CAM Class ] DeviceFirmwareVersion not offered by this camera'
+                    log_camera_event(
+                        '[CAM Class ] DeviceFirmwareVersion not offered by this camera'
                     )
                 else:
                     self._device_firmware = firmware_node.ToString()
-                    _log_cam(
-                        'info', f'[CAM Class ] Camera Firmware Version: {self._device_firmware}'
+                    log_camera_event(
+                        f'[CAM Class ] Camera Firmware Version: {self._device_firmware}'
                     )
 
                 # Current pixel format + resolution + binning drive
@@ -1382,18 +1355,16 @@ class PylonCamera(NamedNodeCamera):
                     h = _node_text('Height', '?')
                     bh = _node_text('BinningHorizontal', 1)
                     bv = _node_text('BinningVertical', 1)
-                    _log_cam(
-                        'info',
+                    log_camera_event(
                         f'[CAM Class ] Pixel format: {pix}, '
                         f'Resolution: {w}x{h}, Binning: {bh}x{bv}',
                     )
                 except _PYLON_ERRORS as e:
-                    _log_cam('info', f'[CAM Class ] Pixel/resolution/binning unavailable: {e}')
+                    log_camera_event(f'[CAM Class ] Pixel/resolution/binning unavailable: {e}')
 
                 temps = self.get_all_temperatures()
                 for name, temp in temps.items():
-                    _log_cam(
-                        'info',
+                    log_camera_event(
                         f'[CAM Class ] Camera {name} Temperature : {temp:.2f} degC',
                     )
 
@@ -1411,7 +1382,7 @@ class PylonCamera(NamedNodeCamera):
             # connect() returns CONFIGURED but NOT grabbing; the single
             # start fires later via open_and_start() (the start gate).
 
-            _log_cam('info', '[CAM Class ] Connected to Pylon camera')
+            log_camera_event('[CAM Class ] Connected to Pylon camera')
             return True
 
         except (HardwareError, TimeoutError, *_PYLON_ERRORS) as ex:
@@ -1723,8 +1694,7 @@ class PylonCamera(NamedNodeCamera):
         """
         self.write_node('MaxNumBuffer', _DEFAULT_MAX_NUM_BUFFER, 'instant_camera')
         actual = self._read_first_offered(('MaxNumBuffer',), 'instant_camera')
-        _log_cam(
-            'info',
+        log_camera_event(
             f'[CAM Class ] MaxNumBuffer cap applied: '
             f'requested={_DEFAULT_MAX_NUM_BUFFER} actual={actual}',
         )
@@ -1741,7 +1711,7 @@ class PylonCamera(NamedNodeCamera):
         """
         buffers = self._read_first_offered(('MaxNumBuffer',), 'instant_camera')
         depth = self.cam_image_handler._worker.fit_to_pool(buffers)
-        _log_cam('info', f'[CAM Class ] frame handoff holds {depth} of {buffers} buffers')
+        log_camera_event(f'[CAM Class ] frame handoff holds {depth} of {buffers} buffers')
 
     def _size_the_chunk_node_map_pool(self) -> None:
         """Pre-allocate the chunk node-map pool to match the buffer pool.
@@ -1760,7 +1730,7 @@ class PylonCamera(NamedNodeCamera):
         if self.write_node(
             'StaticChunkNodeMapPoolSize', buffers, 'instant_camera', if_present=True
         ):
-            _log_cam('info', f'[CAM Class ] StaticChunkNodeMapPoolSize set to {buffers}')
+            log_camera_event(f'[CAM Class ] StaticChunkNodeMapPoolSize set to {buffers}')
 
     def _pin_the_usb_transfer_size(self) -> None:
         """Pin ``MaxTransferSize`` at ``_DEFAULT_MAX_TRANSFER_SIZE``, before any grab.
@@ -1780,8 +1750,7 @@ class PylonCamera(NamedNodeCamera):
         ):
             return
         actual = self._read_first_offered(('MaxTransferSize',), 'stream')
-        _log_cam(
-            'info',
+        log_camera_event(
             f'[CAM Class ] MaxTransferSize applied: '
             f'requested={_DEFAULT_MAX_TRANSFER_SIZE} actual={actual}',
         )
@@ -1925,7 +1894,7 @@ class PylonCamera(NamedNodeCamera):
         if frame_id_chunk is not None:
             targets.append(frame_id_chunk)
         else:
-            logger.info(
+            log_camera_event(
                 f'[CAM Class ] no frame-identity chunk advertised '
                 f'(tried {self._FRAME_IDENTITY_CHUNK_CANDIDATES}); '
                 f'enabling Gain + ExposureTime only'
@@ -1999,7 +1968,7 @@ class PylonCamera(NamedNodeCamera):
                 node = self._node(node_name)
                 if node is not None:
                     self.timestamp_tick_frequency_hz = int(node.GetValue())
-                    logger.info(
+                    log_camera_event(
                         f'[CAM Class ] Timestamp tick frequency '
                         f'{self.timestamp_tick_frequency_hz} Hz ({node_name})'
                     )
@@ -2016,7 +1985,7 @@ class PylonCamera(NamedNodeCamera):
         # data-chunks doc states.
         if 'Usb' in transport or 'USB' in transport:
             self.timestamp_tick_frequency_hz = self._BASLER_USB3_DEFAULT_TICK_HZ
-            logger.info(
+            log_camera_event(
                 f'[CAM Class ] Timestamp tick frequency assumed '
                 f'{self._BASLER_USB3_DEFAULT_TICK_HZ} Hz (Basler USB3 default; '
                 f'no TickFrequency node)'
@@ -2232,14 +2201,14 @@ class PylonCamera(NamedNodeCamera):
             raise CameraWriteFailedError(
                 f'Binning {size} is not offered (1 to {self._MAX_BINNING}); nothing was written'
             )
-        logger.debug(f'[CAM Class ] Binning -> {size}')
+        _cam_log.debug(f'[CAM Class ] Binning -> {size}')
         _cam_log.info(f'pylon BinningVertical/Horizontal.SetValue({size}) Sum (geometry-realloc)')
         with self.update_camera_config():
             self.write_node('BinningVertical', size)
             self.write_node('BinningVerticalMode', 'Sum')
             self.write_node('BinningHorizontal', size)
             self.write_node('BinningHorizontalMode', 'Sum')
-        logger.debug(f'[CAM Class ] Binning set to {size}')
+        _cam_log.debug(f'[CAM Class ] Binning set to {size}')
 
     def set_conversion_gain_mode(self, mode: str) -> None:
         """Set the sensor conversion gain mode.
@@ -2672,7 +2641,7 @@ class PylonCamera(NamedNodeCamera):
             self.write_node('Height', height)
             self.write_node('BslCenterX', self.RUN)
             self.write_node('BslCenterY', self.RUN)
-        _log_cam('info', f'[CAM Class ] Frame size set to {width}x{height}')
+        log_camera_event(f'[CAM Class ] Frame size set to {width}x{height}')
 
     def get_max_frame_size(self) -> dict:
         """Return sensor-driven max frame dims; {} when not connected.
@@ -2870,7 +2839,7 @@ class PylonCamera(NamedNodeCamera):
             self._write_auto_modes('Continuous', 'Continuous')
         else:
             self._write_auto_modes('Off', 'Off')
-        _log_cam('info', f'[CAM Class ] Auto gain {"enabled" if state else "disabled"}')
+        log_camera_event(f'[CAM Class ] Auto gain {"enabled" if state else "disabled"}')
 
     def auto_gain_once(
         self,
@@ -2918,7 +2887,7 @@ class PylonCamera(NamedNodeCamera):
             self._write_auto_modes('Once', 'Once')
         else:
             self._write_auto_modes('Off', 'Off')
-        _log_cam('info', f'[CAM Class ] Auto gain once {"enabled" if state else "disabled"}')
+        log_camera_event(f'[CAM Class ] Auto gain once {"enabled" if state else "disabled"}')
 
     def auto_exposure_t(self, state: bool = True) -> None:
         """Enable or disable continuous auto-exposure.
@@ -2938,7 +2907,7 @@ class PylonCamera(NamedNodeCamera):
                 is not marked disconnected.
         """
         self._write_auto_modes(None, 'Continuous' if state else 'Off')
-        _log_cam('info', f'[CAM Class ] Auto exposure {"enabled" if state else "disabled"}')
+        log_camera_event(f'[CAM Class ] Auto exposure {"enabled" if state else "disabled"}')
 
     # Stream-grabber stat node names probed in read_diagnostic_snapshot.
     # All read defensively via _safe_node so missing nodes record
@@ -3479,7 +3448,7 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
                 threading.current_thread().name = 'PylonImageGrab'
 
             if self._parent._device_removed:
-                logger.debug(
+                _cam_log.debug(
                     '[CAM Class ] OnImageGrabbed called but device '
                     'already marked as removed, ignoring'
                 )
@@ -3487,7 +3456,9 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
                 return
 
             if self._parent.active is None:
-                logger.debug('[CAM Class ] OnImageGrabbed called but camera is inactive, ignoring')
+                _cam_log.debug(
+                    '[CAM Class ] OnImageGrabbed called but camera is inactive, ignoring'
+                )
                 self._parent._mark_disconnected()
                 _outcome = 'early_return_inactive'
                 return
@@ -3729,7 +3700,7 @@ class _PylonImageGrabWorker:
         )
         self._unread = FaultBurst(
             "the frame's read failed on worker",
-            lambda line: _log_cam('warning', f'[CAM Class ] {line}'),
+            lambda line: _cam_log.warning(f'[CAM Class ] {line}'),
             quiet_s=FRAME_FAULT_QUIET_S,
             clock=clock,
         )
@@ -4027,7 +3998,7 @@ class _PylonImageGrabWorker:
             # Stage A's early-return check and this classification: an
             # undocumented removal-time err_code would otherwise count
             # toward MAX_CONSECUTIVE_FAILURES.
-            logger.debug(
+            _cam_log.debug(
                 f'[CAM Class ] Grab canceled (SDK lifecycle, '
                 f'not a failure) err_code={err_code} desc={err_desc!r} '
                 f'device_removed={self._parent._device_removed}'

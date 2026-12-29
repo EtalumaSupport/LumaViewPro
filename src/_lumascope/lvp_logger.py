@@ -302,11 +302,6 @@ api_logger = logging.getLogger('LVP.api')
 gui_logger = logging.getLogger('LVP.gui_interactions')
 kivy_logger = logging.getLogger('kivy')
 
-# Re-exported from _lumascope.lib.log_helpers so callers can `from
-# _lumascope.lvp_logger import log_to` next to `logger` without learning a separate import
-# path.
-from _lumascope.lib.log_helpers import log_to  # noqa: F401  intentional re-export so callers can import log_to from lvp_logger
-
 
 class _MainLogFloor(logging.Filter):
     """LVP's records at the level its loggers allow; anyone else's from INFO up."""
@@ -460,16 +455,14 @@ def _open_the_files(*, take_root: bool) -> None:
     # behavior.
     # Under debug_mode it is the firehose for camera debugging: every
     # per-frame check, every SDK-call return value, every state transition.
-    # Main log stays uncluttered via propagate=False;
-    # the dual-write helper `_log_cam` in pyloncamera.py mirrors load-bearing
-    # events (identity, connect, GetArray failures) to both files.
+    # Main log stays uncluttered via propagate=False; the camera's events and
+    # faults are passed on to it, and through it the faults to the errors log.
     camera_logger.propagate = False  # Keep camera traffic out of the main log
 
     camera_file_handler = _rotating_handler(CAMERA_LOG_FILE, layout=TRACE_LAYOUT, delay=False)
     camera_file_handler.addFilter(ThreadPauseFilter())
     log_helpers.write_trace_log(camera_logger, camera_file_handler, held_lines=_HELD_LINES)
-    # Also send camera errors/warnings to the errors log
-    camera_logger.addHandler(error_file_handler)
+    camera_logger.addHandler(log_helpers.CameraLinesForTheMainLog())
 
     # Metrics log -- dedicated file for periodic runtime-health snapshots
     # (system metrics, handle/GC counts, buffer churn, frame-interval

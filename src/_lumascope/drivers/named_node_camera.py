@@ -30,7 +30,7 @@ from _lumascope.drivers.exceptions import (
     _PartAbsentError,
 )
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
-from _lumascope.lib.log_helpers import logger
+from _lumascope.lib.log_helpers import log_camera_event
 from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 
 
@@ -275,17 +275,17 @@ class NamedNodeCamera(Camera):
         try:
             gain = self._gain_range_db()
             if gain is None:
-                logger.info('[CAM Class ] Gain not offered by this camera')
+                log_camera_event('[CAM Class ] Gain not offered by this camera')
             else:
-                logger.info(f'[CAM Class ] Gain range: {gain[0]:.1f} - {gain[1]:.1f} dB')
+                log_camera_event(f'[CAM Class ] Gain range: {gain[0]:.1f} - {gain[1]:.1f} dB')
         except HardwareError as e:
             _cam_log.warning(f'[CAM Class ] Could not query gain range: {e}')
         try:
             exposure = self._exposure_range_ms()
             if exposure is None:
-                logger.info('[CAM Class ] ExposureTime not offered by this camera')
+                log_camera_event('[CAM Class ] ExposureTime not offered by this camera')
             else:
-                logger.info(
+                log_camera_event(
                     f'[CAM Class ] Exposure range: {exposure[0] * 1000:.0f} - '
                     f'{exposure[1] * 1000:.0f} us'
                 )

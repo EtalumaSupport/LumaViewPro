@@ -19,7 +19,7 @@ from typing import ClassVar
 import cv2
 import numpy as np
 
-from _lumascope.lib.log_helpers import logger
+from _lumascope.lib.log_helpers import log_camera_event
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.camera import (
     AutoGainProfile,
@@ -750,7 +750,7 @@ class SimulatedCamera(Camera):
                 injected node fault); connect() then releases it.
         """
         if not self._on_bus:
-            logger.info('[CAM Sim   ] No camera on the bus')
+            log_camera_event('[CAM Sim   ] No camera on the bus')
             return False
         with self._lock:
             self.active = True
@@ -775,9 +775,8 @@ class SimulatedCamera(Camera):
             # connect() returns CONFIGURED but NOT grabbing; the single
             # start fires later via open_and_start() (the start gate).
 
-            _cam_log.info(f'sim Connected: {self.model_name} ({self._device_serial})')
-            logger.info(f'[CAM Sim   ] Connected: {self.model_name} ({self._device_serial})')
-            logger.info(
+            log_camera_event(f'[CAM Sim   ] Connected: {self.model_name} ({self._device_serial})')
+            log_camera_event(
                 f'[SimCamera ] The simulated sample is in focus at Z {self._focal_z:.1f} um'
             )
             return True
@@ -794,8 +793,7 @@ class SimulatedCamera(Camera):
                 return False
             self._grabbing = False
             self.active = None
-            _cam_log.info('sim Disconnected')
-            logger.info('[CAM Sim   ] Disconnected')
+            log_camera_event('[CAM Sim   ] Disconnected')
         # Stop acquisition OUTSIDE self._lock (mirroring stop_grabbing): the
         # sensor thread starts and numbers frames under self._lock, so joining
         # it while holding that lock stalls the full join timeout whenever a
@@ -898,8 +896,7 @@ class SimulatedCamera(Camera):
                     'The camera stream did not start: simulated StartGrabbing refused'
                 )
             self._grabbing = True
-            _cam_log.info('sim start_grabbing')
-            logger.info('[CAM Sim   ] start_grabbing')
+            log_camera_event('[CAM Sim   ] start_grabbing')
         self._start_acquisition()
 
     def _stop_grabbing(self) -> None:
@@ -919,8 +916,7 @@ class SimulatedCamera(Camera):
         with self._lock:
             self._grabbing = False
             stall_s, self._next_stop_s = self._next_stop_s, 0.0
-            _cam_log.info('sim stop_grabbing')
-            logger.info('[CAM Sim   ] stop_grabbing')
+            log_camera_event('[CAM Sim   ] stop_grabbing')
         if stall_s > 0:
             time.sleep(stall_s)
         # The camera's stop alone is timed, never the joins of the simulator's
@@ -935,8 +931,7 @@ class SimulatedCamera(Camera):
         self._stop_acquisition()
         if answer == 'removed':
             self.leave_bus()
-        _cam_log.info('sim stop_grabbing refused (%s)', answer)
-        logger.info('[CAM Sim   ] stop_grabbing refused (%s)', answer)
+        log_camera_event('[CAM Sim   ] stop_grabbing refused (%s)', answer)
         raise CameraStreamStopFailedError(
             f'The camera stream did not stop: simulated StopGrabbing refused ({answer})'
         )
@@ -1023,10 +1018,10 @@ class SimulatedCamera(Camera):
             if left[0] <= 0:
                 vars(self).pop(setter, None)
             if answer == 'unreported':
-                logger.warning(f'[CAM Sim   ] {node} written; its read-back failed (simulated)')
+                _cam_log.warning(f'[CAM Sim   ] {node} written; its read-back failed (simulated)')
                 getattr(type(self), setter)(self, *args, **kwargs)
                 return None
-            logger.warning(f'[CAM Sim   ] {node} write refused ({answer}, simulated)')
+            _cam_log.warning(f'[CAM Sim   ] {node} write refused ({answer}, simulated)')
             if answer == 'removed':
                 self.leave_bus()
                 raise CameraWriteFailedError(
@@ -1130,7 +1125,7 @@ class SimulatedCamera(Camera):
         """
         start = host_clock.steady_ns() + round(stall.after_s * 1e9)
         self._held_window = (start, start + round(stall.for_s * 1e9))
-        logger.info(
+        log_camera_event(
             f'[CAM Sim   ] frames will stop in {stall.after_s:g} s for {stall.for_s:g} s '
             '(simulated stall)'
         )
@@ -1253,7 +1248,7 @@ class SimulatedCamera(Camera):
                 # on its own schedule when the stall ends.
                 if not stalled:
                     stalled = True
-                    logger.info('[CAM Sim   ] simulated stall: frames stopped')
+                    log_camera_event('[CAM Sim   ] simulated stall: frames stopped')
                 if stream.stop.wait(
                     min(self._frame_interval_s(self._exposure_us), (held[1] - now) / 1e9)
                 ):
@@ -1262,7 +1257,7 @@ class SimulatedCamera(Camera):
                 continue
             if stalled:
                 stalled = False
-                logger.info('[CAM Sim   ] simulated stall: frames resumed')
+                log_camera_event('[CAM Sim   ] simulated stall: frames resumed')
             # A start due is taken before a frame leaving: a frame leaves
             # after its successor starts, which ends its exposure.
             if now >= next_due:
@@ -1530,7 +1525,7 @@ class SimulatedCamera(Camera):
                 VERBOSE,
                 f'sim ExposureTime.SetValue({float(exposure_ms) * 1000.0:.0f}us) (={exposure_ms}ms)',
             )
-            logger.debug(f'[CAM Sim   ] Exposure set to {exposure_ms}ms')
+            _cam_log.debug(f'[CAM Sim   ] Exposure set to {exposure_ms}ms')
             return self._exposure_us
 
     def get_exposure_t(self) -> float:
@@ -2106,7 +2101,7 @@ class SimulatedCamera(Camera):
         else:
             # No specific pattern was asked for: the specimen.
             if pattern != 'specimen':
-                logger.warning(
+                _cam_log.warning(
                     f'[SimCamera ] Unknown test pattern {pattern!r} -- rendering the specimen field'
                 )
             step = self._drift_index % len(self._drift_steps)
@@ -2260,7 +2255,7 @@ class SimulatedCamera(Camera):
             if not self._auto_gain_enabled:
                 self._gain = float(value)
             _cam_log.log(VERBOSE, f'sim Gain.SetValue({float(value):.3f})')
-            logger.debug(f'[CAM Sim   ] Gain set to {value}')
+            _cam_log.debug(f'[CAM Sim   ] Gain set to {value}')
         return float(value)
 
     def _converged_gain(

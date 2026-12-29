@@ -23,7 +23,7 @@ from ids_peak import ids_peak_ipl_extension
 
 from _lumascope.lib import log_helpers
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
-from _lumascope.lib.log_helpers import FRAME_FAULT_QUIET_S, FaultBurst, logger
+from _lumascope.lib.log_helpers import FRAME_FAULT_QUIET_S, FaultBurst, log_camera_event
 from _lumascope.lib.real_numbers import is_integer_number
 
 from _lumascope.drivers.camera import (
@@ -216,7 +216,7 @@ def _ids_library_cleanup():
     global _ids_library_initialized
     if not _ids_library_initialized:
         return
-    logger.info(
+    log_camera_event(
         f'[CAM Class ] Closing the IDS library; past {_LIBRARY_CLOSE_BOUND_S:g} s the '
         'process is ended without it'
     )
@@ -227,7 +227,7 @@ def _ids_library_cleanup():
     except (RuntimeError, ValueError, io.UnsupportedOperation) as e:
         # No file the watchdog can write to: no stderr, a closed file, or a
         # stream with no descriptor.
-        logger.info(f'[CAM Class ] The IDS library closes unbounded: {e}')
+        log_camera_event(f'[CAM Class ] The IDS library closes unbounded: {e}')
     started = time.monotonic()
     try:
         # Taken under the watchdog, so a presence check's update the close
@@ -237,7 +237,7 @@ def _ids_library_cleanup():
             ids_peak.Library.Close()
     finally:
         faulthandler.cancel_dump_traceback_later()
-    logger.info(f'[CAM Class ] IDS library closed in {time.monotonic() - started:.3f} s')
+    log_camera_event(f'[CAM Class ] IDS library closed in {time.monotonic() - started:.3f} s')
 
 
 atexit.register(_ids_library_cleanup)
@@ -574,8 +574,8 @@ class IDSCamera(NamedNodeCamera):
             # symmetric, not from the opened Device which may format it
             # differently.
             self._device_serial = descriptor.SerialNumber()
-            logger.info(f'[CAM Class ] Camera Model: {self.model_name}')
-            logger.info(f'[CAM Class ] Camera Serial Number: {self._device_serial}')
+            log_camera_event(f'[CAM Class ] Camera Model: {self.model_name}')
+            log_camera_event(f'[CAM Class ] Camera Serial Number: {self._device_serial}')
             try:
                 firmware = self.read_node('DeviceFirmwareVersion', 'device')
             except CameraReadFailedError as e:
@@ -583,9 +583,11 @@ class IDSCamera(NamedNodeCamera):
             else:
                 if isinstance(firmware, CameraNodeValue):
                     self._device_firmware = firmware.value
-                    logger.info(f'[CAM Class ] Camera Firmware Version: {self._device_firmware}')
+                    log_camera_event(
+                        f'[CAM Class ] Camera Firmware Version: {self._device_firmware}'
+                    )
                 else:
-                    logger.info(
+                    log_camera_event(
                         f'[CAM Class ] DeviceFirmwareVersion not stated by this camera ({firmware})'
                     )
             step = 'its set-up'
@@ -600,7 +602,7 @@ class IDSCamera(NamedNodeCamera):
             self.init_camera_config()
             # connect() returns CONFIGURED but NOT grabbing; the single
             # start fires later via open_and_start() (the start gate).
-            logger.info('[CAM Class ] Connected to IDS camera')
+            log_camera_event('[CAM Class ] Connected to IDS camera')
             return True
 
         except (HardwareError, *_IDS_ERRORS) as ex:
@@ -658,7 +660,7 @@ class IDSCamera(NamedNodeCamera):
         # Recorded before the open attempt so a device that is found
         # but cannot be opened still leaves its identity in the log.
         for _i, _d in enumerate(devices):
-            logger.info(f'[CAM Class ]   device[{_i}]: {describe_device_descriptor(_d)}')
+            log_camera_event(f'[CAM Class ]   device[{_i}]: {describe_device_descriptor(_d)}')
         return descriptor
 
     def _open_device_with_retry(self, descriptor, refresh=None):
@@ -724,7 +726,7 @@ class IDSCamera(NamedNodeCamera):
             descriptor, _read_faulted = self._find_descriptor_by_serial(serial)
             return descriptor
         except _IDS_ERRORS as e:
-            logger.debug(f'[CAM Class ] descriptor refresh for open retry failed: {e}')
+            _cam_log.debug(f'[CAM Class ] descriptor refresh for open retry failed: {e}')
             return None
 
     def _disconnect(self) -> bool:
@@ -779,9 +781,9 @@ class IDSCamera(NamedNodeCamera):
                     f'threads quiesced={handler.threads_quiesced() if handler else None}'
                 )
                 # Library.Close() deferred to atexit -- don't call here
-                logger.info(f'[CAM Class ] Disconnected from IDS camera ({dropped})')
+                log_camera_event(f'[CAM Class ] Disconnected from IDS camera ({dropped})')
                 return True
-            logger.info('[CAM Class ] IDS camera not connected')
+            log_camera_event('[CAM Class ] IDS camera not connected')
             return False
         finally:
             # The handles are released on every path, a raise included, so a
@@ -826,7 +828,7 @@ class IDSCamera(NamedNodeCamera):
             self._device_lost_callback_handle = dm.RegisterDeviceLostCallback(
                 self._device_lost_callback
             )
-            logger.info('[CAM Class ] Registered DeviceLost callback')
+            log_camera_event('[CAM Class ] Registered DeviceLost callback')
         except _IDS_ERRORS as e:
             self._device_lost_callback = None
             self._device_lost_callback_handle = None
@@ -846,7 +848,7 @@ class IDSCamera(NamedNodeCamera):
             try:
                 dm.UnregisterDeviceLostCallback(handle)
             except _IDS_ERRORS as e:
-                logger.debug(f'[CAM Class ] DeviceLost unregister ignored: {e}')
+                _cam_log.debug(f'[CAM Class ] DeviceLost unregister ignored: {e}')
         self._device_lost_callback = None
         self._device_lost_callback_handle = None
 
@@ -916,7 +918,7 @@ class IDSCamera(NamedNodeCamera):
             try:
                 dm.SetDeviceUpdateTimeout(_PRESENCE_PROBE_UPDATE_TIMEOUT_MS)
             except _IDS_ERRORS as e:
-                logger.debug(
+                _cam_log.debug(
                     f'[CAM Class ] presence probe: SetDeviceUpdateTimeout unavailable: {e}'
                 )
             try:
@@ -941,7 +943,7 @@ class IDSCamera(NamedNodeCamera):
                     )
         except _IDS_ERRORS as e:
             # An Update/enumeration fault is not proof of removal; inconclusive.
-            logger.debug(f'[CAM Class ] presence probe inconclusive: {e}')
+            _cam_log.debug(f'[CAM Class ] presence probe inconclusive: {e}')
             return None
 
     def _check_presence(self) -> bool:
@@ -1005,7 +1007,7 @@ class IDSCamera(NamedNodeCamera):
                     return descriptor, read_faulted
             except _IDS_ERRORS as e:
                 read_faulted = True
-                logger.debug(f'[CAM Class ] descriptor read ignored: {e}')
+                _cam_log.debug(f'[CAM Class ] descriptor read ignored: {e}')
         return None, read_faulted
 
     # _schedule_async_teardown() inherited from Camera: IDS's own callbacks may
@@ -1482,7 +1484,7 @@ class IDSCamera(NamedNodeCamera):
             try:
                 self._select_gain(self._gain_selector)
             except HardwareError as e:
-                logger.debug(f'[CAM Class ] Could not pre-select GainSelector: {e}')
+                _cam_log.debug(f'[CAM Class ] Could not pre-select GainSelector: {e}')
 
         self._log_setting_ranges()
 
@@ -1501,11 +1503,13 @@ class IDSCamera(NamedNodeCamera):
             pitch = f'its read failed: {e}'
         if isinstance(pitch, CameraNodeValue):
             sensor_px_um = pitch.value
-            logger.info(f'[CAM Class ] SensorPixelWidth: {sensor_px_um:.4f} um')
+            log_camera_event(f'[CAM Class ] SensorPixelWidth: {sensor_px_um:.4f} um')
             if sensor_px_um and sensor_px_um > 0 and not self.profile.sensor_pitch_um:
                 self.profile.sensor_pitch_um = float(sensor_px_um)
         elif self.profile.sensor_pitch_um:
-            logger.info(f'[CAM Class ] SensorPixelWidth not read ({pitch}); the profile states it')
+            log_camera_event(
+                f'[CAM Class ] SensorPixelWidth not read ({pitch}); the profile states it'
+            )
         else:
             _cam_log.warning(
                 f'[CAM Class ] SensorPixelWidth not read ({pitch}); the pixel pitch is unknown'
@@ -1518,9 +1522,9 @@ class IDSCamera(NamedNodeCamera):
         if self._profile_is_generic:
             try:
                 self.profile.binning_sizes = self._binnings_offered() or [1]
-                logger.info(f'[CAM Class ] Binning sizes read: {self.profile.binning_sizes}')
+                log_camera_event(f'[CAM Class ] Binning sizes read: {self.profile.binning_sizes}')
             except HardwareError as e:
-                logger.debug(f'[CAM Class ] Could not query binning range: {e}')
+                _cam_log.debug(f'[CAM Class ] Could not query binning range: {e}')
         self._max_binning = max(self.profile.binning_sizes) if self.profile.binning_sizes else 1
 
         # One Pylon-parity capability is deliberately NOT resolved here:
@@ -1593,7 +1597,7 @@ class IDSCamera(NamedNodeCamera):
                 )
                 preferred = self._select_default_pixel_format(self.profile.pixel_formats)
             else:
-                logger.info(f'[CAM Class ] Supported PixelFormat entries: {list(supported)}')
+                log_camera_event(f'[CAM Class ] Supported PixelFormat entries: {list(supported)}')
                 self.profile.pixel_formats = list(supported)
                 preferred = self._select_default_pixel_format(supported)
             if not preferred:
@@ -1740,7 +1744,7 @@ class IDSCamera(NamedNodeCamera):
             try:
                 self.write_node('TLParamsLocked', 0)
             except HardwareError as e:
-                logger.debug(f'[CAM Class ] TLParamsLocked=0 not available: {e}')
+                _cam_log.debug(f'[CAM Class ] TLParamsLocked=0 not available: {e}')
 
         # Revoke ONLY once the poll + worker threads are provably dead and
         # the host stream is stopped. Revoking under a live consumer leaves
@@ -1787,7 +1791,7 @@ class IDSCamera(NamedNodeCamera):
             count = len(self.data_stream.AnnouncedBuffers())
         except _IDS_ERRORS as e:
             count = -1
-            logger.debug(f'[CAM Class ] AnnouncedBuffers query for breadcrumb failed: {e}')
+            _cam_log.debug(f'[CAM Class ] AnnouncedBuffers query for breadcrumb failed: {e}')
         _cam_log.warning(
             f'[CAM Class ] stop_grabbing left {count if count >= 0 else "?"} buffers '
             'announced (grab threads not quiesced, revoke skipped); the next clean '
@@ -1958,7 +1962,7 @@ class IDSCamera(NamedNodeCamera):
             if self.cam_image_handler:
                 self.cam_image_handler.start()
 
-            logger.info('[CAM Class ] start_grabbing succeeded')
+            log_camera_event('[CAM Class ] start_grabbing succeeded')
         except CameraStreamStartFailedError as e:
             # An abort above: nothing was allocated or started, so nothing is
             # rolled back. A pool left announced stays for the next start's
@@ -2030,18 +2034,18 @@ class IDSCamera(NamedNodeCamera):
             try:
                 self.data_stream.StopAcquisition()
             except _IDS_ERRORS as e:
-                logger.debug(f'[CAM Class ] rollback StopAcquisition ignored: {e}')
+                _cam_log.debug(f'[CAM Class ] rollback StopAcquisition ignored: {e}')
         if self.remote_nodemap is not None:
             try:
                 self.write_node('TLParamsLocked', 0)
             except HardwareError as e:
-                logger.debug(f'[CAM Class ] rollback TLParamsLocked=0 ignored: {e}')
+                _cam_log.debug(f'[CAM Class ] rollback TLParamsLocked=0 ignored: {e}')
         if self.data_stream is not None:
             if quiesced:
                 try:
                     self._flush_and_revoke_pool()
                 except _IDS_ERRORS as e:
-                    logger.debug(
+                    _cam_log.debug(
                         f'[CAM Class ] rollback buffer revoke left for the next start: {e}'
                     )
             else:
@@ -2075,9 +2079,9 @@ class IDSCamera(NamedNodeCamera):
         try:
             limit = self._bounds('DeviceLinkThroughputLimit')[1]
             self.write_node('DeviceLinkThroughputLimit', limit)
-            logger.info(f'[CAM Class ] DeviceLinkThroughputLimit set to {limit} B/s')
+            log_camera_event(f'[CAM Class ] DeviceLinkThroughputLimit set to {limit} B/s')
         except HardwareError as e:
-            logger.debug(f'[CAM Class ] DeviceLinkThroughputLimit not available: {e}')
+            _cam_log.debug(f'[CAM Class ] DeviceLinkThroughputLimit not available: {e}')
 
         # Drop the rate-target limiter, then push the acquisition rate to max.
         try:
@@ -2086,7 +2090,7 @@ class IDSCamera(NamedNodeCamera):
             _cam_log.error(f'[CAM Class ] AcquisitionFrameRateTarget limiter not dropped: {e}')
         rate = self._set_free_run_frame_rate()
         if rate is not None:
-            logger.info(f'[CAM Class ] AcquisitionFrameRate set to {rate:.2f} fps (free run)')
+            log_camera_event(f'[CAM Class ] AcquisitionFrameRate set to {rate:.2f} fps (free run)')
 
     def _set_free_run_frame_rate(self):
         """Set AcquisitionFrameRate to the free-run rate and return it, or None
@@ -2111,7 +2115,7 @@ class IDSCamera(NamedNodeCamera):
             return None
         try:
             if not self._offers('AcquisitionFrameRate'):
-                logger.debug('[CAM Class ] AcquisitionFrameRate not offered by this camera')
+                _cam_log.debug('[CAM Class ] AcquisitionFrameRate not offered by this camera')
                 return None
             rate = self._bounds('AcquisitionFrameRate')[1]
             if self.get_binning_size() > 1:
@@ -2139,11 +2143,11 @@ class IDSCamera(NamedNodeCamera):
         except CameraReadFailedError as e:
             limiter = f'its read failed: {e}'
         if isinstance(limiter, CameraNodeValue):
-            logger.info(
+            log_camera_event(
                 f'[CAM Class ] Free-run: the camera reports its rate limited by {limiter.value}'
             )
         else:
-            logger.info(
+            log_camera_event(
                 f'[CAM Class ] Free-run: the camera does not report its rate limiter ({limiter})'
             )
 
@@ -2166,7 +2170,7 @@ class IDSCamera(NamedNodeCamera):
         # bench round-trip to answer.
         wire = self.get_pixel_format()
         delivered_bits = self.delivered_significant_bits(wire)
-        logger.info(
+        log_camera_event(
             f'[CAM Class ] Free-run state: frame={frame.get("width")}x{frame.get("height")} '
             f'pixel_format={wire} delivers={delivered_bits}-bit '
             f'({"uint8" if delivered_bits <= 8 else "uint16"}) '
@@ -2178,7 +2182,7 @@ class IDSCamera(NamedNodeCamera):
         # log bundle already records which exist + are writable on this body.
         # _probe_feature_nodes sentinels each read the camera fails, so the
         # camera's failure never raises here; a defect of ours does.
-        logger.info(f'[CAM Class ] Optional-feature nodes: {self._probe_feature_nodes()}')
+        log_camera_event(f'[CAM Class ] Optional-feature nodes: {self._probe_feature_nodes()}')
 
     def _drain_finished_buffers(self, n_frames: int, per_frame, *, label: str) -> None:
         """Pause the unpack worker, drive the data stream directly for n_frames,
@@ -2509,7 +2513,7 @@ class IDSCamera(NamedNodeCamera):
             raise CameraWriteFailedError(
                 f'Binning {size} is not offered (1 to {self._max_binning}); nothing was written'
             )
-        logger.debug(f'[CAM Class ] Binning -> {size}')
+        _cam_log.debug(f'[CAM Class ] Binning -> {size}')
         with self.update_camera_config(), self._keeping_conversion_gain():
             # Zero the offsets first: frames pass at the full binned AOI until
             # set_frame_size re-centers, and a leftover centering offset
@@ -2525,7 +2529,7 @@ class IDSCamera(NamedNodeCamera):
             self._sensor_max = None
             self.write_node('BinningVertical', size)
             self.write_node('BinningHorizontal', size)
-        logger.debug(f'[CAM Class ] Binning set to {size}')
+        _cam_log.debug(f'[CAM Class ] Binning set to {size}')
 
     # grab() and grab_new_capture() inherited from Camera base class
 
@@ -2759,7 +2763,7 @@ def _buffer_requeue(data_stream: ids_peak.DataStream) -> Callable[[object], None
             try:
                 data_stream.QueueBuffer(buffer)
             except _IDS_ERRORS as e:
-                logger.debug(f'[CAM Class ] QueueBuffer ignored: {e}')
+                _cam_log.debug(f'[CAM Class ] QueueBuffer ignored: {e}')
 
     return requeue
 
@@ -2969,7 +2973,7 @@ class ImageHandler(ImageHandlerBase):
                 try:
                     self.data_stream.KillWait()
                 except _IDS_ERRORS as e:
-                    logger.debug(f'[CAM Class ] KillWait unavailable: {e}')
+                    _cam_log.debug(f'[CAM Class ] KillWait unavailable: {e}')
                 thread.join(timeout=0.5)
         poll_alive = self._poll_thread is not None and self._poll_thread.is_alive()
         worker_alive = self._worker_thread is not None and self._worker_thread.is_alive()
@@ -3181,7 +3185,7 @@ class ImageHandler(ImageHandlerBase):
         # against a device already routed to teardown. A present camera whose
         # waits keep failing reaches the ceiling too, told as its removal.
         if isinstance(e, ids_peak.TimeoutException):
-            logger.debug(f'[CAM Class ] poll timeout (stall, not removal): {e!r}')
+            _cam_log.debug(f'[CAM Class ] poll timeout (stall, not removal): {e!r}')
         elif not self._wait_error_told:
             self._wait_error_told = True
             _cam_log.warning(
