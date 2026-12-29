@@ -236,6 +236,10 @@ def _address(written: object) -> tuple[_Address | None, str | None]:
             'it must be one IP address of this computer, such as 127.0.0.1 or 192.168.10.2, '
             f'not {written!r}'
         )
+    # An IPv4 address written in IPv6 (``::ffff:192.168.10.2``) is that IPv4
+    # address: some Pythons do not judge the written form as the address it
+    # stands for, and a socket of IPv6 alone cannot serve it.
+    address = getattr(address, 'ipv4_mapped', None) or address
     if address.is_unspecified:
         return None, (
             f'{written!r} would serve every network this computer is on; name the one '
