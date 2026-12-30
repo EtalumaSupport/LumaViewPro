@@ -178,7 +178,7 @@ def _sample_total_cpu(pid: int, duration_s: float, out: list[float], stop: threa
             break
 
 
-def _tool_path(name: str, interpreter_dir: Path | None = None) -> str:
+def tool_path(name: str, interpreter_dir: Path | None = None) -> str:
     """Absolute path to a sampling tool's binary (py-spy, austin, mojo2austin).
 
     A bare name fails under ``sudo`` (needed to attach on macOS) because sudo
@@ -245,7 +245,7 @@ def sampler_command(
             raise ValueError('executable, gil_only, native and threads are py-spy options')
         interval_us = round(1_000_000 / rate_hz)
         return [
-            _tool_path('austin'),
+            tool_path('austin'),
             '-c',
             '-i',
             f'{interval_us}us',
@@ -258,7 +258,7 @@ def sampler_command(
         ]
     # Without native, Python frames only, the cheap mode.
     return [
-        executable or _tool_path('py-spy'),
+        executable or tool_path('py-spy'),
         'record',
         *(['--gil'] if gil_only else []),
         *(['--native'] if native else []),
@@ -372,7 +372,7 @@ def _run_sampler(sampler: str, pid: int, duration_s: int, rate_hz: int, raw_path
     if sampler == AUSTIN:
         text_path = raw_path.with_suffix('.austin')
         converted = subprocess.run(
-            [_tool_path('mojo2austin'), str(recorded), str(text_path)],
+            [tool_path('mojo2austin'), str(recorded), str(text_path)],
             capture_output=True,
             text=True,
         )

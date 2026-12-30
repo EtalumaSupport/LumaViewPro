@@ -97,8 +97,9 @@ python -m qt.bench.aggregate qt\bench\results\win_ls850t_pyspy
    lines give the share of wall time the lock was held and the functions
    holding it, the figures W3c gave for Kivy (95 % of wall, `Window.on_draw`
    81 %). py-spy pauses the process for each sample, so the latency rows of
-   these runs are not the latency figures; step 1's are. Give the
-   executable's path when it is not on `PATH`: `--py-spy=C:\path\to\py-spy.exe`.
+   these runs are not the latency figures; step 1's are. The
+   py-spy used is the one installed for the Python that runs the bench; for
+   another, give its path: `--py-spy=C:\path\to\py-spy.exe`.
 
 3. If the Qt GIL share is high, the diagnosis that splits the live view's
    paint from the rest of the window:

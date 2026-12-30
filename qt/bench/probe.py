@@ -291,8 +291,11 @@ class Probe:
                 )
             self._recording = True
             self._mark('window_open')
-            # The sign a sampler started beside the run waits for.
-            self.out.with_suffix('.open').touch()
+            # The sign a sampler started beside the run waits for, holding the
+            # PID to sample; renamed into place, so it is never read half written.
+            opening = self.out.with_suffix('.opening')
+            opening.write_text(str(os.getpid()), encoding='utf-8')
+            opening.replace(self.out.with_suffix('.open'))
             time.sleep(self.seconds)
             self._recording = False
             self._mark('window_closed')

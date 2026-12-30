@@ -55,7 +55,7 @@ import psutil
 
 from qt.bench.probe import SETTLE_S
 from qt.testing import REPO, Installation, make_installation
-from tools.profiling.profile_session import PY_SPY, sampler_command
+from tools.profiling.profile_session import PY_SPY, sampler_command, tool_path
 
 RESULTS = REPO / 'qt' / 'bench' / 'results'
 SHOTS = REPO / 'qt' / '_shots'
@@ -186,17 +186,24 @@ def _wait_for_quiet(limit: float, most_s: float) -> float:
     return busy
 
 
+def py_spy_program(asked: str | None) -> str | None:
+    """The py-spy a run is sampled with: the path asked for, or this Python's own; None samples nothing."""
+    return tool_path(PY_SPY) if asked == PY_SPY else asked
+
+
 def _sample_the_window(
     py_spy: str, host: subprocess.Popen, out: pathlib.Path, sample: pathlib.Path, seconds: float
 ) -> int | None:
     """Run ``py-spy record --gil --native --threads`` on the host over the probe's window, as W3c ran it.
 
-    The probe marks the window's opening with ``<out>.open``; the sampler
-    starts then and runs for the window's length. py-spy pauses the process
-    for each sample, so a sampled run's latency figures are perturbed; it
-    is a run of its own, never one of the latency runs. Returns py-spy's
-    return code, or None when the host ended before its window opened and
-    nothing was sampled.
+    The probe marks the window's opening with ``<out>.open``, which holds
+    the PID of the process it measures: ``host``'s own PID is a launcher's
+    when a Windows venv's Python started it. The sampler starts then and
+    runs for the window's length. py-spy pauses the process for each sample,
+    so a sampled run's latency figures are perturbed; it is a run of its
+    own, never one of the latency runs. Returns py-spy's return code, or
+    None when the host ended before its window opened and nothing was
+    sampled.
     """
     opened = out.with_suffix('.open')
     while not opened.exists():
@@ -205,7 +212,7 @@ def _sample_the_window(
         time.sleep(0.1)
     command = sampler_command(
         PY_SPY,
-        host.pid,
+        int(opened.read_text(encoding='utf-8')),
         math.ceil(seconds),
         PY_SPY_RATE_HZ,
         sample,
@@ -306,7 +313,7 @@ def run_one(
     figures['returncode'] = returncode
     figures['wall_s'] = round(wall, 1)
     # A sampled run says what its sampler did: py-spy can fail to attach
-    # (no root on the Mac, a launcher's pid on Windows) and leave no sample.
+    # (no root on the Mac) and leave no sample.
     figures['py_spy'] = (
         {'returncode': sampler_returncode, 'sample': sample.exists()}
         if py_spy is not None
@@ -336,10 +343,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         '--py-spy',
         nargs='?',
-        const='py-spy',
-        help='sample each run with py-spy --gil --native over its window (the py-spy executable; default on PATH)',
+        const=PY_SPY,
+        help="sample each run with py-spy --gil --native over its window (the py-spy executable; default this Python's own)",
     )
     arguments = parser.parse_args(argv)
+    arguments.py_spy = py_spy_program(arguments.py_spy)
 
     conditions = arguments.conditions.split(',')
     out_dir = (

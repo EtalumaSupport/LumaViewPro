@@ -29,9 +29,9 @@ from tools.profiling.profile_session import (
     _recorded,
     _refused_attach,
     _sampler,
-    sampler_command,
-    _tool_path,
     austin_to_folded,
+    sampler_command,
+    tool_path,
 )
 
 
@@ -40,19 +40,19 @@ class TestPyspyPath:
         # py-spy is installed alongside the interpreter; that path wins even when
         # PATH is empty (the sudo case).
         (tmp_path / 'py-spy').write_text('')
-        assert _tool_path('py-spy', interpreter_dir=tmp_path) == str(tmp_path / 'py-spy')
+        assert tool_path('py-spy', interpreter_dir=tmp_path) == str(tmp_path / 'py-spy')
 
     def test_falls_back_to_path(self, tmp_path, monkeypatch):
         # Not next to the interpreter -> use PATH.
         monkeypatch.setattr(
             'tools.profiling.profile_session.shutil.which', lambda name: '/usr/local/bin/py-spy'
         )
-        assert _tool_path('py-spy', interpreter_dir=tmp_path) == '/usr/local/bin/py-spy'
+        assert tool_path('py-spy', interpreter_dir=tmp_path) == '/usr/local/bin/py-spy'
 
     def test_raises_when_missing_everywhere(self, tmp_path, monkeypatch):
         monkeypatch.setattr('tools.profiling.profile_session.shutil.which', lambda name: None)
         with pytest.raises(FileNotFoundError, match='py-spy not found'):
-            _tool_path('py-spy', interpreter_dir=tmp_path)
+            tool_path('py-spy', interpreter_dir=tmp_path)
 
 
 # --- the build the profiler names is the profiled process's own --------------
@@ -233,7 +233,7 @@ def test_the_mac_samples_with_austin_on_cpu_only_and_every_other_host_with_py_sp
 
 
 def test_austin_records_on_cpu_stacks_at_the_requested_rate(monkeypatch):
-    monkeypatch.setattr('tools.profiling.profile_session._tool_path', lambda name: name)
+    monkeypatch.setattr('tools.profiling.profile_session.tool_path', lambda name: name)
 
     command = sampler_command(AUSTIN, 123, 15, 50, pathlib.Path('/out/stacks.mojo'))
 
@@ -360,7 +360,7 @@ def test_a_process_that_exits_inside_the_window_keeps_its_recording_and_says_so(
         return subprocess.CompletedProcess(command, 0, '', '')
 
     monkeypatch.setattr('tools.profiling.profile_session._sampler', lambda: AUSTIN)
-    monkeypatch.setattr('tools.profiling.profile_session._tool_path', lambda name: name)
+    monkeypatch.setattr('tools.profiling.profile_session.tool_path', lambda name: name)
     monkeypatch.setattr('tools.profiling.profile_session.subprocess.run', sampler_run)
 
     path = profile_session.profile(target.pid, 60, 50, 'early', tmp_path / 'out', None)

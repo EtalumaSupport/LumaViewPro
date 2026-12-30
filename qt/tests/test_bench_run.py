@@ -7,9 +7,14 @@ sampler that cannot start) still ends the host and removes the folder, so
 nothing keeps holding the scope or its files after the bench stops. A run's
 errors log is what that run wrote: a ``--real`` run's installation is the
 checkout itself, whose errors log holds every earlier session's.
+
+A sampled run is sampled by this Python's own py-spy, at the process the
+probe measures.
 """
 
 import pathlib
+import subprocess
+import sys
 import tempfile
 
 import psutil
@@ -70,3 +75,50 @@ def test_a_runs_errors_log_is_what_was_written_after_its_mark():
         assert installation.errors_log(since=mark + 100) == 'after rotation [ERROR]\n'
     finally:
         installation.remove()
+
+
+def test_a_run_is_sampled_at_the_process_its_probe_measures(tmp_path):
+    # The host started is a launcher when a Windows venv's Python starts it;
+    # the process to sample is the one the window's mark names.
+    asked = tmp_path / 'asked.txt'
+    py_spy = tmp_path / 'py-spy'
+    # a stand-in by design: py-spy needs root to attach on macOS; this one
+    # writes down what it was asked.
+    py_spy.write_text(f'#!/bin/sh\necho "$@" > "{asked}"\n', encoding='utf-8')
+    py_spy.chmod(0o755)
+    out = tmp_path / 'qt_r1.json'
+    with subprocess.Popen(
+        [sys.executable, '-c', 'import sys; sys.stdin.read()'], stdin=subprocess.PIPE
+    ) as host:
+        measured = str(host.pid + 1)
+        out.with_suffix('.open').write_text(measured, encoding='utf-8')
+        returncode = bench._sample_the_window(
+            str(py_spy), host, out, tmp_path / 'qt_r1.pyspy.txt', 59.5
+        )
+
+    assert returncode == 0
+    assert asked.read_text(encoding='utf-8').split() == [
+        'record',
+        '--gil',
+        '--native',
+        '--threads',
+        '--pid',
+        measured,
+        '--format',
+        'raw',
+        '--rate',
+        '100',
+        '--duration',
+        '60',
+        '--output',
+        str(tmp_path / 'qt_r1.pyspy.txt'),
+    ]
+
+
+def test_the_bench_samples_with_its_own_pythons_py_spy_unless_given_a_path(monkeypatch):
+    # No PATH to find it on, as in a venv that was not activated.
+    monkeypatch.setenv('PATH', '')
+    found = pathlib.Path(bench.py_spy_program('py-spy'))
+    assert found.is_absolute() and found.exists()
+    assert bench.py_spy_program('/opt/py-spy') == '/opt/py-spy'
+    assert bench.py_spy_program(None) is None
