@@ -32,7 +32,6 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-import _lumascope.modules.app_context as _app_ctx
 from _lumascope.drivers.exceptions import CameraReadFailedError
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.modules.exceptions import CameraSettingFailedError
@@ -42,7 +41,6 @@ from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.settings_fixtures import complete_settings
-from ui.advanced_settings import AdvancedSettings
 
 
 class _Probe:
@@ -234,6 +232,9 @@ def test_probe_answers_absent_for_a_missing_member_and_failed_for_a_hardware_fau
 def test_advanced_settings_offers_a_toggle_unless_the_camera_lacks_it(monkeypatch):
     """The GUI shows the toggle for True and for a failed probe (None), and
     hides it only for a camera without it; a press then goes to the API."""
+    from ui.advanced_settings import AdvancedSettings
+    import _lumascope.modules.app_context as _app_ctx
+
     shown = {}
     for supported in (True, None, False):
         caps = SimpleNamespace(

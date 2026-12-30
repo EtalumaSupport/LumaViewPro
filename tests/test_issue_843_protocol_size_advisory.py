@@ -23,7 +23,6 @@ from types import SimpleNamespace
 
 import pytest
 
-import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.common_utils import (
     PROTOCOL_SIZE_ADVISORY_STEPS,
     format_disk_size_mb,
@@ -33,7 +32,6 @@ from _lumascope.modules.scope_session import ControlsLock
 from _lumascope.modules.write_size import estimate_step_write_mb
 from tests.protocol_drives import a_frame_sizing
 from tests.test_protocol_roundtrip import _build_protocol, _make_step
-from ui.protocol_settings import ProtocolSettings
 
 
 def _mixed_steps():
@@ -204,6 +202,9 @@ class TestTheGuiRendersAndDecidesNothing:
         # The sentence is the session's, verbatim -- the GUI does not compose,
         # reformat or threshold it. A deliberately odd message makes that
         # impossible to pass by accident.
+        from ui.protocol_settings import ProtocolSettings
+        import _lumascope.modules.app_context as _app_ctx
+
         advisory = SimpleNamespace(num_steps=1, scan_mb=1.0, run_mb=1.0, message='SESSION SENTENCE')
         fake = self._fake_self()
         monkeypatch.setattr(_app_ctx, 'ctx', self._fake_ctx(advisory=advisory))
@@ -214,6 +215,9 @@ class TestTheGuiRendersAndDecidesNothing:
         assert fake.protocol_size_advisory_active is True
 
     def test_no_advisory_clears_the_line_and_collapses_the_row(self, monkeypatch):
+        from ui.protocol_settings import ProtocolSettings
+        import _lumascope.modules.app_context as _app_ctx
+
         fake = self._fake_self()
         monkeypatch.setattr(_app_ctx, 'ctx', self._fake_ctx(advisory=None))
 
@@ -226,6 +230,9 @@ class TestTheGuiRendersAndDecidesNothing:
         # A protocol the GUI might think is large, with the session saying no:
         # nothing is shown. The decision is the session's, not a step count
         # compared here.
+        from ui.protocol_settings import ProtocolSettings
+        import _lumascope.modules.app_context as _app_ctx
+
         fake = self._fake_self()
         fake._protocol = _build_protocol(
             [_make_step(name=f'S{i}') for i in range(PROTOCOL_SIZE_ADVISORY_STEPS + 1)]
@@ -242,6 +249,9 @@ class TestTheGuiRendersAndDecidesNothing:
         # refresh rate for the whole length of every run. The label must keep
         # its last text, which stays correct because a run cannot change the
         # protocol.
+        from ui.protocol_settings import ProtocolSettings
+        import _lumascope.modules.app_context as _app_ctx
+
         asked = []
         fake = self._fake_self()
         fake.ids['protocol_size_advisory_label'].text = 'PREVIOUS TEXT'
@@ -257,6 +267,9 @@ class TestTheGuiRendersAndDecidesNothing:
     def test_a_missing_label_is_survivable(self, monkeypatch):
         # The method runs from the step-navigation refresh, which fires before
         # the kv ids are populated on some paths.
+        from ui.protocol_settings import ProtocolSettings
+        import _lumascope.modules.app_context as _app_ctx
+
         fake = SimpleNamespace(ids={}, _protocol=object(), protocol_size_advisory_active=None)
         monkeypatch.setattr(_app_ctx, 'ctx', self._fake_ctx(advisory=None))
 
@@ -265,6 +278,9 @@ class TestTheGuiRendersAndDecidesNothing:
     def test_the_advisory_raises_no_popup(self, monkeypatch):
         # Eric's ruling was a non-blocking line, explicitly not a modal that
         # must be acknowledged. Any popup helper reached from this path fails.
+        from ui.protocol_settings import ProtocolSettings
+        import _lumascope.modules.app_context as _app_ctx
+
         import ui.protocol_settings as ps_module
 
         def _explode(*args, **kwargs):

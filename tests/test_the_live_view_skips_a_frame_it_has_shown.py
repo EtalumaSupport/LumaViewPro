@@ -23,7 +23,6 @@ from _lumascope.modules.scope_display_thread import STATUS_DUPLICATE, STATUS_OK
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.ui_queue import UiDispatcher
 from tests.camera_fakes import stall_with_a_frame_buffered
-from ui.scope_display import ScopeDisplay
 
 
 @pytest.fixture
@@ -61,6 +60,8 @@ def held_ui():
 def display(gui_ctx, held_ui):
     # a stand-in by design: the layer panel is a Kivy widget tree, which
     # never runs here; with no layer open the stats have nowhere to show.
+    from ui.scope_display import ScopeDisplay
+
     gui_ctx.image_settings = SimpleNamespace(channel_control_lookup=lambda channel: None)
     # The stub base has no canvas, bindings or layout; the instance gets
     # them first, a 100 px box for the overlays to place themselves in.

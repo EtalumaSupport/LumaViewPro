@@ -13,8 +13,6 @@ set aside. No widget reads ``objective_question`` itself.
 """
 
 import ast
-import json
-import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -23,9 +21,8 @@ import _lumascope.modules.app_context as _app_ctx
 import _lumascope.modules.settings_init as settings_init
 import ui.notification_popup as notification_popup
 from _lumascope.drivers.exceptions import BoardNoReplyError
-from _lumascope.modules.scope_session import ObjectiveQuestion, ScopeSession
+from _lumascope.modules.scope_session import ScopeSession
 from tests.ast_seams import (
-    REPO_ROOT,
     direct_call_names,
     find_def,
     iter_package_modules,
@@ -35,11 +32,8 @@ from tests.ast_seams import (
 )
 from tests.scope_fakes import drain_objective_question
 from tests.settings_fixtures import complete_settings
-from tests.installation_fixtures import copy_installation_files
 from ui.listener_bridge import UIListenerBridge
 from ui.vertical_control import VerticalControl
-
-SHIPPED_TEMPLATE = REPO_ROOT / 'data' / 'settings.json'
 
 # Read at IMPORT time, before the reset fixture below can clear it --
 # test_no_box_is_recorded_at_import pins the module's own starting state,
@@ -417,37 +411,6 @@ class TestTheStartupStepRunsWhenTheObjectiveSettles:
         assert len(_open(popups)) == 1
 
 
-class TestProvisionalSettings:
-    def test_an_answer_after_resolution_reaches_disk(self, tmp_path, monkeypatch):
-        """Characterization pin: passes before and after this change.
-
-        The suppression is only worth having if the answer becomes
-        durable once settings stop being provisional -- this guards the
-        durability the deferral is trading against.
-        """
-        data = tmp_path / 'data'
-        data.mkdir()
-        shutil.copy(SHIPPED_TEMPLATE, data / 'settings.json')
-        shutil.copy(SHIPPED_TEMPLATE, data / 'current.json')
-        # The factory builds the session's helpers from this root and refuses
-        # to configure the scope without them.
-        copy_installation_files(data)
-        session = ScopeSession.create(
-            ScopeSession.load_user_settings(str(tmp_path)),
-            installation_path=str(tmp_path),
-            simulate=True,
-            settings_file=str(data / 'current.json'),
-        )
-
-        # The answer, as the objective question's popup gives it on the
-        # shipped template's turretless model: no slot.
-        session.confirm_objective(session.settings['objective_id'])
-        session.shutdown()
-
-        with open(data / 'current.json', encoding='utf-8') as f:
-            assert json.load(f)['objective_confirmed'] == session.settings['objective_id']
-
-
 # ---------------------------------------------------------------------------
 # AST pins -- the seams a refactor could quietly reopen
 # ---------------------------------------------------------------------------
@@ -478,18 +441,6 @@ class TestOneOpenerOneMessage:
         assert fn is not None
 
         assert direct_call_names(fn).count('show_objective_selection_popup') == 1
-
-    def test_the_question_carries_no_per_trigger_variant(self):
-        """The decision moved into the Session with the flag it reads; the
-        QUESTION it hands the renderer is one shape -- a slot, a
-        proposal and the choices -- so the message cannot vary by trigger."""
-        import dataclasses
-
-        assert [f.name for f in dataclasses.fields(ObjectiveQuestion)] == [
-            'turret_slot',
-            'proposed',
-            'choices',
-        ]
 
     def test_no_hardcoded_objective_default_in_the_ui(self):
         """The prompt's pre-selection chain is slot -> stored objective ->

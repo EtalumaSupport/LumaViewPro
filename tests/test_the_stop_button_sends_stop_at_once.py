@@ -5,44 +5,26 @@ A press runs on a thread of its own: never the GUI thread, which a board
 that has stopped answering would freeze for the STOP's whole exchange; never
 the IO lane or the worker pool, which may be held by the very work the
 person is stopping. Every press sends, and its outcome goes to the GUI's one
-reporter. The button's place and colour are the kv's, walked in the
-simulator.
+reporter.
 """
 
 from __future__ import annotations
 
 import threading
-import types
 
 import pytest
 
-import _lumascope.modules.app_context as _app_ctx
-from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.gui_request import press_stop
 from _lumascope.modules.sequential_io_executor import IOTask
 from tests.scope_fakes import home_sim_scope
-from tests.settings_fixtures import complete_settings
-from ui import ui_helpers
 
 _WAIT_S = 5.0
 
 
 @pytest.fixture
-def session(tmp_path, monkeypatch):
-    s = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
-    try:
-        home_sim_scope(s.scope)
-        monkeypatch.setattr(
-            _app_ctx,
-            'ctx',
-            types.SimpleNamespace(
-                scope=s.scope,
-                io_executor=s.scope._io_executor,
-                worker_pool=s.executor_bundle.worker_pool,
-            ),
-        )
-        yield s
-    finally:
-        s.shutdown()
+def session(sim_session):
+    home_sim_scope(sim_session.scope)
+    return sim_session
 
 
 def _hold(executor):
@@ -70,7 +52,7 @@ def test_a_press_sends_stop_off_the_gui_thread_with_the_lane_and_pool_held(sessi
     lane_held = _hold(session.scope.motion_lane())
     pool_held = _hold(session.executor_bundle.worker_pool)
     try:
-        ui_helpers.stop_the_stage()
+        press_stop(session.scope.motion.stop_motion)
         assert told.wait(_WAIT_S), 'the STOP waited behind the lane or the pool'
     finally:
         lane_held.set()
@@ -83,8 +65,8 @@ def test_every_press_sends(session):
     presses = threading.Semaphore(0)
     session.scope.motion.add_stop_press_listener(presses.release)
 
-    ui_helpers.stop_the_stage()
-    ui_helpers.stop_the_stage()
+    press_stop(session.scope.motion.stop_motion)
+    press_stop(session.scope.motion.stop_motion)
 
     assert presses.acquire(timeout=_WAIT_S)
     assert presses.acquire(timeout=_WAIT_S), 'a second press was not sent'

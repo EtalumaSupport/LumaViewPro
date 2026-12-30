@@ -182,3 +182,24 @@ def test_the_unguarded_scheduler_still_propagates(deferring_gui_dispatcher):
     ui_queue.schedule_ui(_raise(RuntimeError('boom')))
     with pytest.raises(RuntimeError, match='boom'):
         deferring_gui_dispatcher[0](0)
+
+
+def test_a_raising_run_ended_handler_is_reported_once_as_itself(monkeypatch):
+    """A run_ended handler that raises is reported by the event delivery,
+    once, as its own exception -- never as a scope cleanup failure."""
+    from _lumascope.modules.notification_center import notifications
+    from _lumascope.modules.run_events import RunEnded, RunEvents, deliver
+
+    reported = []
+    monkeypatch.setattr(notifications, 'report_outcome', lambda ex, **kw: reported.append((ex, kw)))
+    boom = RuntimeError('shader boom')
+
+    def _raise(_ended):
+        raise boom
+
+    deliver(
+        RunEvents(run_ended=_raise),
+        'run_ended',
+        RunEnded(outcome=None, run_dir=None, protocol=None),
+    )
+    assert reported == [(boom, {'solicited': False, 'category': 'run_ended'})], reported

@@ -17,13 +17,11 @@ import types
 
 import pytest
 
-import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.exceptions import BlockingCallRefusedError, HardwareCommandRefusedError
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.executor_registry import session_lane_closed
 from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor, inline_outcome
-from ui import ui_helpers
 from _lumascope.modules.gui_request import run_reported, submit_reported
 from tests.protocol_drives import run_identity
 from tests.stock_channels import LED0
@@ -45,7 +43,6 @@ def pool(monkeypatch):
         closed_answer=session_lane_closed, name='WORKER_POOL', priority_aware=True, lane=False
     )
     ex.start()
-    monkeypatch.setattr(_app_ctx, 'ctx', types.SimpleNamespace(worker_pool=ex))
     # Headless: a scheduled redraw runs as soon as it is scheduled.
     monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     yield ex
@@ -60,7 +57,7 @@ def _fail():
     raise RuntimeError('board gone')
 
 
-def _submit_and_wait(call, redraw, label):
+def _submit_and_wait(pool, call, redraw, label):
     done = threading.Event()
 
     def _redraw():
@@ -70,7 +67,7 @@ def _submit_and_wait(call, redraw, label):
         finally:
             done.set()
 
-    submit_reported(call, _redraw, label, lane=_app_ctx.ctx.worker_pool)
+    submit_reported(call, _redraw, label, lane=pool)
     assert done.wait(_WAIT_S)
 
 
@@ -127,7 +124,7 @@ class TestTheInlineForm:
 class TestThePoolForm:
     def test_runs_the_call_on_the_worker_pool(self, center_posts, pool):
         where = []
-        _submit_and_wait(lambda: where.append(threading.current_thread().name), None, 'TEST')
+        _submit_and_wait(pool, lambda: where.append(threading.current_thread().name), None, 'TEST')
         assert where and where[0] != threading.current_thread().name
 
     @pytest.mark.parametrize(
@@ -142,13 +139,17 @@ class TestThePoolForm:
     def test_shows_the_outcome_and_redraws_after_it(self, center_posts, pool, call, expected):
         seen_at_redraw = []
         _submit_and_wait(
-            call, lambda: seen_at_redraw.append([(n.severity, n.title) for n in center_posts]), 'T'
+            pool,
+            call,
+            lambda: seen_at_redraw.append([(n.severity, n.title) for n in center_posts]),
+            'T',
         )
         assert seen_at_redraw == [expected]
 
     def test_a_blocking_member_waits_on_its_lane_from_the_pool(self, center_posts, pool, lane):
         answers = []
         _submit_and_wait(
+            pool,
             lambda: answers.append(lane.call(IOTask(action=lambda: 'moved'), 'move', 5.0)),
             None,
             'T',
@@ -159,9 +160,7 @@ class TestThePoolForm:
     def test_a_pool_that_takes_no_work_still_redraws(self, center_posts, pool):
         pool.shutdown(wait=False)
         redrawn = []
-        submit_reported(
-            lambda: None, lambda: redrawn.append(True), 'T', lane=_app_ctx.ctx.worker_pool
-        )
+        submit_reported(lambda: None, lambda: redrawn.append(True), 'T', lane=pool)
         assert redrawn == [True]
 
     def test_a_stop_goes_ahead_of_queued_requests(self, center_posts, pool):
@@ -173,18 +172,16 @@ class TestThePoolForm:
             started.set()
             release.wait(_WAIT_S)
 
-        submit_reported(_hold, None, 'HOLD', lane=_app_ctx.ctx.worker_pool)
+        submit_reported(_hold, None, 'HOLD', lane=pool)
         assert started.wait(_WAIT_S), 'the pool never ran the first request'
-        submit_reported(
-            lambda: order.append('queued'), None, 'QUEUED', lane=_app_ctx.ctx.worker_pool
-        )
+        submit_reported(lambda: order.append('queued'), None, 'QUEUED', lane=pool)
         done = threading.Event()
         submit_reported(
             lambda: order.append('stop'),
             done.set,
             'STOP',
             ahead_of_queue=True,
-            lane=_app_ctx.ctx.worker_pool,
+            lane=pool,
         )
         release.set()
         assert done.wait(_WAIT_S)
@@ -290,34 +287,34 @@ class TestTheLaneForm:
         assert [n.category for n in center_posts] == [f'Task:UI:LED_{LED0}']
 
 
-def test_a_home_button_whose_home_faults_shows_it_once_and_redraws_the_axis(
-    gui_ctx, center_posts, monkeypatch
-):
+def test_a_home_button_whose_home_faults_shows_it_once(sim_session, center_posts, monkeypatch):
     """The home settles after the press returned: its fault is the press's answer, told once."""
     import concurrent.futures
-    import sys
 
     from _lumascope.drivers.exceptions import BoardNoReplyError
     from _lumascope.modules.operation import Operation
     from tests.scope_fakes import home_sim_scope
 
-    home_sim_scope(gui_ctx.scope)
-    monkeypatch.setattr(sys.modules['kivy.app'].App, 'get_running_app', lambda: None)
+    motion = sim_session.scope.motion
+    home_sim_scope(sim_session.scope)
 
     def no_reply():
         # a stand-in by design: a motor board that stops answering mid-home,
         # a fault the fast simulated board cannot yet produce.
         raise BoardNoReplyError('no response from motor board')
 
-    monkeypatch.setattr(gui_ctx.scope._motion_driver, 'zhome', no_reply)
-    redrawn = threading.Event()
-    # a stand-in by design: the axis's redraw reads panels the Kivy tree
-    # builds; the subject is that it runs once the home has settled.
-    monkeypatch.setattr(ui_helpers, '_handle_ui_update_for_axis', lambda axis: redrawn.set())
+    monkeypatch.setattr(sim_session.scope._motion_driver, 'zhome', no_reply)
+    started = []
     center_posts.clear()
 
-    ui_helpers.move_home('Z')
-    assert redrawn.wait(10.0), 'the axis was never redrawn'
+    def start():
+        started.append(motion.start_home('Z'))
+        return started[0]
+
+    press = submit_reported(start, None, 'HOME_Z', lane=sim_session.executor_bundle.worker_pool)
+    homing = press.result(10.0)
+    assert homing is started[0], 'the press answers with the home it started'
+    assert homing.exception(10.0) is not None
     ran = threading.Event()
     marker = Operation()
     concurrent.futures.Future.set_result(marker, None)
@@ -330,7 +327,7 @@ def test_a_home_button_whose_home_faults_shows_it_once_and_redraws_the_axis(
 
 
 def test_a_burst_of_scroll_ticks_is_one_jog_of_the_last_ticks_speed(gui_ctx, monkeypatch):
-    from ui import shader
+    from ui import shader, ui_helpers
 
     jogs = []
     # a stand-in by design: the subject is the debounce, which hands the

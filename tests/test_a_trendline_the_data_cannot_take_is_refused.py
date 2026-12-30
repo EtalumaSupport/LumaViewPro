@@ -19,7 +19,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import ui.post_processing as panel_module
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     PostProcessingOperation,
@@ -119,6 +118,8 @@ def test_each_kind_draws_its_curve_through_data_of_its_shape(kind, y):
 @pytest.fixture
 def boundary(monkeypatch):
     """The GUI boundary, inline: run the call, keep what it raised, then redraw."""
+    import ui.post_processing as panel_module
+
     outcomes = []
 
     def reported(call, redraw, label):
@@ -135,6 +136,8 @@ def boundary(monkeypatch):
 
 @pytest.fixture
 def records(monkeypatch):
+    import ui.post_processing as panel_module
+
     seen = []
     monkeypatch.setattr(
         panel_module.gui_logger, 'select', lambda name, value: seen.append((name, value))
@@ -145,6 +148,8 @@ def records(monkeypatch):
 @pytest.fixture
 def session(monkeypatch, tmp_path):
     """A simulated session the panel asks, as the app's context holds it."""
+    import ui.post_processing as panel_module
+
     s = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
     monkeypatch.setattr(panel_module._app_ctx, 'ctx', SimpleNamespace(session=s))
     yield s
@@ -153,6 +158,8 @@ def session(monkeypatch, tmp_path):
 
 def _graph(tmp_path):
     """The widget's state and handlers, with spinners that call back on a change as Kivy's do."""
+    import ui.post_processing as panel_module
+
     cls = panel_module.GraphingControls
     results = tmp_path / 'results.csv'
     results.write_text('num_cells,area,perimeter\n1.0,0.0,1.0\n2.0,4.0,2.0\n3.0,6.0,4.0\n')
@@ -265,6 +272,8 @@ def test_a_pick_fits_once_and_an_axis_change_fits_once_more(session, tmp_path, b
 
 
 def test_the_redraw_showing_the_stored_choice_is_not_a_choice(session, tmp_path, boundary, records):
+    import ui.post_processing as panel_module
+
     graph = _graph(tmp_path)
     panel_module.GraphingControls.set_x_axis(graph)
     panel_module.GraphingControls.set_y_axis(graph)

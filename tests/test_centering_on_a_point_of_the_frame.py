@@ -22,7 +22,6 @@ from types import SimpleNamespace
 
 import pytest
 
-import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     HardwareCommandRefusedError,
@@ -41,8 +40,6 @@ from tests.test_a_simulated_frame_shows_the_light_and_the_field_it_was_made_unde
     _lit_frame,
     _session,
 )
-from ui import shader, ui_helpers
-from ui.scope_display import ScopeDisplay
 
 _TURRET = {'1': '4x Oly', '2': None, '3': None, '4': None}
 
@@ -277,6 +274,8 @@ def test_the_cursor_a_quarter_of_the_way_down_the_shown_image_is_that_far_down_t
     """Kivy's y counts up from the bottom and the frame's row 0 is its top:
     the cursor's fraction is the one ``start_center_on`` takes, and its pixel
     is that row of the frame."""
+    from ui import shader
+
     # A stand-in by design: the subject is the widget's own conversion of a
     # window point; Kivy's widgets do not run in the test process.
     display = SimpleNamespace(
@@ -392,6 +391,10 @@ def test_a_right_click_hands_the_api_the_point_and_the_api_s_refusal_reaches_the
 ):
     """The GUI says only where the click was; the call it submits is the
     member's, and its refusal is what the reporter is handed."""
+    from ui import ui_helpers
+    from ui.scope_display import ScopeDisplay
+    import _lumascope.modules.app_context as _app_ctx
+
     scope = turret_session.scope
     scope.motion.move_turret(2)
     submitted = []
@@ -421,6 +424,10 @@ def test_a_right_click_past_the_travel_submits_a_center_that_takes_the_stage_to_
 ):
     """The GUI's path, which REST's cannot show: a click near the stage's edge
     hands the reporter a center that raises nothing, so no dialog is shown."""
+    from ui import ui_helpers
+    from ui.scope_display import ScopeDisplay
+    import _lumascope.modules.app_context as _app_ctx
+
     scope = turret_session.scope
     y_max = scope.motion.axis_limits('Y').max_um
     # Y half the clicked point's distance short of the end it would move past.

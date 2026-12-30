@@ -20,7 +20,6 @@ import cv2
 import numpy as np
 import pytest
 
-import ui.post_processing as panel_module
 from _lumascope.modules import image_utils
 from _lumascope.modules.cell_count_method import CellCountFilters, CellCountMethod, FilterBounds
 from _lumascope.modules.exceptions import ArgumentRefusedError, Limits, PostProcessingRefusedError
@@ -265,6 +264,8 @@ def test_a_depth_no_frame_has_is_refused_with_its_limits(session):
 
 
 def test_the_panel_shows_the_sessions_preview(session, monkeypatch):
+    import ui.post_processing as panel_module
+
     shown = SimpleNamespace(texture=None)
     monkeypatch.setattr(
         panel_module._app_ctx,

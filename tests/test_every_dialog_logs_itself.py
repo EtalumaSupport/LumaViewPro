@@ -183,27 +183,6 @@ def test_the_body_summary_survives_a_contentless_dialog():
     assert _describe_dialog_body(_Bare()) == '(no text content)'
 
 
-def test_an_opened_dialog_is_recorded_as_a_dialog_with_no_level(monkeypatch, caplog):
-    """A dialog has no severity: a question asks, and a notice's level is its
-    notification's, which the notification center records once. The open's
-    record read 'NOTIFICATION INFO' for every dialog, so a refusal the main
-    log had at WARNING read INFO beside it, and a question read as a notice.
-    """
-    import logging
-    from types import SimpleNamespace
-
-    notification_popup, Dialog = _install_against(monkeypatch)
-    monkeypatch.setattr(notification_popup, 'EventLoop', SimpleNamespace(status='started'))
-
-    with caplog.at_level(logging.INFO, logger='LVP.gui_interactions'):
-        Dialog(title='Confirm Exit', content=_FakeLabel('A recording is in progress.')).open()
-
-    [line] = [r.getMessage() for r in caplog.records if r.name == 'LVP.gui_interactions']
-    assert line.startswith('DIALOG | Confirm Exit | '), line
-    assert 'A recording is in progress.' in line
-    assert 'NOTIFICATION' not in line and 'INFO' not in line, line
-
-
 def test_every_dialog_records_its_close(monkeypatch):
     """The installer gives every dialog class the close record, on the edge
     Kivy sets when the dialog has left the window, by whatever path."""

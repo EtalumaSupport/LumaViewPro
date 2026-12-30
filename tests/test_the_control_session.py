@@ -747,30 +747,19 @@ class TestTheTakeBackPress:
     @pytest.fixture
     def press(self, sim_session, monkeypatch):
         """The press, its call run here, and every outcome it reports."""
-        from types import SimpleNamespace
-
-        import _lumascope.modules.app_context as app_context
-        import ui.ui_helpers as ui_helpers
         from _lumascope.modules.notification_center import notifications
         from tests.gesture_fakes import inline_submit_reported
 
         reported = []
-        # a stand-in by design: Kivy is stubbed in the test process, and the
-        # subject is the press's call, not the lane it runs on.
-        monkeypatch.setattr(
-            app_context,
-            'ctx',
-            SimpleNamespace(
-                session=sim_session, worker_pool=sim_session.executor_bundle.worker_pool
-            ),
-        )
-        monkeypatch.setattr(
-            '_lumascope.modules.gui_request.submit_reported', inline_submit_reported
-        )
         monkeypatch.setattr(
             notifications, 'report_outcome', lambda outcome, **kw: reported.append(outcome)
         )
-        return ui_helpers.take_back_control, reported
+
+        def take_back():
+            # a stand-in by design: the subject is the press's call, not the lane it runs on.
+            inline_submit_reported(sim_session.take_back_control, None, 'TAKE_BACK_CONTROL')
+
+        return take_back, reported
 
     def test_a_press_ends_the_held_session_and_stops_its_recording(self, sim_session, press):
         take_back, reported = press

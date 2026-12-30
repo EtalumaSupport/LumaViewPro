@@ -12,11 +12,13 @@ apart, and so the resolved-optics record fires for every host.
 """
 
 import ast
+import dataclasses
 import json
 import logging
 import shutil
 import threading
 import time
+import typing
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,11 +27,12 @@ from _lumascope.modules import settings_init
 from _lumascope.modules.exceptions import (
     CatalogNameRefusedError,
     ConfigError,
+    ObjectiveUnknownError,
     PositionOutOfRangeError,
 )
 from _lumascope.modules.axes import AxisState
 from _lumascope.modules.objectives_loader import DEFAULT_PROPOSED_OBJECTIVE_ID
-from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.scope_session import ObjectiveQuestion, ScopeSession
 from _lumascope.rest.app import build_app
 from tests.ast_seams import (
     REPO_ROOT,
@@ -38,6 +41,7 @@ from tests.ast_seams import (
     parse_module,
     writers_of_settings_keys,
 )
+from tests.installation_fixtures import copy_installation_files
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
 
@@ -676,3 +680,92 @@ class TestTheSessionIsTheOnlyWriter:
         # still be found writing, or the walk is broken.
         writers = _writers_of_the_objective_facts()
         assert _ALLOWED_WRITERS - writers == set(), sorted(_ALLOWED_WRITERS - writers)
+
+
+# ---------------------------------------------------------------------------
+# The question asked on purpose, for the slot in the light path
+# ---------------------------------------------------------------------------
+
+
+class TestTheAskedQuestion:
+    """``current_slot_objective_question``: the owed question's proposal
+    rule, for the slot in the light path, at any time."""
+
+    SLOTS: typing.ClassVar = {'1': '10x Oly', '2': '4x Oly', '3': None, '4': 'no such glass'}
+
+    def _turreted(self, sessions):
+        return sessions(**_turret_settings(objective_confirmed=True, turret_objectives=self.SLOTS))
+
+    def test_it_proposes_the_slot_s_assignment(self, sessions):
+        question = _at_slot(self._turreted(sessions), 2).current_slot_objective_question
+        assert (question.turret_slot, question.proposed) == (2, '4x Oly')
+
+    def test_a_slot_holding_glass_the_catalogue_lacks_proposes_the_default(self, sessions):
+        session = _at_slot(self._turreted(sessions), 4)
+        question = session.current_slot_objective_question
+        assert question.proposed == DEFAULT_PROPOSED_OBJECTIVE_ID
+        session.confirm_objective(question.proposed, slot=question.turret_slot)
+        assert session.settings['turret_objectives'][4] == DEFAULT_PROPOSED_OBJECTIVE_ID
+
+    def test_an_unknown_slot_is_refused(self, sessions):
+        with pytest.raises(ObjectiveUnknownError) as excinfo:
+            _ = self._turreted(sessions).current_slot_objective_question
+        assert excinfo.value.reason == 'slot_unknown'
+
+    def test_a_scope_with_no_turret_is_asked_with_no_slot(self, sessions):
+        """Without a turret the question names no slot, and its answer goes
+        back through ``confirm_objective`` with none."""
+        turretless = sessions(
+            microscope=NON_TURRET_MODEL, objective_confirmed=True, objective_id='4x Oly'
+        )
+        question = turretless.current_slot_objective_question
+        turretless.confirm_objective('20x Phase', slot=question.turret_slot)
+        assert (question.turret_slot, question.proposed) == (None, '4x Oly')
+        assert turretless.scope.runtime_state.get_current_objective_id() == '20x Phase'
+
+    def test_clearing_the_slot_in_the_light_path_while_it_is_unknown_is_refused(self, sessions):
+        session = self._turreted(sessions)
+        with pytest.raises(ObjectiveUnknownError) as excinfo:
+            session.clear_current_turret_objective()
+        assert excinfo.value.reason == 'slot_unknown'
+        assert session.settings['turret_objectives'] == {int(k): v for k, v in self.SLOTS.items()}
+
+
+class TestTheQuestionAndItsAnswer:
+    def test_the_template_ships_the_objective_unconfirmed(self):
+        # A shipped confirmation (or a missing flag read as one) would
+        # silently skip the one question that makes a person confirm the
+        # shipped 20x default.
+        # pin-justified: the shipped default in data/settings.json is the
+        # contract a fresh install receives.
+        template = json.loads((REPO_ROOT / 'data' / 'settings.json').read_text())
+        assert template['objective_confirmed'] is None
+
+    def test_the_question_carries_no_per_trigger_variant(self):
+        """The question every client is told is one shape, a slot, a proposal
+        and the choices, so its words cannot vary by what raised it."""
+        assert [f.name for f in dataclasses.fields(ObjectiveQuestion)] == [
+            'turret_slot',
+            'proposed',
+            'choices',
+        ]
+
+    def test_an_answer_reaches_disk(self, tmp_path):
+        data = tmp_path / 'data'
+        data.mkdir()
+        shutil.copy(REPO_ROOT / 'data' / 'settings.json', data / 'current.json')
+        copy_installation_files(data)
+        shutil.copy(REPO_ROOT / 'data' / 'settings.json', data / 'settings.json')
+        session = ScopeSession.create(
+            ScopeSession.load_user_settings(str(tmp_path)),
+            installation_path=str(tmp_path),
+            simulate=True,
+            settings_file=str(data / 'current.json'),
+        )
+
+        # The shipped template's model has no turret: no slot.
+        session.confirm_objective(session.settings['objective_id'])
+        session.shutdown()
+
+        saved = json.loads((data / 'current.json').read_text(encoding='utf-8'))
+        assert saved['objective_confirmed'] == session.settings['objective_id']

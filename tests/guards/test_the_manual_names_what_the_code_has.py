@@ -48,8 +48,6 @@ from _lumascope.modules.channel_record import channel_title, load_scope_models
 from _lumascope.modules.exceptions import SettingRefusedError
 from _lumascope.modules.settings_paths import _RANGES
 from tests.ast_seams import REPO_ROOT, tracked_files
-from ui.microscope_settings import IMAGE_MODE_LABELS
-from ui.setting_controls import ALL as SETTING_CONTROLS, Picker
 
 MANUAL = 'docs/manual'
 
@@ -97,6 +95,10 @@ def _ui_labels():
     space, the image modes' labels and every setting picker's choices. Kv rules are read from the ``.kv``
     files and from the kv strings a module hands ``Builder.load_string``
     (Advanced Settings is one)."""
+    from ui.microscope_settings import IMAGE_MODE_LABELS
+    from ui.setting_controls import ALL as SETTING_CONTROLS
+    from ui.setting_controls import Picker
+
     labels = set()
     kv_line = re.compile(r'^\s*(?:text|title)\s*:\s*(\'[^\']*\'|"[^"]*")\s*$')
 

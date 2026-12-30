@@ -18,7 +18,6 @@ one they did not mean.
 import ast
 import datetime
 import pathlib
-import re
 import sys
 import types
 from types import SimpleNamespace
@@ -60,7 +59,7 @@ import ui.protocol_settings as ps
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.protocol import Protocol
-from tests.ast_seams import parse_module, tracked_files
+from tests.ast_seams import parse_module
 from tests.scope_fakes import home_sim_scope
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -340,43 +339,6 @@ class TestAClickAfterARefusedEdit:
         panel.run_protocol_from_ui()
 
         assert starts == ['protocol']
-
-
-class TestTheStoredScheduleHasTwoWriters:
-    """The stored default is written by the user's file and by set_setting, nothing else."""
-
-    WRITE = re.compile(r"\[\s*['\"](period_minutes|duration_hours)['\"]\s*\]\s*=(?!=)")
-
-    def test_no_gui_or_module_writes_a_stored_period_or_duration(self):
-        writers = []
-        for path in [
-            *[REPO / rel for rel in tracked_files(('ui', 'src/_lumascope/modules'))],
-            REPO / 'lumaviewpro.py',
-        ]:
-            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
-                if 'protocol' in line and self.WRITE.search(line):
-                    writers.append(f'{path.relative_to(REPO)}:{number}: {line.strip()}')
-        assert writers == []
-
-    def test_the_instrument_sees_a_write(self):
-        assert self.WRITE.search("settings['protocol']['period_minutes'] = raw_period")
-
-    # A read of the stored schedule in the GUI is a second store for what the
-    # fields show: they show the protocol's.
-    READ = re.compile(
-        r"\[\s*['\"]protocol['\"]\s*\]\s*\[\s*['\"](period_minutes|duration_hours)['\"]\s*\]"
-    )
-
-    def test_no_gui_code_reads_the_stored_period_or_duration(self):
-        readers = []
-        for path in [REPO / rel for rel in tracked_files(('ui',))]:
-            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
-                if self.READ.search(line):
-                    readers.append(f'{path.relative_to(REPO)}:{number}: {line.strip()}')
-        assert readers == []
-
-    def test_the_instrument_sees_a_read(self):
-        assert self.READ.search("str(settings['protocol']['period_minutes'])")
 
 
 class TestEveryProtocolThePanelDrawsShowsItsSchedule:

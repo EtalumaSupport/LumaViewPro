@@ -27,7 +27,6 @@ import pytest
 
 from _lumascope.modules import image_utils
 from _lumascope.modules.cell_count_method import CellCountMethod
-import ui.post_processing as panel_module
 from _lumascope.modules.exceptions import PostProcessingOperation, PostProcessingRefusedError
 from _lumascope.modules.graph_analysis import Trendline
 from _lumascope.modules.channel_record import release_color
@@ -190,6 +189,8 @@ def test_a_file_that_cannot_be_graphed_is_refused_naming_it(tmp_path, content, w
 @pytest.fixture
 def boundary(monkeypatch):
     """The GUI boundary, inline: run the call, keep what it raised, then redraw."""
+    import ui.post_processing as panel_module
+
     outcomes = []
 
     def reported(call, redraw, label):
@@ -207,6 +208,8 @@ def boundary(monkeypatch):
 @pytest.fixture
 def session(monkeypatch, tmp_path):
     """A simulated session the panel asks, as the app's context holds it."""
+    import ui.post_processing as panel_module
+
     s = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
     monkeypatch.setattr(panel_module._app_ctx, 'ctx', SimpleNamespace(session=s))
     yield s
@@ -214,6 +217,8 @@ def session(monkeypatch, tmp_path):
 
 
 def _graph() -> SimpleNamespace:
+    import ui.post_processing as panel_module
+
     graph = SimpleNamespace(
         _results='first.csv',
         _x_axes=[],
@@ -235,6 +240,8 @@ def _graph() -> SimpleNamespace:
 
 
 def test_loading_a_file_starts_the_axis_choices_and_trendline_over(session, tmp_path, boundary):
+    import ui.post_processing as panel_module
+
     path = tmp_path / 'second.csv'
     path.write_text('well,count\n1,3\n2,4\n')
     graph = _graph()
@@ -250,6 +257,8 @@ def test_loading_a_file_starts_the_axis_choices_and_trendline_over(session, tmp_
 def test_a_file_that_cannot_be_graphed_is_reported_and_the_graph_keeps_its_data(
     session, tmp_path, boundary
 ):
+    import ui.post_processing as panel_module
+
     path = tmp_path / 'image.tif'
     path.write_bytes(b'II*\x00\x08\x00\x00\x00\xff\xfe\x00\x81')
     graph = _graph()

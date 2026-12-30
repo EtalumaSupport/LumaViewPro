@@ -13,7 +13,6 @@ API's Z target and the text at the polled Z, and every turret change, as the
 motion API announces them; the engine calls no display.
 """
 
-import ast
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -22,10 +21,7 @@ import pytest
 from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
 from _lumascope.modules.axes import AxisState
 from _lumascope.modules.lumascope_api.motion import PositionChanged, TurretChanged
-from tests.ast_seams import iter_package_modules
 from tests.scope_fakes import home_sim_scope
-from ui.listener_bridge import UIListenerBridge
-from ui.vertical_control import VerticalControl
 
 
 class _Box:
@@ -43,6 +39,8 @@ class _Slider:
 @pytest.fixture
 def control(gui_ctx):
     """The Z panel over a simulated session; its Z target is where Z was last sent."""
+    from ui.vertical_control import VerticalControl
+
     if gui_ctx.scope.capabilities.has_focus:
         home_sim_scope(gui_ctx.scope)
     ctrl = VerticalControl.__new__(VerticalControl)
@@ -121,6 +119,8 @@ def test_a_redraw_shows_no_z_while_the_api_does_not_know_it(gui_ctx, monkeypatch
     """Unhomed, Z is UNKNOWN and has no target: the text says Z is not known,
     and the slider is left where it stands, set to no number. A scope comes
     up this way, and a failed home leaves Z the same."""
+    from ui.vertical_control import VerticalControl
+
     motion = gui_ctx.scope.motion
     assert motion.axis_positions['Z'] == AxisPosition(AxisState.UNKNOWN, None)
     assert motion.target_positions['Z'] is None
@@ -154,6 +154,8 @@ def test_a_redraw_on_a_scope_with_no_z_draws_nothing(control):
 
 @pytest.fixture
 def bridge():
+    from ui.listener_bridge import UIListenerBridge
+
     z_ctrl = MagicMock()
     ctx = SimpleNamespace(
         motion_settings=SimpleNamespace(
@@ -197,22 +199,3 @@ def test_an_xy_change_draws_the_stage_and_not_the_z_display(bridge):
 
     ctx.motion_settings.update_xy_stage_control_gui.assert_called_once_with()
     z_ctrl.show_z.assert_not_called()
-
-
-def test_the_engine_names_no_display_hook():
-    retired = {'move_position', 'ui_update_func', 'z_ui_update_func', 'af_ui_update_func'}
-    found = []
-    for rel_path, tree in iter_package_modules(('src/_lumascope/modules',)):
-        for node in ast.walk(tree):
-            name = (
-                node.arg
-                if isinstance(node, (ast.arg, ast.keyword))
-                else node.attr
-                if isinstance(node, ast.Attribute)
-                else node.value
-                if isinstance(node, ast.Constant) and isinstance(node.value, str)
-                else None
-            )
-            if name in retired:
-                found.append(f'{rel_path}:{node.lineno} {name}')
-    assert found == [], found

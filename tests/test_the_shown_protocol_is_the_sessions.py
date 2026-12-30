@@ -14,7 +14,7 @@ them again.
 import pytest
 
 from _lumascope.modules.acquire_mode import AcquireMode
-from _lumascope.modules.exceptions import CameraSettingFailedError
+from _lumascope.modules.exceptions import CameraSettingFailedError, ProtocolRunRefusedError
 from tests.scope_fakes import home_sim_scope
 from tests.test_loading_a_protocol_puts_the_scope_on_its_plate import _create, _shutdown
 
@@ -94,6 +94,19 @@ def test_a_new_makes_its_protocol_shown_and_forgets_the_file(session, tmp_path):
 
     assert session.shown_protocol is built
     assert _remembered(session) == ''
+
+
+def test_a_refused_new_leaves_the_shown_protocol_and_the_file(session, tmp_path):
+    session.save_protocol(session.shown_protocol, tmp_path / 'mine.tsv')
+    shown = session.shown_protocol
+    session.set_channel_settings('BF', acquire=None)
+
+    with pytest.raises(ProtocolRunRefusedError) as refused:
+        session.new_shown_protocol()
+
+    assert refused.value.reason == 'no_acquiring_channel'
+    assert session.shown_protocol is shown
+    assert _remembered(session) == str(tmp_path / 'mine.tsv')
 
 
 def test_a_protocol_built_by_new_protocol_is_not_shown_and_leaves_the_file(session, tmp_path):

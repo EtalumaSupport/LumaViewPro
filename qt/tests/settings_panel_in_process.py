@@ -1001,3 +1001,21 @@ def test_the_support_reports_question_asks_to_clear_the_stage_only_when_the_repo
     finally:
         panel.close_panel()
         window.close()
+
+
+def test_a_support_report_is_sent_on_its_own_lane_with_the_members_budget(session, monkeypatch):
+    """The panel names the member it calls, so a report that takes minutes is not a slow task, and no Stop waits behind it."""
+    _app, session = session
+    from _lumascope.modules import gui_request
+    from qt.panels.settings_support import SupportActions
+
+    sent = {}
+    # a stand-in by design: the subject is what the request is sent with; the report itself is the Session's.
+    monkeypatch.setattr(
+        gui_request, 'submit_reported', lambda call, redraw, label, **kwargs: sent.update(kwargs)
+    )
+    window = box_window()
+    SupportActions(session, window)._start_support_report()
+
+    assert sent['budget_of'] == session.make_support_report
+    assert sent['lane'] is session.executor_bundle.diagnostics_executor

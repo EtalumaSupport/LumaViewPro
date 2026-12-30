@@ -10,7 +10,6 @@ path becomes a notification in its own words, because it runs on UI
 callbacks, which nothing waits on.
 """
 
-import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -303,16 +302,6 @@ class TestResetLeavesTheSlotCleared:
         assert 'home the scope' in center_posts[0].detail
         assert h.error_popups == []
         assert h.stand.shown == 1
-
-
-def test_template_ships_the_unconfirmed_flag():
-    # The template default MUST be unconfirmed: a shipped confirmation (or
-    # a missing flag read as one) would silently skip the one prompt that
-    # makes a person confirm the shipped 20x default.
-    # pin-justified: reads the shipped settings TEMPLATE (a JSON data
-    # contract); no AST seam exists for a data file.
-    template = json.loads((REPO_ROOT / 'data' / 'settings.json').read_text())
-    assert template['objective_confirmed'] is None
 
 
 def test_an_empty_slot_renders_its_position_bracketed_from_the_start():

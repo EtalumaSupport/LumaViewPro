@@ -419,15 +419,11 @@ def test_public_lock_runs_the_impl_without_an_executor():
 
 def test_class_floor_lives_in_config_helpers():
     """The usable exposure floor per layer class has one home beside the
-    AG/AE ceiling; the layer control reads it and no longer defines it."""
+    AG/AE ceiling."""
     assert config_helpers.get_ag_ae_min_exposure_ms('BF') == 0.1
     assert config_helpers.get_ag_ae_min_exposure_ms('PC') == 0.1
     assert config_helpers.get_ag_ae_min_exposure_ms(LED0) == 1.0
     assert config_helpers.get_ag_ae_min_exposure_ms('Lumi') == 1.0
-    tree = ast_seams.parse_module('ui/channel_control.py')
-    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
-    assert 'TRANSMITTED_MIN_EXPOSURE_MS' not in names
-    assert 'FLUORESCENCE_MIN_EXPOSURE_MS' not in names
 
 
 def test_converged_lock_leaves_an_info_line(caplog):

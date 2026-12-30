@@ -23,7 +23,6 @@ import pytest
 from tests.protocol_drives import lent_run_claim
 from tests.frame_records import frame_record, plate
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
-import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.protocol_image_writer import ProtocolImageWriter
 from _lumascope.modules.run_events import FrameCaptured, RunEvents
@@ -115,6 +114,8 @@ def _capture_one_still(writer, channel='BF'):
 
 @pytest.fixture
 def no_context(monkeypatch):
+    import _lumascope.modules.app_context as _app_ctx
+
     monkeypatch.setattr(_app_ctx, 'ctx', None)
 
 
@@ -199,6 +200,8 @@ class TestTheGuiHandlerLooksTheDisplayUpLate:
         """A run that starts before the display is built: the handler's late
         read fails inside the event's delivery, which reports it once,
         unasked, and the save goes on."""
+        import _lumascope.modules.app_context as _app_ctx
+
         from _lumascope.modules.notification_center import notifications
         from ui.ui_helpers import show_captured_frame
 
@@ -215,6 +218,8 @@ class TestTheGuiHandlerLooksTheDisplayUpLate:
         assert writer._write_batch._executor.put.called, 'the save itself must still run'
 
     def test_the_handler_reaches_the_live_display(self, monkeypatch):
+        import _lumascope.modules.app_context as _app_ctx
+
         from ui.ui_helpers import show_captured_frame
 
         display = MagicMock()
@@ -334,23 +339,19 @@ class TestEveryGuiRunStarterSubscribesTheHandler:
         )
 
 
-class TestTheHoldGetsASumWithItsCount:
-    def test_a_sum_reaches_the_display_with_its_count_and_frame_depth(self, monkeypatch):
-        """The display renders a sum against one frame's white, so it is
-        handed the sum as captured, how many frames it holds and their depth."""
-        from ui.ui_helpers import show_captured_frame
-
-        display = MagicMock()
-        monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope_display=display))
-        writer = _writer(RunEvents(frame_captured=show_captured_frame))
-        imaging = writer._scope.imaging
-        imaging.capture_still.return_value = CapturedStill(
+class TestTheEventCarriesASumWithItsCount:
+    def test_a_sum_reaches_the_event_with_its_count_and_frame_depth(self):
+        """A display renders a sum against one frame's white, so the event
+        carries the sum as captured, how many frames it holds and their depth."""
+        seen = []
+        writer = _writer(RunEvents(frame_captured=seen.append))
+        writer._scope.imaging.capture_still.return_value = CapturedStill(
             image=np.full((4, 4), 255, dtype=np.uint16),
             record=frame_record(frames_summed=3, frame_significant_bits=8, saturated_fraction=0.0),
         )
 
         _capture_one_still(writer)
 
-        ((image, frames_summed, bits, white), _kw) = display.hold_protocol_saved_image.call_args
-        assert image.dtype == np.uint16 and int(image.min()) == 255
-        assert (frames_summed, bits, white) == (3, 8, 8)
+        (captured,) = seen
+        assert captured.image.dtype == np.uint16 and int(captured.image.min()) == 255
+        assert (captured.frames_summed, captured.frame_significant_bits) == (3, 8)

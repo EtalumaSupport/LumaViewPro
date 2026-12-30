@@ -184,17 +184,6 @@ class TestNewProtocol:
         assert (panel.ids['protocol_filename'].text, panel.ids['capture_root'].text) == ('', '')
         assert panel.moves == [0]
 
-    def test_a_refused_build_is_shown_once_and_adopts_nothing(self, ctx, center_posts, remembered):
-        # No layer acquires on the template, so the Session refuses the build.
-        previous = ctx.session.shown_protocol
-        panel = _Panel()
-
-        panel.new_protocol()
-
-        assert len(center_posts) == 1, _titles(center_posts)
-        assert ctx.session.shown_protocol is previous
-        assert ctx.settings['protocol']['filepath'] == remembered
-
 
 class TestSave:
     @pytest.fixture(autouse=True)

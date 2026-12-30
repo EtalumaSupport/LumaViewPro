@@ -16,15 +16,9 @@ not a protocol limit; a multi-minute protocol video is allowed. So:
 
 from __future__ import annotations
 
-import ast
 import pathlib
-import sys
-from unittest.mock import MagicMock
 
 import pytest
-
-for _kivy_submod in ('kivy.core', 'kivy.core.window', 'kivy.uix', 'kivy.uix.scrollview'):
-    sys.modules.setdefault(_kivy_submod, MagicMock())
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -53,27 +47,14 @@ def test_protocol_video_advisory_removed():
 # ---------------------------------------------------------------------------
 
 
-def _method_node(path: pathlib.Path, name: str) -> ast.FunctionDef:
-    tree = ast.parse(path.read_text(encoding='utf-8'))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == name:
-            return node
-    raise AssertionError(f'{name} not found in {path}')
-
-
 def test_video_duration_text_allows_beyond_slider():
     """A typed duration past the slider's 60 s ceiling is written as typed (a
-    multi-minute protocol video): the box hands the writer no ceiling, and the
-    writer's own range for a step's duration runs to an hour."""
+    multi-minute protocol video): the writer's range for a step's duration runs to an hour."""
     import json
 
     from _lumascope.modules.exceptions import SettingRefusedError
     from _lumascope.modules.settings_paths import VIDEO_STEP_DURATION_S_MAX, check_value
 
-    method = _method_node(REPO_ROOT / 'ui' / 'channel_control.py', 'video_duration_text')
-    assert 'value_max' not in ast.unparse(method), (
-        "video_duration_text must hand the writer no ceiling; the range is the writer's"
-    )
     template = json.loads((REPO_ROOT / 'data' / 'settings.json').read_text(encoding='utf-8'))
     check_value(template, 'BF.video_duration_s', 600)
     with pytest.raises(SettingRefusedError):

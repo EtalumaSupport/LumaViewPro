@@ -197,16 +197,14 @@ class _Monotonic:
 
 @pytest.fixture
 def monotonic(monkeypatch):
-    """The metrics module's and the GUI reporter's clock, one the test moves."""
-    import ui.ui_helpers as ui_helpers
-
+    """The metrics module's clock, one the test moves."""
     # a stand-in by design: no test can put its host in standby and go on;
     # the heartbeat and the reports read only time.monotonic, and this one
     # jumps as a standby does.
     clock = _Monotonic()
-    fake_time = types.SimpleNamespace(monotonic=clock.monotonic)
-    monkeypatch.setattr(metrics_logger_module, 'time', fake_time)
-    monkeypatch.setattr(ui_helpers, 'time', fake_time)
+    monkeypatch.setattr(
+        metrics_logger_module, 'time', types.SimpleNamespace(monotonic=clock.monotonic)
+    )
     return clock
 
 
@@ -300,6 +298,8 @@ def test_the_gui_gives_the_ui_thread_only_the_part_of_its_window_the_process_ran
     import _lumascope.modules.app_context as app_context
 
     ui_helpers = frame_started_before_the_line
+    # The reporter's clock is the one the test moves, as the watch's is.
+    monkeypatch.setattr(ui_helpers, 'time', metrics_logger_module.time)
     monkeypatch.setattr(app_context, 'ctx', app_context.AppContext.over_session(sim_session))
     caplog.set_level(logging.WARNING)
     watch = sim_session.metrics_logger

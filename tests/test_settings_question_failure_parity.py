@@ -54,7 +54,6 @@ import pytest
 
 import _lumascope.modules.notification_center as notification_center
 import _lumascope.modules.settings_init as settings_init
-import ui.notification_popup as notification_popup
 from _lumascope.modules import gui_logger
 from _lumascope.modules.exceptions import SettingsFileNotReplacedError
 from _lumascope.modules.notification_center import Severity
@@ -374,6 +373,8 @@ class TestTheQuestionIsAskable:
         What it says is the retire's own typed fault, shown once by the
         one reporter: the handler writes no popup and no log line of its
         own, and names the OS's reason rather than guessing one."""
+        import ui.notification_popup as notification_popup
+
         set_aside = _set_aside(tmp_path)
 
         def _locked(src, dst):
@@ -634,6 +635,7 @@ def event_loop_status(monkeypatch):
     marked every popup. The detector reads the name its own module bound
     at import, so that name is the one set here.
     """
+    import ui.notification_popup as notification_popup
 
     def _set(status):
         monkeypatch.setattr(notification_popup, 'EventLoop', SimpleNamespace(status=status))
@@ -645,6 +647,8 @@ class TestThePreMainloopDetector:
     def test_a_pre_mainloop_popup_is_marked(self, event_loop_status, captured_logs):
         """ "Opened but unrenderable" is a legal state with no detector,
         so make it loud on both surfaces instead of silent on neither."""
+        import ui.notification_popup as notification_popup
+
         event_loop_status('idle')
         popup_log = captured_logs('LVP.ui.notification_popup')
         gui = captured_logs('LVP.gui_interactions')
@@ -659,6 +663,8 @@ class TestThePreMainloopDetector:
     def test_no_marker_under_a_running_loop(self, event_loop_status, captured_logs):
         """The everyday case must stay quiet, or the marker means
         nothing -- every popup in a normal session would carry it."""
+        import ui.notification_popup as notification_popup
+
         event_loop_status('started')
         popup_log = captured_logs('LVP.ui.notification_popup')
         gui = captured_logs('LVP.gui_interactions')
@@ -677,6 +683,8 @@ class TestADialogRecordNamesNoLevel:
         its notification's, which the notification center records once. The
         dialog's record read 'NOTIFICATION INFO' for every dialog, so a
         refusal the main log had at WARNING read INFO beside it."""
+        import ui.notification_popup as notification_popup
+
         event_loop_status('started')
         gui = captured_logs('LVP.gui_interactions')
 

@@ -21,7 +21,6 @@ import pytest
 import tifffile
 
 from _lumascope.modules.cell_count_method import CellCountMethod
-import ui.post_processing as panel_module
 from _lumascope.modules.exceptions import (
     PathRefusedError,
     PostProcessingFailedError,
@@ -116,6 +115,8 @@ def test_a_folder_named_like_an_image_is_not_counted_and_named(tmp_path):
 def test_the_panel_reports_an_unreadable_preview_and_keeps_its_image(
     tmp_path, monkeypatch, gui_ctx
 ):
+    import ui.post_processing as panel_module
+
     outcomes = []
 
     def reported(call, redraw, label):

@@ -15,17 +15,13 @@ from _lumascope.modules import config_helpers
 from tests.settings_fixtures import complete_settings
 from _lumascope.modules.image_mode import OutputFormat
 
-# --- Part 1: UI offers JPG for sequenced + one shared quality control -------
+# --- Part 1: JPG is offered for sequenced -----------------------------------
 
 
-def test_sequenced_format_offers_jpg():
-    # The sequenced spinner's choices are its row's in the setting controls
-    # table, shown by the panel's show rather than repeated in the kv.
-    from ui.setting_controls import MICROSCOPE_SETTINGS
-
-    (row,) = [r for r in MICROSCOPE_SETTINGS if r.path == 'image_output_format.run']
-    assert OutputFormat.JPG in row.choices
-    assert row.label(OutputFormat.JPG) == 'JPG'
+def test_sequenced_format_offers_jpg(sim_session):
+    # Every picker draws the session's choices.
+    offered = sim_session.setting_range('image_output_format.run').choices
+    assert OutputFormat.JPG in offered
 
 
 # --- Part 2: jpg_quality threads through the capture config ------------------

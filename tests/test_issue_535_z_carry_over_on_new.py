@@ -19,24 +19,21 @@ Test approach
 1. Functional tests on Protocol.from_config lock the dormant opt-in
    machinery: an explicit previous_well_z map is applied; an empty/missing
    map falls back to channel_config['focus_z_um'].
-2. AST structural lock on ProtocolSettings.new_protocol: it must NOT build a
-   previous_well_z carry-over (New resets to the per-channel baseline).
+2. New itself, on a simulated session: a step whose Z was tuned is back at
+   its channel's saved focus in the protocol New builds, each channel at its
+   own.
 """
 
 from __future__ import annotations
 
-import ast
-import pathlib
-
 import pytest
 
+from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.objectives_loader import ObjectiveLoader
 from tests.installation_fixtures import shipped_grids
-
-
-REPO = pathlib.Path(__file__).resolve().parent.parent
-PROTOCOL_SETTINGS_SRC = REPO / 'ui' / 'protocol_settings.py'
+from tests.scope_fakes import home_sim_scope
+from tests.stock_channels import LED1
 
 
 def _build_input_config(previous_well_z=None):
@@ -137,26 +134,20 @@ def test_protocol_from_config_empty_previous_well_z_falls_through(scale_capabili
     assert (df['Z'] == 100.0).all()
 
 
-def _new_protocol_method() -> ast.FunctionDef:
-    source = PROTOCOL_SETTINGS_SRC.read_text()
-    tree = ast.parse(source)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef) and node.name == 'ProtocolSettings':
-            for child in node.body:
-                if isinstance(child, ast.FunctionDef) and child.name == 'new_protocol':
-                    return child
-    raise AssertionError('ProtocolSettings.new_protocol not found')
+def test_new_gives_every_step_its_channels_saved_focus_after_a_step_was_tuned(sim_session):
+    """The carry-over overrode a freshly saved focus with a step's tuned Z."""
+    home_sim_scope(sim_session.scope)
+    focus_um = {'BF': 100.0, LED1: 200.0}
+    for channel, z_um in focus_um.items():
+        sim_session.set_channel_settings(channel, acquire=AcquireMode.IMAGE, focus_z_um=z_um)
+    tuned = sim_session.new_shown_protocol()
+    for index in range(tuned.num_steps):
+        tuned.modify_step_z_height(index, 777.0)
 
+    built = sim_session.new_shown_protocol()
 
-def test_new_protocol_does_not_carry_over_z_by_default():
-    """New Protocol must NOT build a previous_well_z carry-over: each step
-    resets to its channel's saved focus baseline. The carry-over was removed
-    as the default because it overrode a freshly-saved focus with
-    autofocus-refined Z; the Protocol.from_config map is kept dormant for a
-    future opt-in setting."""
-    method = _new_protocol_method()
-    src = ast.unparse(method)
-    assert 'previous_well_z' not in src, (
-        'new_protocol must not build a previous_well_z carry-over; New resets '
-        'each step to the per-channel focus baseline.'
-    )
+    assert set(tuned.steps()['Z']) == {777.0}
+    steps = built.steps()
+    assert {c: set(steps.loc[steps['channel'] == c, 'Z']) for c in focus_um} == {
+        channel: {z_um} for channel, z_um in focus_um.items()
+    }

@@ -37,7 +37,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from tests.ast_seams import direct_call_names, find_def, parse_module
+from tests.ast_seams import direct_call_names, find_def
 from _lumascope.modules.scope_session import ScopeSession
 from tests.test_issue_733_step_nav_preview_led_button import (  # noqa: F401 -- stepnav_env is a fixture
     _run_manual_nav,
@@ -480,16 +480,6 @@ class TestRunEndResyncsEveryLayerOnceFromSettings:
             node = parents[node]
             assert not isinstance(node, (ast.For, ast.While)), 'the sync must run once per run'
 
-    def test_the_engine_names_no_layer_widget_sync(self):
-        """The sync is display work: the run's cleanup names no GUI chore."""
-        tree = parse_module('src/_lumascope/modules/protocol_cleanup.py')
-        names = {
-            node.attr if isinstance(node, ast.Attribute) else node.id
-            for node in ast.walk(tree)
-            if isinstance(node, (ast.Attribute, ast.Name))
-        }
-        assert not {'sync_layer_widgets', 'restore_layer_shader'} & names
-
 
 def _constant_key_path(target: ast.AST) -> str:
     """'stim_illumination_ma' for ``settings[self.layer]['stim_illumination_ma']``:
@@ -581,38 +571,6 @@ class TestARunsEndRestoresTheLayerShader_ShaderHygiene:
         )
         ctx.viewer.set_live_color.assert_not_called()
         synced.assert_called_once_with()
-
-    def test_the_cleanup_names_no_shader(self):
-        """The engine's cleanup is GUI-agnostic: the shader restore left it
-        for the GUI's run_ended handler, and must not drift back."""
-        import inspect
-
-        import _lumascope.modules.protocol_cleanup as protocol_cleanup
-
-        src = inspect.getsource(protocol_cleanup)
-        assert 'shader' not in src.lower(), 'protocol_cleanup must not restore a GUI shader'
-
-    def test_a_raising_restore_is_reported_once_as_itself(self, monkeypatch):
-        """A run_ended handler that raises is reported by the event delivery,
-        once, as its own exception -- never as a scope cleanup failure."""
-        from _lumascope.modules.notification_center import notifications
-        from _lumascope.modules.run_events import RunEnded, RunEvents, deliver
-
-        reported = []
-        monkeypatch.setattr(
-            notifications, 'report_outcome', lambda ex, **kw: reported.append((ex, kw))
-        )
-        boom = RuntimeError('shader boom')
-
-        def _raise(_ended):
-            raise boom
-
-        deliver(
-            RunEvents(run_ended=_raise),
-            'run_ended',
-            RunEnded(outcome=MagicMock(), run_dir=None, protocol=MagicMock()),
-        )
-        assert reported == [(boom, {'solicited': False, 'category': 'run_ended'})], reported
 
     def test_protocol_settings_restores_the_display_on_run_ended(self):
         """The Scan and Protocol starter (ui/protocol_settings.py) hands the

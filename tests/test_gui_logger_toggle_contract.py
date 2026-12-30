@@ -61,3 +61,14 @@ def test_truthy_non_bools_are_refused_too():
     for state in (1, 0, 'true', [], None):
         with pytest.raises(TypeError):
             gui_logger.toggle('SOME_CONTROL', state)
+
+
+def test_a_dialog_is_recorded_as_a_dialog_with_no_level(caplog):
+    """A dialog has no severity: a question asks, and a notice's level is its
+    notification's, which the notification center records once."""
+    with caplog.at_level(logging.INFO, logger='LVP.gui_interactions'):
+        gui_logger.dialog('Confirm Exit', 'A recording is in progress.\nQuit anyway?')
+
+    assert [r.getMessage() for r in caplog.records if r.name == 'LVP.gui_interactions'] == [
+        'DIALOG | Confirm Exit | A recording is in progress.\\nQuit anyway?'
+    ]

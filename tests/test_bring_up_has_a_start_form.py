@@ -355,6 +355,30 @@ class TestAWindowThatLeftItsSettingsOut:
         assert isinstance(holder['brought_up'].exception(BOUND_S), CancelledError)
         assert steps == []
 
+    @pytest.mark.slow
+    def test_a_stop_during_the_bring_up_on_the_defaults_ends_it(self, tmp_path):
+        installation = an_installation_holding(tmp_path, _refused_model(tmp_path))
+        stored = (installation / 'data' / 'current.json').read_bytes()
+        heard = []
+        # The refused model is raised before any step, so the first step is the defaults'.
+        gate = _Gate()
+
+        brought_up = ScopeSession.start_window_bring_up(
+            installation_path=str(installation),
+            simulate=True,
+            outcome_listener=heard.append,
+            on_progress=gate,
+        )
+        assert gate.reached.wait(BOUND_S)
+        refused_first = [n.reason for n in heard]
+        brought_up.stop()
+        gate.open.set()
+
+        assert isinstance(brought_up.exception(BOUND_S), CancelledError)
+        assert 'model_unknown' in refused_first
+        assert (installation / 'data' / 'current.json').read_bytes() == stored
+        assert _bring_up_thread_ended(gate)
+
 
 # ---------------------------------------------------------------------------
 # LumaViewPro's window on the start form
@@ -450,8 +474,7 @@ def _window(
 
     ``held`` holds bring-up until it is opened, ``at``: ``'a step'``, its
     first step's report; ``'the refusal'``, the popups hearing the stored
-    model refused (before the first step, and before the operation settles);
-    ``'the fallback'``, the template fallback's first step.
+    model refused (before the first step, and before the operation settles).
     """
     import ui.notification_popup
 
@@ -470,9 +493,7 @@ def _window(
     posted = ui_queue.schedule_ui_latest
 
     def _step_posted(key, func):
-        # The refused compose reports no step, so a step after the refusal
-        # is the fallback's.
-        if held is not None and (at == 'a step' or (at == 'the fallback' and refused.is_set())):
+        if held is not None and at == 'a step':
             held(0, None)
         posted(key, func)
 
@@ -585,22 +606,6 @@ class TestTheWindowOnTheStartForm:
 
         assert isinstance(window._bring_up.exception(), CancelledError)
         assert window.closed == []
-        assert _bring_up_thread_ended(gate)
-
-    @pytest.mark.slow
-    def test_a_quit_during_the_defaults_bring_up_stops_it(self, kivy, tmp_path, monkeypatch):
-        gate = _Gate()
-        window = _window(
-            tmp_path, monkeypatch, _unknown_model(tmp_path), held=gate, at='the fallback'
-        )
-        _open_once_the_loop_has_ended(monkeypatch, gate)
-
-        window._start_bring_up()
-        kivy.pump_until(gate.reached)
-        window.on_stop()
-
-        assert isinstance(window._bring_up.exception(), CancelledError)
-        assert window.closed == [] and window.fitted == []
         assert _bring_up_thread_ended(gate)
 
 

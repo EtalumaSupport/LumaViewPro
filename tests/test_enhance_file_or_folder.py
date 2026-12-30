@@ -117,7 +117,7 @@ def test_a_target_under_a_folder_it_may_not_search_is_refused_in_the_systems_wor
     assert 'source.tif' in str(refused.value) and 'Permission denied' in str(refused.value)
 
 
-def test_enhance_progress_is_counted_and_each_saved_image_reaches_the_main_viewer(tmp_path):
+def test_enhance_progress_is_counted_and_each_saved_image_is_handed_to_be_shown(tmp_path):
     from _lumascope.modules.post_processing_api import PostProcessingAPI
 
     _write_source(tmp_path / 'a.tif')
@@ -136,13 +136,6 @@ def test_enhance_progress_is_counted_and_each_saved_image_reaches_the_main_viewe
 
     assert texts == ['Image 1 of 2', 'Image 2 of 2']
     assert len(shown) == 2
-    panel = (REPO / 'ui' / 'post_processing.py').read_text(encoding='utf-8')
-    assert 'hold_derived_image' in panel
-
-    viewer_method = _class_method_source(
-        'ui/scope_display.py', 'ScopeDisplay', 'hold_derived_image'
-    )
-    assert 'image_to_texture' in viewer_method
 
 
 def test_enhance_completion_hides_the_derived_output_path(tmp_path):

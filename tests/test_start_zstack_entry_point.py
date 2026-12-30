@@ -227,3 +227,30 @@ class TestTheConfigActuallyBuildsASliceEach:
     def test_no_slice_autofocuses(self):
         protocol = self._protocol()
         assert not any(protocol.steps()['Auto_Focus'].tolist())
+
+
+class TestTheMemberCarriesWhatTheGuiStates:
+    """What only a running GUI knows reaches the engine as stated; a caller
+    that states none of it gets today's headless run. Engineering mode is
+    not among them: it is the session's."""
+
+    def test_they_reach_prepare(self):
+        runner = _runner()
+        runner.session.engineering_mode = True
+        runner.start_zstack(
+            channel='BF',
+            enable_image_saving=False,
+        )
+
+        prepared = _prepared(runner)
+        assert prepared['engineering_mode'] is True
+        assert prepared['enable_image_saving'] is False
+
+    def test_a_headless_caller_keeps_its_defaults(self):
+        runner = _runner()
+        runner.session.engineering_mode = False
+        runner.start_zstack(channel='BF')
+
+        prepared = _prepared(runner)
+        assert prepared['engineering_mode'] is False
+        assert prepared['enable_image_saving'] is True

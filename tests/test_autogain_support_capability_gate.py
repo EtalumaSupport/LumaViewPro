@@ -25,12 +25,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import _lumascope.modules.app_context as _app_ctx
 import _lumascope.modules.common_utils as common_utils
 from _lumascope.drivers.camera import Camera
 from _lumascope.drivers.camera_profiles import lookup_profile
 from tests.scope_fakes import build_scope, capabilities_of
-from ui.image_settings import ImageSettings
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 LAYER_CONTROL_PATH = REPO_ROOT / 'ui' / 'channel_control.py'
@@ -62,6 +60,9 @@ class TestTheControlFollowsTheScopesAnswer:
     def test_each_layer_shows_the_control_where_the_camera_has_auto_gain(
         self, monkeypatch, model, shown
     ):
+        from ui.image_settings import ImageSettings
+        import _lumascope.modules.app_context as _app_ctx
+
         scope = build_scope(simulate=True, sim_model=model, register_atexit=False)
         try:
             controls = {

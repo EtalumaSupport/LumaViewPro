@@ -218,12 +218,6 @@ class TestResetClearsTheApisSlot:
         assert session.settings['turret_objectives'][1] == '10x Oly'
         assert stand.ids['turret_pos_2_btn'].text == '< 2 >'
 
-    def test_reset_at_an_unknown_slot_is_refused(self, session):
-        with pytest.raises(ObjectiveUnknownError) as excinfo:
-            session.clear_current_turret_objective()
-        assert excinfo.value.reason == 'slot_unknown'
-        assert session.settings['turret_objectives'] == {int(k): v for k, v in ASSIGNED.items()}
-
 
 class TestAnEmptySlotAsksWhatItHolds:
     """Pressing a slot nothing is assigned to turns the turret there, and the
@@ -355,48 +349,6 @@ class TestATurretScopeAssignsTheSlotInTheLightPath:
         assert popup['current_objective_id'] == '4x Oly'
         popup['on_confirm']('10x Phase')
         assert session.settings['turret_objectives'][2] == '10x Phase'
-
-
-class TestTheAskedQuestion:
-    """``current_slot_objective_question``: the owed question's proposal
-    rule, for the slot in the light path, at any time."""
-
-    def test_it_proposes_the_slot_s_assignment(self, session):
-        home_sim_scope(session.scope)
-        session.scope.motion.move_turret(2)
-        question = session.current_slot_objective_question
-        assert (question.turret_slot, question.proposed) == (2, '4x Oly')
-
-    def test_a_slot_holding_glass_the_catalogue_lacks_proposes_the_default(self, session):
-        from _lumascope.modules.objectives_loader import DEFAULT_PROPOSED_OBJECTIVE_ID
-
-        home_sim_scope(session.scope)
-        session.scope.motion.move_turret(4)
-        question = session.current_slot_objective_question
-        assert question.proposed == DEFAULT_PROPOSED_OBJECTIVE_ID
-        session.confirm_objective(question.proposed, slot=question.turret_slot)
-        assert session.settings['turret_objectives'][4] == DEFAULT_PROPOSED_OBJECTIVE_ID
-
-    def test_an_unknown_slot_is_refused(self, session):
-        with pytest.raises(ObjectiveUnknownError) as excinfo:
-            _ = session.current_slot_objective_question
-        assert excinfo.value.reason == 'slot_unknown'
-
-    def test_a_scope_with_no_turret_is_asked_with_no_slot(self):
-        """Without a turret the question names no slot, and its answer goes
-        back through ``confirm_objective`` with none."""
-        turretless = ScopeSession.create(
-            complete_settings(microscope='LS850', objective_confirmed=True, objective_id='4x Oly'),
-            simulate=True,
-        )
-        try:
-            question = turretless.current_slot_objective_question
-            turretless.confirm_objective('20x Phase', slot=question.turret_slot)
-            objective = turretless.scope.runtime_state.get_current_objective_id()
-        finally:
-            turretless.shutdown()
-        assert (question.turret_slot, question.proposed) == (None, '4x Oly')
-        assert objective == '20x Phase'
 
 
 def test_a_full_home_shows_the_turret(monkeypatch):

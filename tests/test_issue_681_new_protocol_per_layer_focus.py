@@ -8,13 +8,10 @@ Z. Protocol.from_config still honors an explicitly-passed previous_well_z map,
 kept dormant for a future opt-in -- and when given such a map it must key by
 (well, channel) so each channel keeps its own Z rather than inheriting a
 sibling channel's. These functional tests lock that dormant-machinery contract;
-the producer test confirms New no longer builds the carry-over.
+that New builds no carry-over is ``test_issue_535_z_carry_over_on_new.py``'s.
 """
 
 from __future__ import annotations
-
-import ast
-import pathlib
 
 import pytest
 
@@ -22,10 +19,6 @@ from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.objectives_loader import ObjectiveLoader
 from tests.stock_channels import LED1, LED2
 from tests.installation_fixtures import shipped_grids
-
-
-REPO = pathlib.Path(__file__).resolve().parent.parent
-PROTOCOL_SETTINGS_SRC = REPO / 'ui' / 'protocol_settings.py'
 
 
 def _layer(focus: float) -> dict:
@@ -127,27 +120,3 @@ def test_no_carry_over_uses_each_channels_focus(scale_capabilities):
     assert (df[df['channel'] == 'BF']['Z'] == 100.0).all()
     assert (df[df['channel'] == LED1]['Z'] == 200.0).all()
     assert (df[df['channel'] == LED2]['Z'] == 300.0).all()
-
-
-def _new_protocol_src() -> str:
-    """Unparsed code of ProtocolSettings.new_protocol (comments stripped, so a
-    dormant-machinery mention in a comment does not trip the producer lock)."""
-    tree = ast.parse(PROTOCOL_SETTINGS_SRC.read_text())
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef) and node.name == 'ProtocolSettings':
-            for child in node.body:
-                if isinstance(child, ast.FunctionDef) and child.name == 'new_protocol':
-                    return ast.unparse(child)
-    raise AssertionError('ProtocolSettings.new_protocol not found')
-
-
-def test_producer_does_not_build_carry_over():
-    """Structural lock on the producer: New Protocol must NOT build a
-    previous_well_z carry-over -- each step resets to its channel's saved focus
-    baseline. (The dormant from_config consumer is exercised by the functional
-    tests above for the future opt-in.)"""
-    src = _new_protocol_src()
-    assert 'previous_well_z' not in src, (
-        'new_protocol must not build a previous_well_z carry-over; New resets '
-        'each step to the per-channel focus baseline.'
-    )

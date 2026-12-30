@@ -18,7 +18,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-import ui.post_processing as panel_module
 from _lumascope.modules.exceptions import PostProcessingRefusedError
 from _lumascope.modules.cell_count_method import CellCountMethod
 from _lumascope.rest.app import build_app
@@ -27,6 +26,8 @@ from _lumascope.rest.app import build_app
 @pytest.fixture
 def boundary(gui_ctx, monkeypatch):
     """The GUI boundary, inline: run the call, keep what it raised, then redraw."""
+    import ui.post_processing as panel_module
+
     outcomes = []
 
     def reported(call, redraw, label):
@@ -43,6 +44,8 @@ def boundary(gui_ctx, monkeypatch):
 
 @pytest.fixture
 def records(monkeypatch):
+    import ui.post_processing as panel_module
+
     seen = []
     monkeypatch.setattr(
         panel_module.gui_logger, 'text_input', lambda name, value: seen.append((name, value))
@@ -51,6 +54,8 @@ def records(monkeypatch):
 
 
 def _panel(typed: str, preview=None, method=None) -> SimpleNamespace:
+    import ui.post_processing as panel_module
+
     panel = SimpleNamespace(
         ids={'text_cell_count_pixels_per_um_id': SimpleNamespace(text=typed)},
         _method=method or CellCountMethod(),
@@ -66,6 +71,8 @@ def _panel(typed: str, preview=None, method=None) -> SimpleNamespace:
 
 
 def _commit(panel) -> None:
+    import ui.post_processing as panel_module
+
     panel_module.CellCountControls.commit_pixels_per_um(panel)
 
 

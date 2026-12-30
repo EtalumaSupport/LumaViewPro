@@ -21,7 +21,6 @@ from types import SimpleNamespace
 
 import pytest
 
-import ui.post_processing as panel_module
 from _lumascope.modules import post_processing
 from _lumascope.modules.cell_count_method import (
     CellCountFilters,
@@ -179,6 +178,8 @@ def test_a_missing_file_is_refused_naming_it(post, tmp_path):
 @pytest.fixture
 def boundary(monkeypatch, post):
     """The GUI boundary, inline: run the call, keep what it raised, then redraw."""
+    import ui.post_processing as panel_module
+
     outcomes = []
 
     def reported(call, redraw, label):
@@ -197,6 +198,8 @@ def boundary(monkeypatch, post):
 
 
 def _panel(method: CellCountMethod | None = None) -> SimpleNamespace:
+    import ui.post_processing as panel_module
+
     shown = []
     panel = SimpleNamespace(
         ids={
@@ -215,6 +218,8 @@ def _panel(method: CellCountMethod | None = None) -> SimpleNamespace:
 
 
 def test_the_panel_holds_a_loaded_method_and_shows_it_at_its_scale(tmp_path, boundary):
+    import ui.post_processing as panel_module
+
     panel = _panel()
     path = _write(tmp_path / 'method.json', _saved(pixels_per_um=3.0))
     panel_module.CellCountControls.load_method_from_file(panel, path)
@@ -225,6 +230,8 @@ def test_the_panel_holds_a_loaded_method_and_shows_it_at_its_scale(tmp_path, bou
 
 
 def test_a_refused_file_leaves_the_panels_method_as_it_was(tmp_path, boundary):
+    import ui.post_processing as panel_module
+
     panel = _panel()
     before = panel._method
     path = _write(tmp_path / 'method.json', _saved(pixels_per_um=0))
@@ -237,6 +244,8 @@ def test_a_refused_file_leaves_the_panels_method_as_it_was(tmp_path, boundary):
 
 
 def test_the_panel_saves_through_the_session(post, tmp_path, boundary):
+    import ui.post_processing as panel_module
+
     method = dataclasses.replace(CellCountMethod(), pixels_per_um=4.0)
     path = str(tmp_path / 'method.json')
     panel_module.CellCountControls.save_method_as(_panel(method), path)

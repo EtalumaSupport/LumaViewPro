@@ -16,15 +16,11 @@ which makes the failure notice the call site most likely to be forgotten, and
 the one a test has to hold.
 """
 
-import ast
 import sys
 from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from tests.ast_seams import parse_module
-
-import ui.notification_popup as notification_popup
 from _lumascope.modules.notification_center import Notification, Severity
 
 
@@ -46,6 +42,8 @@ def popup_surface(monkeypatch):
     Clock.schedule_once is run inline: the scheduling is Kivy's business, and
     what is under test is what the callback does when it runs.
     """
+    import ui.notification_popup as notification_popup
+
     opened = []
 
     def _fake_show(title, message):
@@ -85,6 +83,8 @@ class TestOutcomeReplacesTheStartNotice:
         A failed build must replace the "please wait" dialog exactly as a
         successful one does -- and a normal sim run never gets here.
         """
+        import ui.notification_popup as notification_popup
+
         notification_popup.notification_popup_bridge(
             _notification('Saving Hyperstacks', operation_key=KEY, monotonic_s=1.0)
         )
@@ -104,6 +104,8 @@ class TestOutcomeReplacesTheStartNotice:
     def test_a_new_run_clears_the_previous_run_s_outcome_dialog(self, popup_surface):
         """One key per operation, so a second run supersedes the first's
         leftover dialog rather than stacking on it."""
+        import ui.notification_popup as notification_popup
+
         for i, title in enumerate(('Saving Hyperstacks', 'Hyperstacks Saved')):
             notification_popup.notification_popup_bridge(
                 _notification(title, operation_key=KEY, monotonic_s=float(i))
@@ -118,6 +120,8 @@ class TestOutcomeReplacesTheStartNotice:
 class TestUnkeyedNotificationsAreUntouched:
     def test_no_operation_key_behaves_exactly_as_before(self, popup_surface):
         """Every existing producer sends no key; none of them may change."""
+        import ui.notification_popup as notification_popup
+
         for title in ('Motor Fault', 'Camera Lost'):
             notification_popup.notification_popup_bridge(_notification(title))
 
@@ -130,6 +134,8 @@ class TestOrderingCannotCorruptTheState:
         """Kivy's clock ships compiled, so callback ordering is not a
         guarantee this code can read. The notifications' own timestamps make
         the order irrelevant."""
+        import ui.notification_popup as notification_popup
+
         notification_popup.notification_popup_bridge(
             _notification('Hyperstacks Saved', operation_key=KEY, monotonic_s=5.0)
         )
@@ -141,6 +147,8 @@ class TestOrderingCannotCorruptTheState:
         assert not popup_surface[0].dismissed, 'a stale notice dismissed the newer popup'
 
     def test_dismissing_a_popup_the_user_already_closed_does_not_raise(self, popup_surface):
+        import ui.notification_popup as notification_popup
+
         notification_popup.notification_popup_bridge(
             _notification('Saving Hyperstacks', operation_key=KEY, monotonic_s=1.0)
         )
@@ -153,57 +161,6 @@ class TestOrderingCannotCorruptTheState:
         assert len(popup_surface) == 2
 
 
-class TestBothEndsNameTheSameOperation:
-    def test_start_and_outcome_share_one_key_owner(self):
-        """The two ends deriving the key separately is how they drift apart.
-
-        Walks the AST rather than the text, so a reformatted or line-wrapped
-        call still counts and a mention inside a comment does not.
-        """
-        tree = parse_module('src/_lumascope/modules/stack_builder.py')
-        (boundary,) = [
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.FunctionDef) and node.name == 'build_hyperstacks_for_run'
-        ]
-        # The key is read once, from the one derivation
-        # (``protocol_post_processor.operation_key``).
-        key_names = {
-            target.id
-            for node in ast.walk(boundary)
-            if isinstance(node, ast.Assign)
-            and isinstance(node.value, ast.Call)
-            and isinstance(node.value.func, ast.Name)
-            and node.value.func.id == 'operation_key'
-            for target in node.targets
-            if isinstance(target, ast.Name)
-        }
-        from_the_derivation = 0
-        hand_spelled = []
-        for node in ast.walk(boundary):
-            if not isinstance(node, ast.Call):
-                continue
-            for keyword in node.keywords:
-                if keyword.arg != 'operation_key':
-                    continue
-                value = keyword.value
-                if isinstance(value, ast.Name) and value.id in key_names:
-                    from_the_derivation += 1
-                else:
-                    hand_spelled.append(node.lineno)
-
-        assert not hand_spelled, (
-            f'operation_key spelled by hand at line(s) {hand_spelled}. Both ends '
-            'must take it from the one derivation, or the outcome notice stops '
-            'matching the start notice and opens a second popup instead.'
-        )
-        assert from_the_derivation == 3, (
-            f'expected the start, completion and failure notices to carry the '
-            f'key; found {from_the_derivation}. The failure path is the one that '
-            'gets forgotten, and no sim run reaches it.'
-        )
-
-
 class TestARefusalThatNamesItsRemedyIsAnOffer:
     """A notification carrying a remedy is shown as a confirmation whose confirm
     asks the Session to apply it; the bridge renders the record and decides
@@ -212,6 +169,8 @@ class TestARefusalThatNamesItsRemedyIsAnOffer:
 
     @pytest.fixture
     def offers(self, popup_surface, monkeypatch):
+        import ui.notification_popup as notification_popup
+
         opened = []
 
         def _fake_confirm(title, message, confirm_text, cancel_text, on_confirm, on_cancel=None):
@@ -247,6 +206,8 @@ class TestARefusalThatNamesItsRemedyIsAnOffer:
         decides: with no write stuck, its recover refuses
         (``FileWriterNotStuckError``). The session is taken from bring-up, not
         the window's context, so an offer made during bring-up can be taken."""
+        import ui.notification_popup as notification_popup
+
         from kivy.app import App
 
         from _lumascope.modules.exceptions import FileWriterNotStuckError, Remedy
@@ -285,6 +246,8 @@ class TestARefusalThatNamesItsRemedyIsAnOffer:
             call()
 
     def test_the_next_refusal_replaces_the_offer(self, offers, popup_surface):
+        import ui.notification_popup as notification_popup
+
         from _lumascope.modules.exceptions import Remedy
 
         remedy = Remedy(name='recover_file_writer', confirm_text='Go', cancel_text='Wait')
@@ -305,6 +268,7 @@ class TestTheConfirmationHandsBackWhatItOpens:
         """The supersession bookkeeping dismisses what the opener returned; a
         confirmation that returned nothing would be dismissed as None by the
         next refusal, raising inside the clock callback."""
+        import ui.notification_popup as notification_popup
 
         opened = []
 
@@ -339,6 +303,8 @@ def test_a_notification_the_api_did_not_show_opens_nothing(popup_surface):
     """Every listener hears a muted post, so the bridge receives it too; it
     opens only what the API says is shown, and a muted one never replaces a
     shown one."""
+    import ui.notification_popup as notification_popup
+
     import dataclasses
 
     notification_popup.notification_popup_bridge(

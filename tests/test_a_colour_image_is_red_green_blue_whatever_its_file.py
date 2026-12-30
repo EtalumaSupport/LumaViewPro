@@ -14,7 +14,6 @@ import numpy as np
 import tifffile
 
 from _lumascope.modules import image_utils
-from ui import image_utils_kivy
 
 # One picture: a red-orange left half and a blue right half, each plane
 # different, so a swap of red and blue shows in every pixel.
@@ -62,6 +61,8 @@ def test_a_colour_image_is_grey_by_its_red_green_blue_luminance():
 
 
 def test_the_display_edge_hands_kivy_the_pictures_own_colours(monkeypatch):
+    from ui import image_utils_kivy
+
     blitted = []
 
     # a stand-in by design: Kivy does not run in the test process; the
