@@ -14,13 +14,17 @@ instead rests on three facts this measures on the scope:
    asked of the frames after a light change alone, ends on a frame exposed
    as the settled ones are.
 
-It also takes a still straight after the light change, as a caller does
-today, and compares it with a settled one, and it times a run of stills with
-auto-gain on: the frames the camera delivered a still, and each pause to settle.
+It also takes a still straight after a change, as a caller does today, and
+compares it with a settled one: after the light goes to `--dim` and back, after
+a light change so small that the loop starts close to where it ends, and, when
+`--other-x` and `--other-y` name a second field of another brightness, after a
+stage move there and back. And it times a run of stills with auto-gain on: the
+frames the camera delivered a still, and each pause to settle.
 
     python tests/capability/camera_p29_a_still_under_a_running_auto_gain_loop.py             # simulator
     python tests/capability/camera_p29_a_still_under_a_running_auto_gain_loop.py --hardware  # a Basler scope
         [--layer BF] [--dim 0.25] [--changes 5] [--x MM --y MM] [--z UM]
+        [--other-x MM --other-y MM]
 
 The scene change is the light: `--layer` at the current its layer stores, and
 at `--dim` of it, so no stage and no special sample is needed. On hardware: a
@@ -56,6 +60,9 @@ RUN_OF_STILLS = 120
 # A run shares one settle for 50 frames, so a still costs well under this many
 # frames on average; one that settled for each still costs nine or more.
 RUN_FRAMES_A_STILL = 3.0
+# The small light change, of the stored light: a loop that starts this near its
+# end is nearly still from its first frame.
+NEAR = 0.9
 # The least a loop that follows the light moves for a change of `--dim`.
 MOVED_RATIO = 1.5
 # A pixel this near full scale no longer follows the exposure.
@@ -71,7 +78,16 @@ def _args():
     parser.add_argument('--x', type=float, default=None, help='the sample, plate mm')
     parser.add_argument('--y', type=float, default=None, help='the sample, plate mm')
     parser.add_argument('--z', type=float, default=None, help='the focus Z, um')
-    return parser.parse_args()
+    parser.add_argument(
+        '--other-x', type=float, default=None, help='a field of another brightness, plate mm'
+    )
+    parser.add_argument(
+        '--other-y', type=float, default=None, help='a field of another brightness, plate mm'
+    )
+    args = parser.parse_args()
+    if (args.other_x, args.other_y) != (None, None) and None in (args.x, args.y):
+        parser.error('--other-x and --other-y need --x and --y, the field to come back to')
+    return args
 
 
 class _Seen:
@@ -152,6 +168,46 @@ def _steady_frame(steady, frames, skip):
     return None
 
 
+def _stills_after(scope, change, names, dark):
+    """A still straight after each `change(name)`, and how far it is from one taken once the loop has settled."""
+    rows = []
+    for name in names:
+        change(name)
+        asked = time.monotonic()
+        now = scope.imaging.capture_still(force_to_8bit=False)
+        took_ms = round((time.monotonic() - asked) * 1000.0, 1)
+        _record(scope, AFTER_A_CHANGE_FRAMES)
+        settled = scope.imaging.capture_still(force_to_8bit=False)
+        _record(scope, AFTER_A_CHANGE_FRAMES)
+        means = [
+            _middle(s.image, s.record.frame_significant_bits)[0] - dark for s in (now, settled)
+        ]
+        rows.append(
+            {
+                'to': name,
+                'took_ms': took_ms,
+                'off_settled_pct': round(_off_pct(means[0], means[1]), 1),
+                'said': str(now.record.auto_gain_convergence),
+                'exposure_ms': (now.record.exposure_ms, settled.record.exposure_ms),
+                'gain_db': (now.record.gain_db, settled.record.gain_db),
+            }
+        )
+    return rows
+
+
+def _check_stills(after, rows):
+    check(
+        f"today's still straight after {after} is within {STILL_PCT} % of a settled one",
+        all(abs(r['off_settled_pct']) < STILL_PCT for r in rows),
+        f'worst {_worst([r["off_settled_pct"] for r in rows])} %',
+    )
+
+
+def _settled_exposure(row):
+    """The exposure a settled still took, its gain counted in, for comparing two scenes."""
+    return row['exposure_ms'][1] * 10 ** (row['gain_db'][1] / 20.0)
+
+
 def _probe(session, args):
     scope = session.scope
     camera = scope.camera
@@ -171,7 +227,7 @@ def _probe(session, args):
     led_skip = rules[FrameValiditySource.LED].skip
     settings = AutoGainSettings.for_channel(args.layer, scope.read_setting('auto_gain'))
     bright_ma = session.get_channel_configs([args.layer])[args.layer]['illumination_ma']
-    currents = {'dim': bright_ma * args.dim, 'bright': bright_ma}
+    currents = {'dim': bright_ma * args.dim, 'near': bright_ma * NEAR, 'bright': bright_ma}
     figure(
         'setup',
         {
@@ -302,35 +358,37 @@ def _probe(session, args):
             f'{len(rule_rows) - len(taken_rows)} never steady in {AFTER_A_CHANGE_FRAMES} frames',
         )
 
-        still_rows = []
-        for turn in range(2 * args.changes):
-            to = ('dim', 'bright')[turn % 2]
-            light(to)
-            asked = time.monotonic()
-            now = scope.imaging.capture_still(force_to_8bit=False)
-            took_ms = round((time.monotonic() - asked) * 1000.0, 1)
-            _record(scope, AFTER_A_CHANGE_FRAMES)
-            settled = scope.imaging.capture_still(force_to_8bit=False)
-            _record(scope, AFTER_A_CHANGE_FRAMES)
-            means = [
-                _middle(s.image, s.record.frame_significant_bits)[0] - dark for s in (now, settled)
-            ]
-            still_rows.append(
-                {
-                    'to': to,
-                    'took_ms': took_ms,
-                    'off_settled_pct': round(_off_pct(means[0], means[1]), 1),
-                    'said': str(now.record.auto_gain_convergence),
-                    'exposure_ms': (now.record.exposure_ms, settled.record.exposure_ms),
-                    'gain_db': (now.record.gain_db, settled.record.gain_db),
-                }
-            )
+        still_rows = _stills_after(scope, light, ('dim', 'bright') * args.changes, dark)
         figure('todays_still_after_a_light_change', still_rows)
-        check(
-            f"today's still straight after a light change is within {STILL_PCT} % of a settled one",
-            all(abs(r['off_settled_pct']) < STILL_PCT for r in still_rows),
-            f'worst {_worst([r["off_settled_pct"] for r in still_rows])} %',
-        )
+        _check_stills('a light change', still_rows)
+
+        near_rows = _stills_after(scope, light, ('near', 'bright') * args.changes, dark)
+        figure('todays_still_after_a_small_light_change', near_rows)
+        _check_stills('a small light change', near_rows)
+
+        if args.other_x is not None or args.other_y is not None:
+            fields = {
+                'other': PlateLocation(x_mm=args.other_x, y_mm=args.other_y, z_um=None),
+                'first': PlateLocation(x_mm=args.x, y_mm=args.y, z_um=None),
+            }
+            stage_rows = _stills_after(
+                scope,
+                lambda name: scope.motion.move_to_plate(fields[name]),
+                ('other', 'first') * args.changes,
+                dark,
+            )
+            figure('todays_still_after_a_stage_move', stage_rows)
+            first, other = (
+                statistics.median(_settled_exposure(r) for r in stage_rows if r['to'] == name)
+                for name in ('first', 'other')
+            )
+            apart = max(first, other) / min(first, other)
+            check(
+                'the two fields differ enough in brightness for a move between them to be a test',
+                apart >= MOVED_RATIO,
+                f'their settled exposures are {apart:.2f} times apart',
+            )
+            _check_stills('a stage move', stage_rows)
 
         delivered = itertools.count()
         scope.imaging.add_frame_listener(lambda _frame: next(delivered), name='p29_run')
