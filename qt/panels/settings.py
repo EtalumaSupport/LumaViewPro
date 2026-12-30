@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from _lumascope.lib.real_numbers import whole_number_in
 from _lumascope.modules import binning, common_utils, gui_logger, gui_request, image_mode
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.scope_parts import Board
@@ -397,14 +398,15 @@ class MicroscopeSettingsPanel(Panel):
         # Committed: from here the box shows what the camera answers. The
         # other box is not read: a side not retyped is the camera's.
         edit.setModified(False)
-        if not typed.isdigit():
+        side_px = whole_number_in(typed)
+        if side_px is None:
             # An empty box is no request: the box goes back to the frame
             # the camera delivers, and the record says so. Its own side
             # only, so an apply running keeps the other box as typed.
             self._show_camera_side(edit, axis)
             gui_logger.text_input(f'{record}_APPLIED', edit.text())
             return
-        self._frame_edits.ask(axis, int(typed))
+        self._frame_edits.ask(axis, side_px)
 
     def _framing_applied(self) -> None:
         camera = self.session.scope.camera

@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from _lumascope.lib.fans import PWM_PERCENT_RANGE, Fan, FanSpeed
+from _lumascope.lib.real_numbers import whole_number_in
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.exceptions import FirmwareUpdateRecordError
 from _lumascope.modules.scope_parts import Board
@@ -673,11 +674,12 @@ class AdvancedSettingsDialog(QDialog):
         typed = self._accel_text.text()
         gui_logger.text_input('ACCELERATION', typed)
         self._accel_text.setModified(False)
-        if not typed.isdigit():
+        limit_pct = whole_number_in(typed)
+        if limit_pct is None:
             self.redraw()
             gui_logger.text_input('ACCELERATION_APPLIED', self._accel_text.text())
             return
-        self._set_acceleration(int(typed))
+        self._set_acceleration(limit_pct)
 
     def _set_acceleration(self, limit_pct: int) -> None:
         session = self.session
@@ -720,11 +722,12 @@ class AdvancedSettingsDialog(QDialog):
         typed = self._video_limit.text()
         gui_logger.text_input('VIDEO_MAX_DURATION_S', typed)
         self._video_limit.setModified(False)
-        if not typed.isdigit():
+        limit_s = whole_number_in(typed)
+        if limit_s is None:
             self.redraw()
             gui_logger.text_input('VIDEO_MAX_DURATION_S_APPLIED', self._video_limit.text())
             return
-        self._write('video.max_duration_s', int(typed), 'VIDEO_MAX_DURATION_S')
+        self._write('video.max_duration_s', limit_s, 'VIDEO_MAX_DURATION_S')
 
     def _capture_shown_released(self) -> None:
         value = self._capture_shown.value()
