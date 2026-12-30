@@ -130,15 +130,14 @@ _FRAGILE_PIN = {
     # MicroscopeSettings.reconnect handler it pinned, and its assertion
     # read ui/microscope_settings.py as source text. Nothing replaced it;
     # the invariant went with the handler.
-    'tests/guards/test_capability_gating_ssot.py': 3,
+    'tests/guards/test_capability_gating_ssot.py': 2,
     'tests/test_composite_channel_extract_672.py': 2,
-    'tests/guards/test_controls_lockout.py': 5,
+    'tests/guards/test_controls_lockout.py': 4,
     'tests/test_dark_floor_capture_guard.py': 1,
     'tests/test_enhance_file_or_folder.py': 1,
     'tests/test_fatal_abort_led_safety.py': 1,
     'tests/test_histogram_display_gating.py': 1,
     'tests/test_image_mode.py': 2,
-    'tests/test_installer_log_capture.py': 1,
     'tests/test_issue_684_jpg_quality_row.py': 1,
     'tests/test_issue_691_video_duration.py': 1,
     'tests/test_issue_697_nav_led_sweep.py': 3,
