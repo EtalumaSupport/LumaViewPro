@@ -50,7 +50,10 @@ Duration shorter than the Interval, or 0 in either box, gives one scan. An
 Interval other than 0 must be at least one second.
 
 If a scan takes longer than the interval, the next scan starts as soon as
-it ends; no scan is skipped, so the protocol ends later than its duration.
+it ends; no scan is skipped, so your images are further apart than you asked
+and the protocol ends later than its duration. Before a long run, click
+[Run One Scan]{.guilabel} and time it, then set an [Interval]{.guilabel}
+longer than that.
 
 ## Choosing your plate or slide {#sec-protocol-labware}
 
@@ -247,11 +250,10 @@ Under [Execute Protocol]{.guilabel}:
   button reads "Abort One Scan"; click it to stop.
 - [Run Full Protocol]{.guilabel} runs the whole time-lapse: a scan every
   [Interval]{.guilabel} for [Duration]{.guilabel}. While it's running, the
-  button shows the scans remaining and, between scans, the time to the
-  next one ("Scanning" while a scan runs); click it to stop the run.
-  Scans start an interval apart. A scan that takes longer than the
-  interval is followed by the next one at once, and the button reads
-  "Next scan starting now".
+  button reads "Abort Full Protocol"; click it to stop the run. The line
+  under it shows the scans remaining and, between scans, the time to the
+  next one. If scans take longer than the interval, it also shows how far
+  the run is behind its schedule, once that's a minute or more.
 
 When you start a run, LumaViewPro works out how much disk space it will
 require, from the steps, the scans and the frame size. It won't start the
