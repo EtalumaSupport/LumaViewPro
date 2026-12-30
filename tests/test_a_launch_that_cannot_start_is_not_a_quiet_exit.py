@@ -39,3 +39,26 @@ def test_a_settings_file_that_cannot_be_used_escapes_and_is_logged_once_as_a_cra
     assert log.count('CRASH - Uncaught Exception') == 1, log[-3000:]
     assert 'InstallationFileError: settings.json in ' in log
     assert 'cannot continue' not in log
+
+
+def test_the_developer_window_without_kivy_names_the_one_to_start(tmp_path):
+    folder = linked_checkout(tmp_path)
+
+    ended = subprocess.run(
+        [
+            sys.executable,
+            '-c',
+            "import runpy, sys; sys.modules['kivy'] = None; sys.argv = ['lumaviewpro.py']; "
+            "runpy.run_path('lumaviewpro.py', run_name='__main__')",
+        ],
+        cwd=str(folder),
+        env=launched_from(folder),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert ended.returncode == 1
+    told = ended.stderr.strip().splitlines()
+    assert len(told) == 1, ended.stderr
+    assert 'lumaviewpro_qt.py' in told[0] and 'requirements-dev.txt' in told[0]

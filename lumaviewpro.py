@@ -27,6 +27,7 @@ preload_camera_sdks()
 
 import concurrent.futures
 import enum
+import importlib.util
 import pathlib
 import threading
 import typing
@@ -40,6 +41,13 @@ import matplotlib
 matplotlib.use('Agg')  # Must be set before pyplot import to avoid Tk/macOS conflict
 
 if __name__ == '__main__':
+    # This is the developers' window; a user's install has no Kivy.
+    if importlib.util.find_spec('kivy') is None:
+        sys.exit(
+            'lumaviewpro.py is the developer window and needs Kivy: start LumaViewPro with '
+            '"python lumaviewpro_qt.py", or run "pip install -r requirements-dev.txt" first.'
+        )
+
     # LumaViewPro owns this process, so it starts the logging first, the
     # bundle on the root logger and the crash hooks with it, before anything
     # below can write a record or raise.

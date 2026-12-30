@@ -73,7 +73,7 @@ To report bugs or request features, please open an issue on [GitHub Issues](http
 - **Camera SDK**: [Basler pylon](https://docs.baslerweb.com/pylon-software-suite) for a Basler camera, [IDS peak](https://en.ids-imaging.com/ids-peak.html) for an IDS camera (Basler pylon is included in the Windows installer; IDS peak is installed separately, as is either SDK when running from source)
 - **OS**: Windows 10/11, macOS, Linux (see note below)
 
-**macOS note:** the pypylon 26.11 wheels LumaViewPro pins need macOS 14 (Sonoma) or later, on Apple Silicon or Intel. IDS cameras are not supported on macOS: the IDS peak Python packages are pinned for Windows and Linux only. Check the [Basler pylon page](https://www.baslerweb.com/en-us/software/pylon/) for the latest compatibility information.
+**macOS note:** the pypylon 26.10 wheels LumaViewPro pins need macOS 14 (Sonoma) or later, on Apple Silicon or Intel. IDS cameras are not supported on macOS: the IDS peak Python packages are pinned for Windows and Linux only. Check the [Basler pylon page](https://www.baslerweb.com/en-us/software/pylon/) for the latest compatibility information.
 
 ## Installation from Source
 
@@ -261,6 +261,6 @@ Copyright 2023-2026, Etaluma, Inc. MIT License. See [docs/LICENSE](docs/LICENSE)
 
 **Third-party dependencies:** LumaViewPro bundles and uses software under several licenses. Full per-library attribution, license texts, and upstream source pointers are in [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md). Summary:
 
-- **Permissive (MIT / BSD / Apache-2.0):** Kivy, NumPy, SciPy, pandas, scikit-image, OpenCV, Matplotlib, tifffile, imagecodecs, pyserial, psutil — all compatible with LVP's MIT license.
+- **Permissive (MIT / BSD / Apache-2.0):** NumPy, SciPy, pandas, scikit-image, OpenCV, Matplotlib, tifffile, imagecodecs, pyserial, psutil — all compatible with LVP's MIT license.
 - **LGPL-3.0-or-later (FFmpeg via PyAV), with GPL-2.0-or-later x264 and x265:** The video I/O path links dynamically against FFmpeg's shared libraries, bundled alongside the application in PyAV's stock wheels, which are built with x264 and x265; MP4 recordings are encoded with x264. FFmpeg source is available at https://ffmpeg.org/download.html; the license texts are in `docs/licenses/` (`LICENSE.LGPL-3.0.txt`, `LICENSE.GPL-3.0.txt`, `LICENSE.GPL-2.0.txt`).
 - **Proprietary camera SDKs (Basler pylon, IDS peak):** The runtime libraries ship inside the `pypylon` and `ids-peak` wheels: the pylon runtime is Basler's (the `pypylon` wrapper is BSD-3-Clause), and the `ids-peak` packages are under IDS's license terms. The Windows installer carries Basler's USB camera driver, as Basler ships it, and adds it to Windows; IDS's driver is installed by IDS's own installer. Each is under its vendor's EULA.

@@ -684,7 +684,7 @@ def _collect_system_info():
         info['pip_freeze'] = all_packages
         # Also extract the critical ones for the summary
         critical = [
-            'kivy',
+            'pyside6',
             'pypylon',
             'ids-peak',
             'ids_peak',
@@ -696,7 +696,6 @@ def _collect_system_info():
             'opencv',
             'cv2',
             'psutil',
-            'requests',
             'fastapi',
         ]
         critical_pkgs = []

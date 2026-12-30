@@ -3,31 +3,35 @@
 import os as _os
 import sys as _sys
 
-# Kivy's environment, the app's own, set before anything here loads Kivy:
-# PyInstaller's analysis imports Kivy in child processes that inherit it,
-# and without it each writes a log into the build host's hidden ~/.kivy/logs.
 _sys.path.insert(0, _os.path.join(SPECPATH, 'src'))
-from _lumascope.modules.app_environment import set_kivy_environment
+_sys.path.insert(0, _os.path.join(SPECPATH, 'scripts', 'appBuild', 'config'))
 
-set_kivy_environment()
+# The engineering plugin's folder when this build carries one, else None
+# (window_build.py). Both builds are the Qt window.
+import window_build as _window_build
 
-from kivy_deps import sdl2, glew
+_plugin_folder = _window_build.read_plugin_folder(SPECPATH)
+
+# The qt package, and the plugin when there is one, are found by the
+# collectors below, which import by name before the Analysis runs.
+_sys.path.insert(0, SPECPATH)
+if _plugin_folder:
+    _sys.path.insert(0, _plugin_folder)
+
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 
 app_name = 'lumaviewpro'
 datas = [
     ('data', 'data'),
     # The Python itself ships in the frozen archive. Of the source folders,
-    # the app opens exactly two files from disk at run time: the Kivy
-    # layout (lumaviewpro.py loads 'ui/lumaviewpro.kv' by path) and the
-    # simulator version pin (src/_lumascope/drivers/sim_wire/backend.py reads it at
-    # import, and the session imports the backend to resolve the tier on
+    # the app opens exactly one file from disk at run time: the simulator
+    # version pin
+    # (src/_lumascope/drivers/sim_wire/backend.py reads it at import, and the session imports the backend to resolve the tier on
     # every simulated start). Loose .py copies beside the archive were
     # never read -- and because PyInstaller puts the app folder on
     # sys.path, a loose copy could satisfy a string-built import the
     # analysis missed and hide the missing hidden import. The gate after
     # COLLECT keeps them out.
-    ('ui/lumaviewpro.kv', 'ui'),
     # Beside the backend module, where it is read: the package is collected by
     # its import name, so its destination drops the source tree's src/.
     ('src/_lumascope/drivers/sim_wire/runtime/MICROPYTHON_PIN', '_lumascope/drivers/sim_wire/runtime'),
@@ -80,6 +84,17 @@ hiddenimports = [
     'lumascope',
 ]
 
+# The window imports each panel by the name qt/panels/registry.py gives it,
+# which the analysis cannot follow.
+hiddenimports += collect_submodules('qt.panels', on_error='raise')
+if _plugin_folder:
+    # Nothing first-party imports the plugin: LumaViewPro finds it by its
+    # entry point, in the dist-info folder the licence collection ships.
+    from _lumascope.modules.plugins import ENGINEERING_PLUGIN as _engineering_plugin
+
+    hiddenimports += collect_submodules(_engineering_plugin, on_error='raise')
+    datas += collect_data_files(_engineering_plugin)
+
 # imagecodecs keeps the licence text of each codec library it links in its
 # own licenses/ folder, outside its metadata, so the metadata collection
 # below does not reach it. The licence gate after COLLECT checks it arrived.
@@ -88,7 +103,6 @@ datas += collect_data_files('imagecodecs', includes=['licenses/*'])
 # The FX2's firmware hex and the driver's Windows libusb, each where the
 # frozen app looks for it; the build is refused without either
 # (fx2_bundle.py says where and why).
-_sys.path.insert(0, _os.path.join(SPECPATH, 'scripts', 'appBuild', 'config'))
 from fx2_bundle import check_fx2_dist, fx2_bundle_entries
 from licence_bundle import bundled_distributions, ship_interpreter_licence
 
@@ -133,29 +147,20 @@ for _ids_pkg in ('ids_peak', 'ids_peak_ipl'):
     hiddenimports += _ids_hidden
 
 a = Analysis(
-    ['lumaviewpro.py'],
-    pathex=['.', 'src'],
+    ['lumaviewpro_qt.py'],
+    pathex=['.', 'src', *([_plugin_folder] if _plugin_folder else [])],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
-    excludes=[
-        # Drops the module from the dependency graph, which keeps the
-        # bundle smaller. It does NOT quiet the build log: PyInstaller's
-        # Kivy hook logs while it runs, before graph exclusion applies.
-        #
-        # Expect CRITICAL "Spelling: Unable to find any valuable Spelling
-        # provider" lines during the build. They are Kivy's, they concern
-        # a spell-check provider LVP never imports, and nothing keys on
-        # them. Considered silencing them two ways and rejected both:
-        # installing pyenchant costs ~2-4 MB shipped to buy one clean log
-        # line, and excluding 'enchant' here was tried and had no effect
-        # (the hook logs before this list is consulted). Revisit only if a
-        # build gate ever keys on CRITICAL lines.
-        'kivy.lib.gstplayer',   # Kivy GStreamer video provider — LVP uses Pylon/IDS
+    runtime_hooks=[
+        _os.path.join(
+            SPECPATH, 'scripts', 'appBuild', 'config', _window_build.QT_RUNTIME_HOOK + '.py'
+        )
     ],
+    module_collection_mode={_package: 'py' for _package in _window_build.LOOSE_PACKAGES},
+    excludes=[],
     noarchive=False,
 )
 
@@ -170,15 +175,19 @@ _required_pure_modules = [
     'ids_peak.ids_peak',
     'ids_peak.ids_peak_ipl_extension',
     'ids_peak_ipl',
+    # Reached only by its name in the panels' list, so it stands for them all.
+    'qt.panels.motion',
 ]
 _analyzed = {entry[0] for entry in a.pure}
 _missing_pure = [m for m in _required_pure_modules if m not in _analyzed]
 if _missing_pure:
     raise SystemExit(
-        f'FATAL: camera-SDK modules missing from the frozen bundle: {_missing_pure}. '
-        f'The exe would import-fail these bindings at runtime and silently lose '
-        f'that camera class. Check the build venv wheels and PyInstaller hooks.'
+        f'FATAL: modules missing from the frozen bundle: {_missing_pure}. '
+        f'The exe would import-fail these at runtime: a camera binding loses its '
+        f'camera class silently, a panel stops the window. Check the build venv '
+        f'wheels and PyInstaller hooks.'
     )
+_window_build.check_analysis(_analyzed, [_name for _name, _src, _typecode in a.scripts])
 
 # Every distribution the bundle holds code or data from ships its whole
 # dist-info folder, at the app root where copy_metadata puts it: its
@@ -243,13 +252,12 @@ exe = EXE(
     upx=True,
     # Windowed build: no PyInstaller bootloader console window. Without
     # this, every .exe launch opened a black terminal alongside the
-    # Kivy SDL2 window, and the lock-loser path's os._exit(1) (after
+    # app's window, and the lock-loser path's os._exit(1) (after
     # writing "ERROR: ... Exiting." to stderr) left that terminal
     # orphaned showing the last stderr line -- the "extra terminal
     # windows that say 'exiting'" symptom researchers see on startup. LVP
-    # log output is file-only (KIVY_NO_CONSOLELOG in
-    # app_environment.KIVY_ENVIRONMENT), so a windowed build doesn't lose
-    # any production logging.
+    # log output is file-only, so a windowed build doesn't lose any
+    # production logging.
     console=False,
     # Keep the raw traceback out of the bootloader's crash dialog: a
     # researcher must never see one. The dialog itself stays. An exception
@@ -312,7 +320,6 @@ coll = COLLECT(
     driver_step_exe,
     driver_step.binaries,
     driver_step.datas,
-    *[Tree(p) for p in (sdl2.dep_bins + glew.dep_bins)],
     *_dist_info_trees,
     strip=False,
     upx=True,
@@ -405,24 +412,22 @@ for _dirpath, _dirnames, _filenames in _os.walk(_dist_root):
             print('  ' + _os.path.relpath(
                 _os.path.join(_dirpath, _fname), _dist_root))
 
-# Source-folder gate. The two files in datas are what the app opens from
-# disk; everything else under _lumascope/, lumascope/ and ui/ runs from the
-# frozen archive. A loose .py under those folders at the app root means a
+# Source-folder gate. The file named here is what the app opens from
+# disk; every module under the source folders below runs from the frozen
+# archive. A loose .py under those folders at the app root means a
 # datas entry grew back, and would let a string-built import the analysis
 # missed resolve from disk instead of failing the build.
-_opened_from_disk = (
-    _os.path.join('ui', 'lumaviewpro.kv'),
-    _os.path.join('_lumascope', 'drivers', 'sim_wire', 'runtime', 'MICROPYTHON_PIN'),
+_opened_from_disk = _os.path.join(
+    '_lumascope', 'drivers', 'sim_wire', 'runtime', 'MICROPYTHON_PIN'
 )
-for _rel in _opened_from_disk:
-    if not _os.path.exists(_os.path.join(_dist_root, _rel)):
-        raise SystemExit(
-            f'FATAL: source-folder gate: {_rel} is missing from the dist tree; '
-            f'the app opens it from disk at run time.'
-        )
+if not _os.path.exists(_os.path.join(_dist_root, _opened_from_disk)):
+    raise SystemExit(
+        f'FATAL: source-folder gate: {_opened_from_disk} is missing from the dist tree; '
+        f'the app opens it from disk at run time.'
+    )
 _loose_py = [
     _os.path.relpath(_os.path.join(_dirpath, _fname), _dist_root)
-    for _folder in ('_lumascope', 'lumascope', 'ui')
+    for _folder in ('_lumascope', 'lumascope', 'ui', 'qt', 'etaluma_engineering')
     for _dirpath, _dirnames, _filenames in _os.walk(_os.path.join(_dist_root, _folder))
     for _fname in _filenames
     if _fname.endswith('.py')
@@ -470,3 +475,9 @@ print(f'Licence gate: {len(_licence_sources)} dist-info and codec licence files 
 print(f'Interpreter licence: {ship_interpreter_licence(_dist_root, _sys.base_prefix)}')
 
 check_fx2_dist(_dist_root, SPECPATH)
+
+# The window's own gates (window_build.py): the plugin in the engineering
+# build alone, and PySide6's Python as files a person can replace.
+_window_build.check_plugin(_dist_root, _analyzed, engineering=_plugin_folder is not None)
+_window_build.check_pyside_is_loose(_dist_root, _analyzed)
+print(f'Plugin: {_plugin_folder or "none"}')

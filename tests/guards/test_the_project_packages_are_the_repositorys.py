@@ -21,11 +21,8 @@ NOT_IMPORTED = {
     'docs': "the shipped examples, a client's own code",
     'scripts': "the release build's and the installers' own",
     'lumascope': "the user's way in, over _lumascope; no first-party code imports it",
-    # The Qt window is in no release build and puts no class on the wire; its
-    # bench and drive scripts run at import. It joins the project's packages
-    # when it replaces the Kivy window.
-    'qt': 'the Qt window on exp/qt-gui',
-    'lumaviewpro_qt': "the Qt window's entry on exp/qt-gui",
+    'qt': 'puts no class on the wire, and its bench and drive scripts run at import',
+    'lumaviewpro_qt': "the Qt window's launcher, which puts no class on the wire",
     'data': "the 5.0 firmware builds' MicroPython, written to a board and never imported",
 }
 

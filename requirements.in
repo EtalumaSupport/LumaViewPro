@@ -6,7 +6,6 @@
 # day installs the same environment until a commit changes it. After an edit
 # here, run the tool and commit both files.
 
-Kivy>=2.3.1
 imagecodecs>=2026.5.10
 matplotlib>=3.10.9
 numpy>=2.4.6
@@ -15,9 +14,11 @@ numpy>=2.4.6
 # (image_utils). Raise it once that text is drawn another way.
 opencv-python-headless>=4.13.0.92,<5
 pandas>=3.0.3
-# The suite runs without a Basler camera, so a new release is proven only by
-# a Basler camera running it on Windows, which every installer is built for.
-pypylon>=26.11
+# Below 26.11 until Microsoft publishes a Visual C++ Redistributable at least
+# as new as the runtime inside it (14.52.37029): build.ps1 refuses to ship an
+# older one. The suite runs without a Basler camera, so a new release is
+# proven only by a Basler camera running it on Windows.
+pypylon>=26.10,<26.11
 pyserial>=3.5
 # Exactly this release: a board's files are read and written through
 # mpremote's SerialTransport used as a library, which leans on its
@@ -42,9 +43,7 @@ av>=19.1.0
 # The support report reads a Windows host's CPU, memory, disks and display
 # through WMI (tech_support_report._read_windows_system_classes), since
 # current Windows 11 has no `wmic`, and the session reads whether Windows
-# Update can stop a run through its COM interfaces (windows_update). Kivy
-# installs it today (through pypiwin32); it is named here because LVP
-# imports it directly.
+# Update can stop a run through its COM interfaces (windows_update).
 pywin32>=312; sys_platform == "win32"
 # The startup check of the installed packages against requirements.txt
 # (src/_lumascope/lib/installed_packages.py) parses it. matplotlib and

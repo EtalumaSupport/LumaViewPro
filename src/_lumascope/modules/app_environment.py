@@ -530,7 +530,13 @@ def preload_camera_sdks() -> None:
     round-trip; camera_sdk_probe() folds the report into the startup
     banner. Machines without the IDS wheels (dev Macs, sim boxes) record
     nothing -- the probe's own line already reports absence.
+
+    Runs once a process: an installed Qt window's runtime hook calls it
+    before its launcher does, and the report describes the first call's
+    process, the one that was nearly empty.
     """
+    if _CAMERA_SDK_PRELOAD_REPORT:
+        return
     stages = (
         ('ids_peak_ipl', 'import ids_peak_ipl'),
         ('ids_peak', 'from ids_peak import ids_peak'),

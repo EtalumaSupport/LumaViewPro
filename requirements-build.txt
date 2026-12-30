@@ -21,14 +21,6 @@ av==19.1.0
     # via
     #   -c requirements.txt
     #   -r requirements.in
-certifi==2026.11.20
-    # via
-    #   -c requirements.txt
-    #   requests
-charset-normalizer==3.5.3
-    # via
-    #   -c requirements.txt
-    #   requests
 click==8.5.1
     # via
     #   -c requirements.txt
@@ -41,18 +33,10 @@ cycler==0.12.1
     # via
     #   -c requirements.txt
     #   matplotlib
-docutils==0.23.2
-    # via
-    #   -c requirements.txt
-    #   kivy
 fastapi==0.168.5
     # via
     #   -c requirements.txt
     #   -r requirements.in
-filetype==1.2.0
-    # via
-    #   -c requirements.txt
-    #   kivy
 fonttools==4.69.1
     # via
     #   -c requirements.txt
@@ -65,7 +49,6 @@ idna==3.22
     # via
     #   -c requirements.txt
     #   anyio
-    #   requests
 ids-peak==2.0.0.1 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or platform_machine == 'AMD64' and sys_platform == 'win32'
     # via
     #   -c requirements.txt
@@ -92,30 +75,6 @@ importlib-resources==7.1.0 ; (platform_machine == 'aarch64' or platform_machine 
     # via
     #   -c requirements.txt
     #   libusb-package
-kivy==2.3.2
-    # via
-    #   -c requirements.txt
-    #   -r requirements.in
-kivy-deps-angle==0.4.0 ; python_full_version < '3.14' and sys_platform == 'win32'
-    # via
-    #   -c requirements.txt
-    #   kivy
-kivy-deps-angle==0.5.0 ; python_full_version >= '3.14' and sys_platform == 'win32'
-    # via
-    #   -c requirements.txt
-    #   kivy
-kivy-deps-glew==0.3.2 ; sys_platform == 'win32'
-    # via
-    #   -c requirements.txt
-    #   kivy
-kivy-deps-sdl2==0.8.1 ; sys_platform == 'win32'
-    # via
-    #   -c requirements.txt
-    #   kivy
-kivy-garden==0.1.5
-    # via
-    #   -c requirements.txt
-    #   kivy
 kiwisolver==1.5.1
     # via
     #   -c requirements.txt
@@ -208,10 +167,6 @@ pydantic-core==2.50.5
     # via
     #   -c requirements.txt
     #   pydantic
-pygments==2.21.1
-    # via
-    #   -c requirements.txt
-    #   kivy
 pyinstaller==6.22.3
     # via -r requirements-build.in
 pyinstaller-hooks-contrib==2026.11
@@ -222,11 +177,7 @@ pyparsing==3.3.4
     # via
     #   -c requirements.txt
     #   matplotlib
-pypiwin32==223 ; sys_platform == 'win32'
-    # via
-    #   -c requirements.txt
-    #   kivy
-pypylon==26.11
+pypylon==26.10
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -252,14 +203,8 @@ pywin32==312 ; sys_platform == 'win32'
     # via
     #   -c requirements.txt
     #   -r requirements.in
-    #   pypiwin32
 pywin32-ctypes==0.2.3 ; sys_platform == 'win32'
     # via pyinstaller
-requests==2.34.2
-    # via
-    #   -c requirements.txt
-    #   kivy
-    #   kivy-garden
 scikit-image==0.26.0
     # via
     #   -c requirements.txt
@@ -306,10 +251,6 @@ tzdata==2026.6
     #   -c requirements.txt
     #   pandas
     #   python-dateutil
-urllib3==2.8.1
-    # via
-    #   -c requirements.txt
-    #   requests
 uvicorn==0.58.0
     # via
     #   -c requirements.txt

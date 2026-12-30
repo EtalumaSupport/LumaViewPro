@@ -13,8 +13,6 @@ This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §
 
 | Package | License | Upstream |
 |---|---|---|
-| Kivy | MIT | https://kivy.org/ |
-| kivy-deps (sdl2, glew, angle) | zlib (sdl2) / MIT (glew, angle) | https://www.libsdl.org/ |
 | NumPy | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | https://numpy.org/ |
 | SciPy | BSD-3-Clause | https://scipy.org/ |
 | Matplotlib | Matplotlib License (PSF-based, BSD-compatible) | https://matplotlib.org/ |
@@ -42,19 +40,14 @@ This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §
 | annotated-doc | MIT | https://github.com/fastapi/annotated-doc |
 | annotated-types | MIT | https://github.com/annotated-types/annotated-types |
 | AnyIO | MIT | https://github.com/agronholm/anyio |
-| certifi | MPL-2.0 (shipped unmodified; source at the upstream) | https://github.com/certifi/python-certifi |
-| charset-normalizer | MIT | https://github.com/jawah/charset_normalizer |
 | Click | BSD-3-Clause | https://github.com/pallets/click |
 | contourpy | BSD-3-Clause | https://github.com/contourpy/contourpy |
 | cycler | BSD-3-Clause | https://github.com/matplotlib/cycler |
-| Docutils | Public Domain, with files under BSD-2-Clause (its one GPL-3.0 file, an Emacs mode, is not in the wheel) | https://docutils.sourceforge.io/ |
-| filetype | MIT | https://github.com/h2non/filetype.py |
 | fontTools | MIT | https://github.com/fonttools/fonttools |
 | h11 | MIT | https://github.com/python-hyper/h11 |
 | idna | BSD-3-Clause | https://github.com/kjd/idna |
 | ids-peak-common | IDS license terms (proprietary); installed with ids-peak | https://pypi.org/project/ids-peak-common/ |
 | imageio | BSD-2-Clause | https://github.com/imageio/imageio |
-| Kivy-Garden | MIT | https://github.com/kivy-garden/garden |
 | kiwisolver | BSD-3-Clause | https://github.com/nucleic/kiwi |
 | lazy-loader | BSD-3-Clause | https://github.com/scientific-python/lazy-loader |
 | NetworkX | BSD-3-Clause | https://networkx.org/ |
@@ -62,17 +55,13 @@ This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §
 | packaging | Apache-2.0 OR BSD-2-Clause | https://github.com/pypa/packaging |
 | Pillow | MIT-CMU | https://python-pillow.org/ |
 | pydantic-core | MIT | https://github.com/pydantic/pydantic |
-| Pygments | BSD-2-Clause | https://pygments.org/ |
 | pyparsing | MIT | https://github.com/pyparsing/pyparsing |
-| pypiwin32 | (no code of its own: it installs pywin32) | https://github.com/mhammond/pywin32 |
 | python-dateutil | BSD-3-Clause | https://github.com/dateutil/dateutil |
 | pywin32 | PSF-2.0 | https://github.com/mhammond/pywin32 |
-| Requests | Apache-2.0 | https://github.com/psf/requests |
 | setuptools | MIT | https://github.com/pypa/setuptools |
 | typing_extensions | PSF-2.0 | https://github.com/python/typing_extensions |
 | typing-inspection | MIT | https://github.com/pydantic/typing-inspection |
 | tzdata | Apache-2.0 | https://github.com/python/tzdata |
-| urllib3 | MIT | https://github.com/urllib3/urllib3 |
 
 The IDS license terms permit distributing the IDS software only in products that operate with IDS cameras. Each ids-peak wheel carries those terms (`LICENSE`) and the licenses of the open-source components inside it (`third_party_licenses.txt`, `third_party_copyrights.txt`; ids-peak's GenICam licenses under `genicam/`). The installation carries them where the wheels put them: `ids_peak-<version>.dist-info/licenses/`, and the same for `ids_peak_ipl`, in the installation folder.
 
@@ -159,10 +148,8 @@ These ship inside the application folder after PyInstaller builds the Windows in
 | FFmpeg shared libraries (`avcodec`, `avdevice`, `avfilter`, `avformat`, `avutil`, `swscale`, `swresample`) | LGPL-3.0-or-later | https://ffmpeg.org/download.html | Dynamically linked from PyAV. LumaViewPro ships PyAV's stock PyPI wheels, whose FFmpeg is configured with `--enable-version3` (so `avutil` reports "LGPL version 3 or later") and with `--enable-libx264 --enable-libx265`; the wheels' build configuration is https://github.com/PyAV-Org/pyav-ffmpeg. DLLs live in the application's `av.libs/` folder and are user-replaceable per the LGPL. |
 | x264 (`libx264`) | GPL-2.0-or-later | https://www.videolan.org/developers/x264.html | Bundled in PyAV's wheels and linked by FFmpeg; LumaViewPro encodes its MP4 recordings with it. |
 | x265 (`libx265`) | GPL-2.0-or-later | https://www.videolan.org/developers/x265.html | Bundled in PyAV's wheels and linked by FFmpeg; LumaViewPro does not encode with it. |
-| SDL2 + SDL2_image / SDL2_mixer / SDL2_ttf | zlib license | https://www.libsdl.org/ | Bundled via `kivy_deps.sdl2` and included in the PyInstaller `.spec` via `Tree(sdl2.dep_bins)`. See `docs/licenses/LICENSE.*.txt` for each sub-component. |
-| GLEW | Modified BSD / MIT | http://glew.sourceforge.net/ | Bundled via `kivy_deps.glew`. |
-| Qt 6 (`Qt6Core.dll`, `Qt6Gui.dll`, `Qt6Widgets.dll` and the others beside them, with Qt's plugins), Copyright (C) The Qt Company Ltd. and other contributors | LGPL-3.0-only | https://code.qt.io/cgit/qt/ (releases: https://download.qt.io/official_releases/qt/) | In the builds that install the Qt window. Shipped unmodified inside the PySide6 wheel and dynamically linked by it, as separate files in the installation's `PySide6/` folder; PySide6's and Shiboken6's compiled modules and their own Python files are separate files too, in `PySide6/` and `shiboken6/`, so each is user-replaceable per the LGPL. The third-party code inside Qt (FreeType, HarfBuzz, libpng, libjpeg-turbo, PCRE2, zlib and others) is listed by module, each with its license and copyright notice, at https://doc.qt.io/qt-6/licenses-used-in-qt.html. The license texts are `docs/licenses/LICENSE.LGPL-3.0.txt` and `LICENSE.GPL-3.0.txt`; the `LicenseRef-Qt-Commercial.txt` those `dist-info` folders hold is The Qt Company's alternative, which LumaViewPro does not use. |
-| Mesa llvmpipe (`opengl32sw.dll`), Copyright (C) 1999-2007 Brian Paul | MIT, with a part under the Boost Software License 1.0 | https://www.mesa3d.org/ | Qt's software OpenGL renderer, shipped inside the PySide6 wheel in the builds that install the Qt window; its notices: https://doc.qt.io/qt-6/qt-attribution-llvmpipe.html. |
+| Qt 6 (`Qt6Core.dll`, `Qt6Gui.dll`, `Qt6Widgets.dll` and the others beside them, with Qt's plugins), Copyright (C) The Qt Company Ltd. and other contributors | LGPL-3.0-only | https://code.qt.io/cgit/qt/ (releases: https://download.qt.io/official_releases/qt/) | Shipped unmodified inside the PySide6 wheel and dynamically linked by it, as separate files in the installation's `PySide6/` folder; PySide6's and Shiboken6's compiled modules and their own Python files are separate files too, in `PySide6/` and `shiboken6/`, so each is user-replaceable per the LGPL. The third-party code inside Qt (FreeType, HarfBuzz, libpng, libjpeg-turbo, PCRE2, zlib and others) is listed by module, each with its license and copyright notice, at https://doc.qt.io/qt-6/licenses-used-in-qt.html. The license texts are `docs/licenses/LICENSE.LGPL-3.0.txt` and `LICENSE.GPL-3.0.txt`; the `LicenseRef-Qt-Commercial.txt` those `dist-info` folders hold is The Qt Company's alternative, which LumaViewPro does not use. |
+| Mesa llvmpipe (`opengl32sw.dll`), Copyright (C) 1999-2007 Brian Paul | MIT, with a part under the Boost Software License 1.0 | https://www.mesa3d.org/ | Qt's software OpenGL renderer, shipped inside the PySide6 wheel; its notices: https://doc.qt.io/qt-6/qt-attribution-llvmpipe.html. |
 | OpenBLAS | BSD-3-Clause | https://www.openblas.net/ | Bundled inside NumPy/SciPy wheels. |
 | Basler pylon runtime (`PylonBase`, `PylonUtility`, the USB and GigE transport layers, the GenICam `GenApi` / `GCBase` libraries) | Proprietary, Basler's: the wheel's metadata declares Other/Proprietary and it carries no license text for them | https://www.baslerweb.com/pylon | Shipped inside the pypylon wheel and collected with it. |
 | IDS peak libraries (`ids_peak.dll`, `ids_peak_ipl.dll`, their GenICam libraries and TBB) | IDS license terms (proprietary); the open-source components' licenses as each wheel lists them | https://en.ids-imaging.com/ids-peak.html | Shipped inside the two ids-peak wheels, each collected whole. |
@@ -238,5 +225,5 @@ The license texts are in the installation: the families above in `docs/licenses/
 - `docs/licenses/LICENSE.Python.txt` -- the build interpreter's own license file, copied at each build: the PSF license, the Microsoft C runtime's terms, and the bzip2, libffi, OpenSSL, Tcl and Tk licenses its Windows build links.
 - `docs/licenses/LICENSE.pyav-libraries.txt` -- the licenses and copyright notices of the libraries inside the PyAV wheel, but for the LGPL and GPL ones.
 - `docs/licenses/LICENSE.swagger-ui-bundle.txt` -- the notices of the components compiled into Swagger UI's bundle, as its release ships them.
-- Each bundled package's own license files are not copied here: the installation carries them where its wheel puts them, in the package's `<name>-<version>.dist-info` folder in the installation folder (the IDS license terms among them, and certifi's MPL-2.0 and Pillow's MIT-CMU), and imagecodecs' codec licenses in `imagecodecs\licenses\`.
-- `docs/licenses/LICENSE.FLAC.txt`, `LICENSE.freetype.txt`, `LICENSE.harfbuzz.txt`, `LICENSE.jpeg.txt`, `LICENSE.modplug.txt`, `LICENSE.mpg123.txt`, `LICENSE.ogg-vorbis.txt`, `LICENSE.opus.txt`, `LICENSE.opusfile.txt`, `LICENSE.png.txt`, `LICENSE.tiff.txt`, `LICENSE.webp.txt`, `LICENSE.zlib.txt` — SDL2 sub-component licenses, pre-existing.
+- Each bundled package's own license files are not copied here: the installation carries them where its wheel puts them, in the package's `<name>-<version>.dist-info` folder in the installation folder (the IDS license terms among them, and Pillow's MIT-CMU), and imagecodecs' codec licenses in `imagecodecs\licenses\`.
+- `docs/licenses/LICENSE.freetype.txt`, `LICENSE.harfbuzz.txt`, `LICENSE.jpeg.txt`, `LICENSE.opus.txt`, `LICENSE.png.txt`, `LICENSE.tiff.txt`, `LICENSE.webp.txt`, `LICENSE.zlib.txt` -- libraries inside the imagecodecs, PyAV and PySide6 wheels.
