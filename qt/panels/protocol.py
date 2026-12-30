@@ -266,7 +266,7 @@ class ProtocolPanel(Panel):
                 packed=True,
             )
         )
-        self.focus_z = QLabel('')
+        self.step_focus = QLabel('')
         if capabilities.has_focus:
             outer.addWidget(
                 _row(
@@ -275,7 +275,7 @@ class ProtocolPanel(Panel):
                         'Z position for this step. To set it, select the step, focus, and click '
                         'Change; Save Focus changes no step.',
                     ),
-                    self.focus_z,
+                    self.step_focus,
                 )
             )
         self.delete_button = _button(
@@ -997,7 +997,7 @@ class ProtocolPanel(Panel):
         if num_steps <= 0 or not 0 <= self.curr_step < num_steps:
             self.step_name.show_text('')
             self.step_name.setPlaceholderText('Step Name')
-            self.focus_z.setText('')
+            self.step_focus.setText('')
             self.steps_view.clearSelection()
             return
         step = self.steps_model.step(self.curr_step)
@@ -1009,7 +1009,7 @@ class ProtocolPanel(Panel):
             self.step_name.setPlaceholderText(step.name)
         else:
             self.step_name.show_text(step.label)
-        self.focus_z.setText('' if step.z_um is None else f'{step.z_um:.0f} um')
+        self.step_focus.setText('' if step.z_um is None else f'{step.z_um:.0f} um')
         # A run moves the pointer as it goes, so each step it reaches is a line, as Kivy's.
         shown_name = self.step_name.text() or self.step_name.placeholderText()
         gui_logger.display('STEP_POINTER', f'{self.curr_step + 1}/{num_steps} {shown_name}')
