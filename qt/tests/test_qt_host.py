@@ -510,9 +510,8 @@ def test_the_window_opens_maximized_over_kivys_splash_with_its_icon_the_platform
     as the window is. No menus, as Kivy has none, except on macOS: Settings... and About in the
     application menu, where a Mac user looks for them.
 
-    Linux differs in two: X11 puts the window on the screen in a later turn
-    than Qt asks for it, so its first drawing comes once it is opaque, and a
-    display with no desktop theme does not answer for its scheme.
+    Linux differs in one: a display with no desktop theme does not answer
+    for its scheme.
     """
     linux = sys.platform == 'linux'
     installation = make_installation(prefix='lvp_qt_chrome_test_')
@@ -524,7 +523,7 @@ def test_the_window_opens_maximized_over_kivys_splash_with_its_icon_the_platform
     assert report == {
         'exit': 0,
         'maximized': True,
-        'opacity': [1.0, 1.0] if linux else [0.0, 1.0],
+        'opacity': [0.0, 1.0],
         'same_native_window': True,
         'splash_is_kivys': True,
         'menus': (

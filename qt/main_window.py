@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QIcon, QPixmap, QResizeEvent
+from PySide6.QtGui import QCloseEvent, QIcon, QPaintEvent, QPixmap, QResizeEvent
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
     QFrame,
@@ -393,6 +393,8 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1024, 600)
         self._request_close = request_close
         self._closing_allowed = False
+        # Opened, and nothing drawn in it yet (``open``).
+        self._unseen = False
         # Every dialog over the window is recorded as it opens, from here on.
         DialogRecords(self)
         self._window_records = WindowRecords(self)
@@ -429,11 +431,20 @@ class MainWindow(QMainWindow):
         """Show the window maximized, as Kivy's opens, in front, unseen until its first picture is drawn.
 
         Windows shows a new window blank white until the program draws in it.
-        The event loop draws the first picture in its next turn.
+        The first picture is drawn when the system has put the window on the
+        screen, which may be several turns of the event loop from here, and
+        a repaint asked for before then draws nothing.
         """
         self.setWindowOpacity(0.0)
+        self._unseen = True
         self.showMaximized()
-        QTimer.singleShot(0, self._drawn_then_seen)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        super().paintEvent(event)
+        if self._unseen:
+            self._unseen = False
+            # In a turn of its own: this picture reaches the screen after this returns.
+            QTimer.singleShot(0, self._drawn_then_seen)
 
     def _drawn_then_seen(self) -> None:
         self.repaint()
