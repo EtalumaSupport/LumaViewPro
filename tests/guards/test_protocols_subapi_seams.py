@@ -23,8 +23,7 @@ from tests.ast_seams import (
     MemberNames,
     RetiredNames,
     find_def,
-    iter_package_modules,
-    parse_module,
+    production_modules,
 )
 from tests.scope_fakes import build_scope
 
@@ -87,10 +86,7 @@ def _legacy_call_sites():
     `<widget>.load_protocol` -- ProtocolSettings has a same-named UI
     method that is not this API.
     """
-    sources = list(iter_package_modules(('src/_lumascope/modules', 'ui')))
-    sources.append(('lumaviewpro.py', parse_module('lumaviewpro.py')))
-
-    for rel_path, tree in sources:
+    for rel_path, tree in production_modules():
         if rel_path in (_PROTOCOLS_SRC, _LUMASCOPE_SRC):
             continue
         for node in ast.walk(tree):

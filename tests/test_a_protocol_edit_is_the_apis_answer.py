@@ -328,11 +328,14 @@ class TestLoad:
         """Every write a Load makes is the Session's (``open_protocol``); the
         adoption that follows draws the panel and writes nothing a failure
         partway through it could leave half-done."""
-        fn = find_def('ui/protocol_settings.py', '_adopt_protocol', class_name='ProtocolSettings')
-        src = ast.unparse(fn)
+        for path, class_name, name in (
+            ('ui/protocol_settings.py', 'ProtocolSettings', '_adopt_protocol'),
+            ('qt/panels/protocol.py', 'ProtocolPanel', '_adopt'),
+        ):
+            src = ast.unparse(find_def(path, name, class_name=class_name))
 
-        for write in ('session.', 'set_protocol_filepath', 'select_labware(', 'set_setting'):
-            assert write not in src, f'the adoption calls {write!r}'
+            for write in ('session.', 'set_protocol_filepath', 'select_labware(', 'set_setting'):
+                assert write not in src, f'the adoption in {path} calls {write!r}'
 
 
 class TestTheStartupLoad:

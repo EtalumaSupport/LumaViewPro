@@ -246,11 +246,12 @@ def test_only_the_newest_logs_are_copied(tmp_path):
     ]
 
 
-def test_startup_captures_installer_logs_after_logging_is_available():
-    source = (pathlib.Path(__file__).resolve().parents[1] / 'lumaviewpro.py').read_text()
+@pytest.mark.parametrize('entry', ['lumaviewpro.py', 'lumaviewpro_qt.py'])
+def test_startup_captures_installer_logs_after_logging_is_available(entry):
+    source = (pathlib.Path(__file__).resolve().parents[1] / entry).read_text(encoding='utf-8')
     call = source.find('capture_installer_logs(')
     logger_import = source.find('from _lumascope.lvp_logger import')
-    assert call != -1, 'lumaviewpro.py must capture installer logs at startup'
+    assert call != -1, f'{entry} must capture installer logs at startup'
     assert logger_import != -1
     assert logger_import < call, (
         'the capture must run after the logger exists so its own failures are recorded'

@@ -20,6 +20,8 @@ import re
 import sys
 import types
 
+import pytest
+
 from _lumascope.modules import app_environment
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -50,15 +52,20 @@ def test_preload_exists_and_stages_are_ipl_first():
     assert ipl.start() < core.start(), 'preload must import ids_peak_ipl before the core binding'
 
 
-def test_startup_preloads_before_any_heavy_import():
-    source = _read('lumaviewpro.py')
-    call = source.find('preload_camera_sdks()')
-    heavy = source.find('import matplotlib')
-    assert call != -1, 'lumaviewpro.py must invoke the camera-SDK preload'
-    assert heavy != -1
-    assert call < heavy, (
-        'the camera-SDK preload must run before matplotlib (the first heavy '
-        'import); a later preload meets an already-crowded process'
+@pytest.mark.parametrize('entry', ['lumaviewpro.py', 'lumaviewpro_qt.py'])
+def test_startup_preloads_before_any_heavy_import(entry):
+    source = _read(entry)
+    call = source.find('\npreload_camera_sdks()')
+    # A heavy library, or a module of the Qt window, which imports PySide6.
+    # The window's package itself loads nothing: it says how PySide6 will.
+    heavy = re.search(
+        r'^\s*(?:import|from) (?:matplotlib|numpy|cv2|kivy|PySide6|qt\.\w+)\b', source, re.MULTILINE
+    )
+    assert call != -1, f'{entry} must invoke the camera-SDK preload'
+    assert heavy is not None
+    assert call < heavy.start(), (
+        f'the camera-SDK preload must run before {heavy.group().strip()!r} (the first '
+        'heavy import); a later preload meets an already-crowded process'
     )
 
 

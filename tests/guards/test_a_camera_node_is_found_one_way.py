@@ -13,7 +13,7 @@ anywhere else decides absence its own way: a body's exposure read raising
 where it falls back to ``ExposureTime``, the idle wait at disconnect giving
 up, a WARNING for a pixel pitch the camera does not state.
 
-This walk over LVP's production tree (``src/``, ``ui/``, ``tools/``, the
+This walk over LVP's production tree (``src/``, ``tools/``, the GUI, the
 root's modules) refuses, outside the two lookups:
 
 - a ``GetNode`` call with an argument, ``FindNode``, ``HasNode`` or
@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import Words, iter_package_modules, parse_module, tracked_files
+from tests.ast_seams import Words, gui_files, parse_module, tracked_files
 
 _PYLON = 'src/_lumascope/drivers/pyloncamera.py'
 _IDS = 'src/_lumascope/drivers/idscamera.py'
@@ -66,8 +66,8 @@ _INSTANT_CAMERA_METHODS = Words(
 
 
 def _production_tree():
-    yield from iter_package_modules(('src', 'ui', 'tools'))
-    for rel_path in tracked_files(pattern='*.py'):
+    root_modules = tracked_files(pattern='*.py')
+    for rel_path in sorted({*tracked_files(('src', 'tools')), *gui_files(), *root_modules}):
         yield rel_path, parse_module(rel_path)
 
 

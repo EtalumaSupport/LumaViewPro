@@ -37,8 +37,7 @@ from _lumascope.rest.app import build_app
 from tests.ast_seams import (
     REPO_ROOT,
     Words,
-    iter_package_modules,
-    parse_module,
+    gui_modules,
     writers_of_settings_keys,
 )
 from tests.installation_fixtures import copy_installation_files
@@ -585,11 +584,9 @@ class TestT14OpticsRecord:
     def test_the_gui_no_longer_records_the_optics(self):
         # The record fires from the Session's writers, so a GUI call site
         # would be a second home for the same fact.
-        modules = list(iter_package_modules(('ui',)))
-        modules.append(('lumaviewpro.py', parse_module('lumaviewpro.py')))
         offenders = [
             f'{rel_path}:{node.lineno}'
-            for rel_path, tree in modules
+            for rel_path, tree in gui_modules()
             for node in ast.walk(tree)
             if isinstance(node, (ast.Name, ast.Attribute))
             and (getattr(node, 'id', None) or getattr(node, 'attr', None)) == 'log_resolved_optics'

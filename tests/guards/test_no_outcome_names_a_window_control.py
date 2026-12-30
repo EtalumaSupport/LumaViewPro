@@ -10,8 +10,8 @@ action, true on every host; where a member answers it, the member is in
 its reason's meaning.
 
 Read: every sentence a person may read in ``src`` (``ast_seams``'s census,
-the log guard's), since every outcome is built there; ``ui`` is the
-window's, where its controls are the words. Judged by the whole word, so
+the log guard's), since every outcome is built there; the GUI's
+own code is not, where its controls are the words. Judged by the whole word, so
 ``STOP``, the board's command, and ``LumaViewPro`` pass.
 """
 

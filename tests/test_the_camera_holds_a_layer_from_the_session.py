@@ -350,10 +350,12 @@ class TestTheHeldLayer:
 
 def test_no_gui_module_puts_a_layer_on_the_camera_itself():
     """The GUI applies a layer through the Session member, never the camera one."""
-    from tests.ast_seams import REPO_ROOT, tracked_files
+    from tests.ast_seams import REPO_ROOT, gui_files
 
     callers = [
-        rel for rel in tracked_files(('ui',)) if 'camera.apply(' in (REPO_ROOT / rel).read_text()
+        rel
+        for rel in gui_files()
+        if 'camera.apply(' in (REPO_ROOT / rel).read_text(encoding='utf-8')
     ]
     assert callers == []
 

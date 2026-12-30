@@ -15,8 +15,8 @@ post-merge bugfix sessions surfaced live-code misses:
                                         and recording-finalize manifest builder
 
 Each miss caused a user-visible failure on real hardware. This test
-walks every .py file under src/_lumascope/modules/ and ui/ (the production layers
-above drivers) and asserts that NO Attribute node with the form
+walks every .py file under src/_lumascope/modules/ and of the GUI (the production
+layers above drivers) and asserts that NO Attribute node with the form
 `<chain>.scope.led` exists (``scope.camera`` and ``scope.motion`` are the
 sub-APIs the names were reserved for), where `scope` is either a
 Name or the final segment of an attribute chain. AST parsing skips
@@ -39,16 +39,24 @@ during the transition.
 import ast
 import pathlib
 
-from tests.ast_seams import REPO_ROOT, MemberNames, Packages, RetiredNames, tracked_files
+from tests.ast_seams import (
+    REPO_ROOT,
+    MemberNames,
+    Packages,
+    RetiredNames,
+    gui_files,
+    tracked_files,
+)
 
 BANNED_ATTRS = RetiredNames({'led'})
 
-# Production code roots; tests/ deliberately excluded (see docstring).
-PROD_ROOTS = Packages({'src/_lumascope/modules', 'ui'})
+# Production code roots, the GUI's files beside them; tests/ deliberately
+# excluded (see docstring).
+PROD_ROOTS = Packages({'src/_lumascope/modules'})
 
 
 def _iter_prod_files() -> list[pathlib.Path]:
-    return [REPO_ROOT / rel for rel in tracked_files(PROD_ROOTS)]
+    return [REPO_ROOT / rel for rel in [*tracked_files(PROD_ROOTS), *gui_files()]]
 
 
 def _chain_ends_in_scope(node: ast.AST) -> bool:

@@ -21,8 +21,8 @@ from tests.guards.test_every_refusal_states_its_reason import _base_name
 def _production_faults() -> dict[str, type]:
     """Every production class below ``Fault``, imported, so an inherited declaration counts."""
     classes = {}
-    modules = list(ast_seams.iter_package_modules(('src/_lumascope', 'ui')))
-    modules.append(('lumaviewpro.py', ast_seams.parse_module('lumaviewpro.py')))
+    modules = list(ast_seams.iter_package_modules(('src/_lumascope',)))
+    modules.extend(ast_seams.gui_modules())
     for rel, tree in modules:
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef):

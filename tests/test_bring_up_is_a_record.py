@@ -911,19 +911,26 @@ class TestTheSettingsFileSetAside:
         assert 'set_aside = ctx.session.bring_up_record.settings_set_aside' in source
         assert 'reason = set_aside.message' in source
 
+        fn = find_def('qt/host.py', '_ask_about_rejected_settings', class_name='QtHost')
+        source = ast.unparse(fn)
+        assert 'set_aside = session.bring_up_record.settings_set_aside' in source
+        assert '{set_aside.message}' in source
+
 
 class TestAFailedStartIsRecordedOnce:
     def test_the_host_does_not_log_a_composition_failure_the_crash_hook_records(self):
         # The start form's handlers (the door's refusal, the bring-up thread's
         # settle, the template fallback) and the window's hand-over: what
         # bring-up raised settles the operation, and the hand-over raises it
-        # again on the Kivy thread.
+        # again on the UI thread.
         bring_up_defs = [
             find_def(
                 'src/_lumascope/modules/scope_session.py', 'start_window_bring_up', 'ScopeSession'
             ),
             find_def('lumaviewpro.py', '_start_bring_up', class_name='LumaViewProApp'),
             find_def('lumaviewpro.py', '_hand_over', class_name='LumaViewProApp'),
+            find_def('qt/host.py', '_start_bring_up', class_name='QtHost'),
+            find_def('qt/host.py', '_hand_over', class_name='QtHost'),
         ]
         assert all(bring_up_defs), 'a bring-up method is gone'
         handlers = [
@@ -950,7 +957,12 @@ class TestAFailedStartIsRecordedOnce:
         )
 
     def test_no_hardware_is_the_api_s_notice_not_a_popup_the_host_opens(self):
-        fn = find_def('lumaviewpro.py', '_fit', class_name='LumaViewProApp')
-        source = ast.unparse(fn)
-        assert 'no_hardware' not in source
-        assert 'No Microscope Connected' not in source
+        for path, class_name, name in (
+            ('lumaviewpro.py', 'LumaViewProApp', '_fit'),
+            ('qt/host.py', 'QtHost', '_fit'),
+            ('qt/host.py', 'QtHost', '_window_built'),
+            ('qt/host.py', 'QtHost', '_startup_motion_settled'),
+        ):
+            source = ast.unparse(find_def(path, name, class_name=class_name))
+            assert 'no_hardware' not in source, (path, name)
+            assert 'No Microscope Connected' not in source, (path, name)

@@ -17,12 +17,10 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import REPO_ROOT, Packages, Words, tracked_files
+from tests.ast_seams import REPO_ROOT, Packages, Words, gui_files, tracked_files
 
-# The production trees, and the root's own modules.
-_PRODUCTION = Packages(
-    {'src/_lumascope/modules', 'src/_lumascope/drivers', 'src/_lumascope/rest', 'ui'}
-)
+# The production trees below the GUI; the GUI and the root's own modules are read beside them.
+_PRODUCTION = Packages({'src/_lumascope/modules', 'src/_lumascope/drivers', 'src/_lumascope/rest'})
 _THE_ONE_READER = 'src/_lumascope/modules/wall_time.py'
 
 # The datetime and date members that read the wall clock.
@@ -49,11 +47,9 @@ def offences(tree: ast.AST) -> list[int]:
 
 
 def _production_files() -> list[str]:
-    return [
-        path
-        for path in tracked_files(_PRODUCTION) + tracked_files(pattern='*.py')
-        if path != _THE_ONE_READER
-    ]
+    # A set: the GUI's entry scripts are root modules too.
+    files = {*tracked_files(_PRODUCTION), *gui_files(), *tracked_files(pattern='*.py')}
+    return sorted(files - {_THE_ONE_READER})
 
 
 def test_every_spelling_of_a_wall_read_is_found():

@@ -24,9 +24,9 @@ import ast
 
 import pytest
 
-from tests.ast_seams import REPO_ROOT, Packages, tracked_files
+from tests.ast_seams import REPO_ROOT, Packages, gui_files, tracked_files
 
-_SCANNED = Packages({'src', 'ui', 'tools', 'tests'})
+_SCANNED = Packages({'src', 'tools', 'tests'})
 
 # Set against an instant that has only a wall form, so the wall clock is the
 # one to read.
@@ -93,7 +93,7 @@ def offences(tree: ast.AST) -> list[tuple[int, str | None]]:
 
 
 def _scanned_files() -> list[str]:
-    return tracked_files(_SCANNED) + tracked_files(pattern='*.py')
+    return sorted({*tracked_files(_SCANNED), *gui_files(), *tracked_files(pattern='*.py')})
 
 
 def test_every_spelling_of_a_wall_clock_duration_is_found():

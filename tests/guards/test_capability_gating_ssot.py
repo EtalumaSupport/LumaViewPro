@@ -20,7 +20,7 @@ from _lumascope.drivers.null_motorboard import NullMotionBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from _lumascope.modules.channel_record import UNRESOLVED
 from _lumascope.modules.scope_capabilities import ScopeCapabilities
-from tests.ast_seams import REPO_ROOT, Words, tracked_files
+from tests.ast_seams import REPO_ROOT, Words, gui_files, gui_modules
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 
 
@@ -29,6 +29,17 @@ from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 # modalities a scope exposes, so that gating legitimately still reads the
 # config file.
 DUPLICATED_FLAGS = Words({'XYStage', 'Turret', 'Focus'})
+
+
+def _reads_a_duplicated_flag(node: ast.AST) -> bool:
+    """``model['XYStage']`` or ``model.get('XYStage')``, whatever the model is called."""
+    if isinstance(node, ast.Subscript):
+        key = node.slice
+    elif isinstance(node, ast.Call) and getattr(node.func, 'attr', None) == 'get' and node.args:
+        key = node.args[0]
+    else:
+        return False
+    return isinstance(key, ast.Constant) and key.value in DUPLICATED_FLAGS
 
 
 def _caps_for(motion):
@@ -68,20 +79,30 @@ class TestUiGatesOnTheDriver:
     def test_no_ui_file_gates_on_a_model_keyed_capability(self):
         # Pass 2/3 of the cluster: the same shape lived in protocol_settings
         # (labware validation) and, as a mirror, in stage and the session.
-        for path in [REPO_ROOT / rel for rel in tracked_files(('ui',), '*.py')]:
-            src = path.read_text()
-            for flag in DUPLICATED_FLAGS:
-                assert f"scope_config['{flag}']" not in src, (
-                    f'{path.name} gates on scopes.json {flag!r}; ask the drivers'
-                )
+        offenders = [
+            f'{path}:{node.lineno}: {ast.unparse(node)}'
+            for path, tree in gui_modules()
+            for node in ast.walk(tree)
+            if _reads_a_duplicated_flag(node)
+        ]
+        assert not offenders, f'gates on a scopes.json flag; ask the drivers: {offenders}'
+
+    def test_the_flag_read_is_seen_in_each_form(self):
+        source = "scope_config['Turret']\nmodels[model].get('XYStage')\nlabel('Focus')\n"
+        seen = [n.lineno for n in ast.walk(ast.parse(source)) if _reads_a_duplicated_flag(n)]
+        assert sorted(seen) == [1, 2]
 
     def test_the_stale_capability_mirrors_are_gone(self):
         # Each was a copy of the XY fact written from the scope model. A
         # mirror needing manual sync is how the wrong value reached the
         # crosshair; deriving at read makes the stale state unconstructible.
-        stage_src = (REPO_ROOT / 'ui' / 'stage.py').read_text()
-        assert 'set_xy_stage_capability' not in stage_src
-        assert 'self._has_xy_stage' not in stage_src
+        offenders = [
+            f'{rel}: {mirror}'
+            for rel in gui_files()
+            for mirror in ('set_xy_stage_capability', 'self._has_xy_stage')
+            if mirror in (REPO_ROOT / rel).read_text()
+        ]
+        assert not offenders, f'a copy of the XY fact kept in the GUI: {offenders}'
         session_src = (REPO_ROOT / 'src/_lumascope/modules' / 'scope_session.py').read_text()
         assert 'xystage_configured' not in session_src
 

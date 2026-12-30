@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import MemberNames, iter_package_modules, parse_module
+from tests.ast_seams import MemberNames, gui_modules, iter_package_modules
 
 _QUEUE_MODULE = '_lumascope.modules.ui_queue'
 _QUEUE_POSTS = MemberNames(
@@ -24,17 +24,9 @@ _QUEUE_POSTS = MemberNames(
 )
 
 
-_NOT_WINDOWS = ('qt/bench/', 'qt/tests/')
-
-
 def _windows():
-    yield 'lumaviewpro.py', parse_module('lumaviewpro.py')
-    yield from iter_package_modules(('ui', 'docs/api_examples'))
-    yield from (
-        (rel_path, tree)
-        for rel_path, tree in iter_package_modules(('qt',))
-        if not rel_path.startswith(_NOT_WINDOWS)
-    )
+    yield from gui_modules()
+    yield from iter_package_modules(('docs/api_examples',))
 
 
 def _queue_aliases(tree: ast.Module) -> set[str]:

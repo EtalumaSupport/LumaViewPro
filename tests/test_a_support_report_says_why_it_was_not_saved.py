@@ -25,7 +25,7 @@ from _lumascope.modules.tech_support_report import (
     SupportReportSaved,
     TechSupportReport,
 )
-from tests.ast_seams import tracked_files
+from tests.ast_seams import gui_files
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
@@ -183,7 +183,7 @@ def test_the_gui_neither_builds_nor_words_a_report(words):
     # neither constructs the report nor writes its own failure.
     hits = [
         str(path.relative_to(REPO))
-        for path in [REPO / rel for rel in tracked_files(('ui',))]
+        for path in [REPO / rel for rel in gui_files()]
         if words in path.read_text(encoding='utf-8')
     ]
     assert hits == []

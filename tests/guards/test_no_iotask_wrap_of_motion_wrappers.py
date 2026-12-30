@@ -1,7 +1,7 @@
 """Regression test: do not wrap self-dispatching motion wrappers in IOTask.
 
-The UI helpers ``ui_helpers.move_z``, ``jog`` and
-``move_home`` already submit their hardware call to the motion lane
+The windows' gestures (``ui/ui_helpers.py``'s ``move_z``, ``jog`` and
+``move_home``; ``qt/gestures.py``'s ``jog`` and ``submit_move``) already submit their hardware call to the motion lane
 through ``submit_reported(..., lane=motion_executor)``. Wrapping
 them in an outer ``IOTask(action=move_z, ...)`` causes TWO
 trips through the executor for one hardware move -- redundant queue puts,
@@ -22,23 +22,25 @@ from __future__ import annotations
 import ast
 import pathlib
 
-from tests.ast_seams import REPO_ROOT, MemberNames, Packages, tracked_files
+from tests.ast_seams import REPO_ROOT, MemberNames, Words, gui_files, tracked_files
 
 
 SELF_DISPATCHING_WRAPPERS = MemberNames(
-    'ui/ui_helpers.py',
+    ('ui/ui_helpers.py', 'qt/gestures.py'),
     {
         'move_z',
         'jog',
         'move_home',
+        'submit_move',
     },
 )
-
-SCAN_DIRS = Packages({'ui', 'src/_lumascope/modules'})
+# The modules that hold them, for a wrapper named through its module: the
+# motion API has members of the same names, which an IOTask may hold.
+_WRAPPER_MODULES = Words({'ui_helpers', 'gestures'})
 
 
 def _iter_production_python_files() -> list[pathlib.Path]:
-    return [REPO_ROOT / rel for rel in tracked_files(SCAN_DIRS)]
+    return [REPO_ROOT / rel for rel in [*tracked_files(('src/_lumascope/modules',)), *gui_files()]]
 
 
 def _iotask_action_argument(call: ast.Call) -> ast.expr | None:
@@ -74,8 +76,17 @@ def _violations_in_file(path: pathlib.Path) -> list[tuple[int, str]]:
         action = _iotask_action_argument(node)
         if action is None:
             continue
-        if isinstance(action, ast.Name) and action.id in SELF_DISPATCHING_WRAPPERS:
-            out.append((node.lineno, action.id))
+        name = None
+        if isinstance(action, ast.Name):
+            name = action.id
+        elif (
+            isinstance(action, ast.Attribute)
+            and isinstance(action.value, ast.Name)
+            and action.value.id in _WRAPPER_MODULES
+        ):
+            name = action.attr
+        if name in SELF_DISPATCHING_WRAPPERS:
+            out.append((node.lineno, name))
     return out
 
 

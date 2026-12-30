@@ -5,8 +5,8 @@ The protocol panel used to build its own tiling config in its constructor,
 which runs before the session exists, so it fell back to the installation's
 folder rather than the one the scope was started on. The session now answers
 (`ScopeSession.tiling_config`), from the grids its scope read, so an
-integrator can list the labels `new_protocol` accepts, and nothing in `ui/`
-reads tiling.json itself.
+integrator can list the labels `new_protocol` accepts, and nothing in the
+GUI reads tiling.json itself.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import json
 import shutil
 
 from _lumascope.modules.scope_session import ScopeSession
-from tests.ast_seams import REPO_ROOT, iter_package_modules
+from tests.ast_seams import REPO_ROOT, gui_modules
 from tests.settings_fixtures import complete_settings
 
 
@@ -44,10 +44,10 @@ def _names_tiling_file(node: ast.AST) -> bool:
     return isinstance(node, ast.Constant) and node.value == 'tiling.json'
 
 
-def test_nothing_in_ui_reads_the_tiling_file_itself():
+def test_nothing_in_the_gui_reads_the_tiling_file_itself():
     found = [
         f'{rel_path}:{node.lineno}'
-        for rel_path, tree in iter_package_modules(('ui',))
+        for rel_path, tree in gui_modules()
         for node in ast.walk(tree)
         if _names_tiling_file(node)
     ]

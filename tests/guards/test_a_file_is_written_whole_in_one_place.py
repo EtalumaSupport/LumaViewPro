@@ -5,7 +5,7 @@ Two routines and six hand-rolled temp-then-replace copies had drifted into
 eight behaviours: a temporary ending in its target's kind that a later
 count took for an image, a copy whose failure left its partial file, a
 hidden name the support report would not have blanked. So nothing in
-``src/``, ``ui/`` or ``lumaviewpro.py`` renames a file into place but the
+``src/`` or the GUI renames a file into place but the
 routine itself and the three functions that move an existing file aside.
 
 The walk refuses ``os.replace``, ``os.rename``, ``shutil.move``,
@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import iter_package_modules, parse_module
+from tests.ast_seams import gui_modules, iter_package_modules
 
 _REFUSED = {
     ('os', 'replace'),
@@ -66,8 +66,8 @@ def _renames(tree: ast.Module):
 
 
 def _production():
-    yield from iter_package_modules(('src', 'ui'))
-    yield 'lumaviewpro.py', parse_module('lumaviewpro.py')
+    yield from iter_package_modules(('src',))
+    yield from gui_modules()
 
 
 def test_nothing_renames_a_file_into_place_but_the_routine_and_the_moves_aside():

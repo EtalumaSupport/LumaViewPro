@@ -7,8 +7,9 @@ the deferral window lost the last entry entirely. Every adopter now calls
 ``gui_logger.text_input`` directly, so the record lands before the entry does
 anything. The fact pinned is that no call defers it, whatever the wrapper is
 named: a ``gui_logger.text_input`` call is never the body of a callable handed
-to the Kivy clock, and never inside a ``@debounce`` handler, which drops a
-call made inside its window and the record with it.
+to run later (the Kivy clock, a Qt timer, a post to the UI thread, a queued
+signal), and never inside a ``@debounce`` handler, which drops a call made
+inside its window and the record with it.
 """
 
 from __future__ import annotations
@@ -17,8 +18,18 @@ import ast
 
 from tests.ast_seams import Words, production_modules, walk_defs
 
-# The Kivy clock's members that run a callable later.
-_DEFERRING = Words({'schedule_once', 'schedule_interval', 'create_trigger'})
+# The calls that run a callable later: the Kivy clock's and the Scheduler's,
+# QTimer's, and the Session's posts to the UI thread.
+_DEFERRING = Words(
+    {
+        'schedule_once',
+        'schedule_interval',
+        'create_trigger',
+        'singleShot',
+        'post_to_ui',
+        'post_state_to_ui',
+    }
+)
 _DEBOUNCE = 'debounce'
 
 
@@ -55,12 +66,46 @@ def _is_debounced(fn):
     return False
 
 
+def _defers(node):
+    """Whether the call runs a callable it is handed later.
+
+    A signal's ``connect`` does where the signal is a timer's ``timeout`` or
+    the connection is queued.
+    """
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args):
+        return False
+    if node.func.attr in _DEFERRING:
+        return True
+    signal = node.func.value
+    return node.func.attr == 'connect' and (
+        (isinstance(signal, ast.Attribute) and signal.attr == 'timeout')
+        or any(getattr(arg, 'attr', None) == 'QueuedConnection' for arg in node.args)
+    )
+
+
+def _callable_bodies(callable_, defs):
+    """What runs when ``callable_`` does: itself, and each def of the module it names or calls."""
+    if isinstance(callable_, ast.Lambda):
+        reached = [node.func for node in ast.walk(callable_) if isinstance(node, ast.Call)]
+    elif isinstance(callable_, ast.Call):
+        reached = callable_.args
+    else:
+        reached = [callable_]
+    names = [
+        node.attr if isinstance(node, ast.Attribute) else getattr(node, 'id', None)
+        for node in reached
+        if not _is_text_input_reference(node)
+    ]
+    return [callable_, *(body for name in names for body in defs.get(name, []))]
+
+
 def deferred_typed_text(tree):
     """``(line, how)`` for every typed-text record that is deferred or droppable.
 
-    The callable handed to the clock is read where it is written: a lambda or
+    The callable handed on is read where it is written: a lambda or
     ``functools.partial`` in the call itself, or a def of that name in the same
-    module (a closure, a method reached through ``self``).
+    module (a closure, a method reached through ``self``), named in the call or
+    called by its lambda.
     """
     defs = {}
     for qualname, fn in walk_defs(tree.body):
@@ -70,31 +115,19 @@ def deferred_typed_text(tree):
         if _is_debounced(fn) and _records_typed_text(fn):
             found.append((fn.lineno, f'{qualname} records typed text under @{_DEBOUNCE}'))
     for node in ast.walk(tree):
-        if not (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in _DEFERRING
-            and node.args
-        ):
+        if not _defers(node):
             continue
-        callable_ = node.args[0]
-        if isinstance(callable_, ast.Name):
-            named = callable_.id
-        elif isinstance(callable_, ast.Attribute) and not _is_text_input_reference(callable_):
-            named = callable_.attr
-        else:
-            named = None
-        bodies = defs.get(named, []) if named else [callable_]
-        if any(_records_typed_text(body) for body in bodies):
-            found.append(
-                (node.lineno, f'{node.func.attr}({ast.unparse(callable_)}) records typed text')
-            )
+        for callable_ in node.args:
+            if any(_records_typed_text(body) for body in _callable_bodies(callable_, defs)):
+                found.append(
+                    (node.lineno, f'{node.func.attr}({ast.unparse(callable_)}) records typed text')
+                )
     return found
 
 
 def test_the_typed_text_record_is_never_deferred():
     """The typed-text record is written by the handler as it runs, before the
-    entry acts: never handed to the clock to write later, never inside a
+    entry acts: never handed on to be written later, never inside a
     handler that drops a call made too soon."""
     offenders = [
         f'{rel}:{line} {how}'
@@ -126,5 +159,12 @@ def test_the_deferral_scan_sees_each_form():
         '        Clock.schedule_once(self.redraw)\n'
         '    def redraw(self, dt):\n'
         '        pass\n'
+        '    def in_qt(self):\n'
+        '        QTimer.singleShot(0, self, self._later)\n'
+        '        ScopeSession.post_to_ui(lambda: self._later(0))\n'
+        '        ScopeSession.post_state_to_ui((self, "x"), lambda: gui_logger.text_input("F", 6))\n'
+        '        self._settle.timeout.connect(self._later)\n'
+        '        self.committed.connect(self._later, Qt.ConnectionType.QueuedConnection)\n'
+        '        self.committed.connect(self._later)\n'
     )
-    assert [line for line, _how in deferred_typed_text(tree)] == [9, 3, 4, 5]
+    assert [line for line, _how in deferred_typed_text(tree)] == [9, 3, 4, 5, 17, 18, 19, 20, 21]

@@ -140,13 +140,13 @@ def test_the_test_ratchets_measure_the_sampled_tree(tmp_path):
 
 
 def test_a_sampled_tree_without_a_folder_a_detector_reads_records_none_naming_it(tmp_path):
-    """A tree with no ``ui/`` has no GUI count: not 0, which reads as none found."""
+    """A tree with no ``qt/`` has no GUI count: not 0, which reads as none found."""
     (tmp_path / 'tests').mkdir()
     (tmp_path / 'tests' / '__init__.py').write_text('')
     _track(tmp_path)
     row = rh.measure_tree(tmp_path)
     assert row['except handlers'] is None
-    assert "'ui'" in row['except handlers (why)'], row['except handlers (why)']
+    assert "'qt'" in row['except handlers (why)'], row['except handlers (why)']
 
 
 def test_a_sampled_tree_without_a_size_folder_records_none_naming_it(tmp_path):

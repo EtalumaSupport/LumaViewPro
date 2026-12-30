@@ -9,8 +9,8 @@ files hang on it. A logger named anywhere else, a second root as
 with no error, gets no session level, and is one more name an integrator must
 know to capture LumaViewPro's records.
 
-The walk reads every ``getLogger`` call in LumaViewPro's code: ``src``, ``ui``,
-``tools`` and the root's ``.py`` files. A name is a string literal or a
+The walk reads every ``getLogger`` call in LumaViewPro's code: ``src``, ``tools``,
+the GUI and the root's ``.py`` files. A name is a string literal or a
 module-level string constant of the same file; root (no argument) and Kivy's
 own ``kivy`` are not LumaViewPro's names and pass by name; any other argument
 is refused, since the walk cannot judge it.
@@ -18,14 +18,14 @@ is refused, since the walk cannot judge it.
 
 import ast
 
-from tests.ast_seams import REPO_ROOT, Words, tracked_files
+from tests.ast_seams import REPO_ROOT, Words, gui_files, tracked_files
 
 # Names that are not LumaViewPro's to choose: the framework's own logger.
 _NOT_OURS = Words({'kivy'})
 
 
 def _sources():
-    return tracked_files(['src', 'ui', 'tools']) + tracked_files(pattern='*.py')
+    return sorted({*tracked_files(['src', 'tools']), *gui_files(), *tracked_files(pattern='*.py')})
 
 
 def _module_constants(tree):

@@ -24,7 +24,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from _lumascope.modules.protocol_step_runner import ProtocolStepRunner
-from tests.ast_seams import tracked_files
+from tests.ast_seams import gui_files
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -67,11 +67,11 @@ def test_a_run_turret_move_goes_through_the_public_member():
 
 
 def test_the_gui_queues_nothing_on_the_run_lane():
-    """No production call to protocol_put in ui/: the run lane belongs to
+    """No call to protocol_put in the GUI's files: the run lane belongs to
     the run, and a GUI that queued its own moves there would be a second
     implementation of the run's motion, ordered by nothing the run owns."""
     offenders = []
-    for path in [REPO_ROOT / rel for rel in tracked_files(('ui',))]:
+    for path in [REPO_ROOT / rel for rel in gui_files()]:
         tree = ast.parse(path.read_text(encoding='utf-8'))
         for node in ast.walk(tree):
             if (

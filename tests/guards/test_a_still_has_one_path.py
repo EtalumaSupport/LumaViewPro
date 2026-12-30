@@ -13,20 +13,16 @@ test_architecture_fixes.py.
 
 import ast
 
-from tests.ast_seams import MemberNames, iter_package_modules, parse_module
+from tests.ast_seams import MemberNames, gui_modules, parse_module
 
 _OVERLAY_RENDERERS = MemberNames(
     'src/_lumascope/modules/capture_overlays.py', {'transform_to_bullseye', 'add_crosshairs'}
 )
 
 
-def _ui_modules():
-    return list(iter_package_modules(['ui']))
-
-
 def test_the_gui_does_not_import_the_save():
     offenders = []
-    for rel, tree in _ui_modules():
+    for rel, tree in gui_modules():
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
                 imported = {f'{node.module}.{a.name}' for a in node.names} | {node.module}
@@ -60,7 +56,7 @@ def test_the_save_module_does_not_capture():
 def test_the_gui_defines_no_overlay_renderer():
     offenders = [
         f'{rel}:{node.lineno} {node.name}'
-        for rel, tree in _ui_modules()
+        for rel, tree in gui_modules()
         for node in ast.walk(tree)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
         and node.name in _OVERLAY_RENDERERS

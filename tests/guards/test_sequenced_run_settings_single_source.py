@@ -12,7 +12,7 @@ behavior on only that path.
 config_helpers.get_sequenced_run_settings() is the single source the
 acquisition paths spread into SequencedCaptureRunner.prepare(). These tests
 pin the helper contract and inspect EVERY acquisition prepare() call site
-(identified by its run_mode= kwarg) across src/_lumascope/modules/ and ui/, so a
+(identified by its run_mode= kwarg) across src/_lumascope/modules/ and the GUI, so a
 newly-added un-migrated site fails here rather than shipping the bug. The
 autofocus-scan path is not exempt: its LED safety (it must NOT hold the LED
 across focus moves, which would photobleach the sample) and its
@@ -34,7 +34,7 @@ from _lumascope.modules.image_mode import (
     RecordingFormat,
 )
 from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
-from tests.ast_seams import REPO_ROOT, MemberNames, tracked_files
+from tests.ast_seams import REPO_ROOT, MemberNames, gui_files, tracked_files
 from tests.settings_fixtures import complete_settings
 
 _OWNED_PARAMS = MemberNames(
@@ -69,16 +69,15 @@ def _balanced_block(src: str, open_paren_idx: int) -> str:
 
 def _acquisition_run_call_blocks():
     """Yield (path, block) for every SequencedCaptureRunner.prepare()
-    acquisition call across src/_lumascope/modules/ and ui/. An acquisition call is any
+    acquisition call across src/_lumascope/modules/ and the GUI. An acquisition call is any
     `.prepare(` whose arg block carries a run_mode= kwarg (the capture
     runner's required selector)."""
-    for sub in ('src/_lumascope/modules', 'ui'):
-        for path in [REPO_ROOT / rel for rel in tracked_files((sub,), '*.py')]:
-            src = path.read_text()
-            for m in _RUN_CALL.finditer(src):
-                block = _balanced_block(src, m.end() - 1)
-                if 'run_mode=' in block:
-                    yield path.relative_to(REPO_ROOT).as_posix(), block
+    for rel in [*tracked_files(('src/_lumascope/modules',)), *gui_files()]:
+        src = (REPO_ROOT / rel).read_text()
+        for m in _RUN_CALL.finditer(src):
+            block = _balanced_block(src, m.end() - 1)
+            if 'run_mode=' in block:
+                yield rel, block
 
 
 def test_helper_passes_settings_values_through():

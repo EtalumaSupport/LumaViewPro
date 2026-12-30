@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import REPO_ROOT, MemberNames, Words, tracked_files
+from tests.ast_seams import REPO_ROOT, MemberNames, Words, gui_files, tracked_files
 
 _RECORD = '_auto_gain_locks'
 _WRITERS = MemberNames(
@@ -56,10 +56,12 @@ def _record_writes(tree: ast.AST):
 
 
 def test_only_the_turning_off_writes_the_lock_record():
-    files = [REPO_ROOT / 'lumaviewpro.py']
-    files += [
+    files = [
         REPO_ROOT / rel
-        for rel in tracked_files(('src/_lumascope/modules', 'ui', 'src/_lumascope/rest'))
+        for rel in [
+            *tracked_files(('src/_lumascope/modules', 'src/_lumascope/rest')),
+            *gui_files(),
+        ]
     ]
     writes = [
         (path.relative_to(REPO_ROOT).as_posix(), line, function)

@@ -1,12 +1,14 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Whether the live picture is frozen has one store, and the button is drawn from it.
 
-The display thread's pause is the store. A second flag beside it (the
+The display's own freeze is the store: the display thread's pause in the
+Kivy window, ``LiveView.frozen`` in the Qt one. A second flag beside it (the
 retired ``ScopeDisplay.play``) drifted from it whenever the thread was
 restarted, and a Freeze button written by Kivy alone showed paused on a
 press no handler saw (a touch ending off the button fires no
-``on_release``). The button acts on press and ``draw_live_button`` is its
-one Python writer.
+``on_release``). The Kivy button acts on press and ``draw_live_button`` is its
+one Python writer; Qt flips its button on the click too, and the capture
+panel's ``redraw`` is the one writer that draws it from the live view.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests.ast_seams import REPO_ROOT, production_modules
+from tests.ast_seams import REPO_ROOT, gui_modules, production_modules, walk_defs
 
 _DRAWER = ('ui/main_display.py', 'draw_live_button')
 
@@ -57,6 +59,29 @@ def test_only_draw_live_button_writes_the_freeze_button():
     )
 
 
+def test_the_qt_freeze_button_is_drawn_from_the_live_view_and_is_never_disabled():
+    """One call checks the button, from the live view's freeze; nothing grays
+    it, so a person can freeze the picture during a run."""
+    changes = {
+        (rel, qualname, ast.unparse(node))
+        for rel, tree in gui_modules()
+        for qualname, fn in walk_defs(tree.body)
+        for node in ast.walk(fn)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr
+        in ('setChecked', 'toggle', 'setEnabled', 'setDisabled', 'setVisible', 'hide')
+        and ast.unparse(node.func.value).endswith('._freeze')
+    }
+    assert changes == {
+        (
+            'qt/panels/capture.py',
+            'CapturePanel.redraw',
+            'self._freeze.setChecked(self.context.live_view.frozen)',
+        )
+    }
+
+
 def test_no_production_code_reads_or_writes_a_play_flag():
     sites = [
         f'{rel}:{node.lineno}'
@@ -65,7 +90,7 @@ def test_no_production_code_reads_or_writes_a_play_flag():
         if isinstance(node, ast.Attribute) and node.attr == 'play'
     ]
     assert not sites, (
-        "whether the picture is frozen is the display thread's is_paused; "
+        "whether the picture is frozen is the display's own (is_paused, LiveView.frozen); "
         f'a play flag beside it is a second store: {sites}'
     )
 

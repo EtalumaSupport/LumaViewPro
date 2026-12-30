@@ -28,7 +28,7 @@ from _lumascope.modules.coord_transformations import (
     StageOffset,
 )
 from _lumascope.modules.exceptions import Limits, PositionOutOfRangeError
-from tests.ast_seams import REPO_ROOT, tracked_files
+from tests.ast_seams import REPO_ROOT, gui_files, tracked_files
 
 # The shipped 96-well geometry and a stock LS850T's limits (its stated
 # travel less the travel margin). The reachable
@@ -307,7 +307,7 @@ class TestTheConversionLeftTheCallers:
         call = re.compile(r'\.plate_to_stage\s*\(')
 
         offenders = []
-        for relative in tracked_files(('ui', 'src/_lumascope/modules')):
+        for relative in [*tracked_files(('src/_lumascope/modules',)), *gui_files()]:
             if relative in self.SANCTIONED:
                 continue
             for number, line in enumerate((REPO_ROOT / relative).read_text().splitlines(), 1):

@@ -37,7 +37,7 @@ import inspect
 import textwrap
 
 from _lumascope.drivers import protocols
-from tests.ast_seams import iter_package_modules, module_name, parse_module
+from tests.ast_seams import gui_modules, iter_package_modules, module_name, parse_module
 
 _DRIVERS = 'src/_lumascope/drivers'
 # The simulation sub-API reaches a board's simulator-only doors after it has
@@ -305,7 +305,7 @@ def _above_the_drivers():
     protocol.
     """
     reads, handed_on, takers = {}, [], set()
-    for rel_path, tree in iter_package_modules(('src/_lumascope', 'ui')):
+    for rel_path, tree in (*iter_package_modules(('src/_lumascope',)), *gui_modules()):
         if rel_path.startswith(_DRIVERS + '/') or rel_path == _SIMULATION:
             continue
         returned = _returned_positions(tree)
@@ -364,10 +364,9 @@ def test_a_motor_driver_is_handed_only_to_a_parameter_that_names_its_protocol():
 # What the drivers offer: a public member is a protocol's or something calls it
 # ---------------------------------------------------------------------------
 
-# Where a driver's public member may be called from: production code and the
-# tools, tests not counting.
-_CALLERS = ('src/_lumascope', 'ui', 'qt', 'tools')
-_CALLER_SCRIPTS = ('lumaviewpro.py', 'lumaviewpro_qt.py')
+# Where a driver's public member may be called from: production code, the
+# GUI and the tools, tests not counting.
+_CALLERS = ('src/_lumascope', 'tools')
 
 # The board drivers this track owns, and the files they and their simulated
 # boards live in.
@@ -470,7 +469,7 @@ def _is_self(node) -> bool:
 def _names_called_on_another() -> frozenset[str]:
     """Every member name production code reads on a receiver that is not ``self``,
     by attribute or by ``getattr``, ``hasattr`` or ``setattr`` with a literal."""
-    modules = [*iter_package_modules(_CALLERS), *((p, parse_module(p)) for p in _CALLER_SCRIPTS)]
+    modules = [*iter_package_modules(_CALLERS), *gui_modules()]
     names = set()
     for rel_path, tree in modules:
         if '/tests/' in rel_path:

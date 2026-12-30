@@ -13,8 +13,8 @@ resolved rename (or None for "keep") as modify_step's label kwarg; it no
 longer branches on Auto_Named or regenerates names itself.
 
 The regeneration mechanic is proven behaviorally (it must replace the
-channel, not append). The UI wiring in ProtocolSettings.modify_step_ex
-needs a full Kivy app to exec, so it is pinned structurally -- the same
+channel, not append). The UI wiring, each window's Change handler,
+needs a full window to exec, so it is pinned structurally -- the same
 approach as the #612 / #524 / #710 step-UI guards.
 """
 
@@ -22,11 +22,13 @@ from __future__ import annotations
 
 import ast
 import pathlib
+
+import pytest
+
 from _lumascope.modules.coord_transformations import PlateLocation
 from tests.stock_channels import LED0
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-PS_SRC = REPO / 'ui' / 'protocol_settings.py'
 
 
 def test_regenerated_name_replaces_channel_not_appends():
@@ -51,12 +53,12 @@ def test_regenerated_name_replaces_channel_not_appends():
     assert 'BF' not in new
 
 
-def _func(name: str) -> ast.FunctionDef:
-    tree = ast.parse(PS_SRC.read_text())
+def _func(path: str, name: str) -> ast.FunctionDef:
+    tree = ast.parse((REPO / path).read_text(encoding='utf-8'))
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == name:
             return node
-    raise AssertionError(f'{name} not found in {PS_SRC}')
+    raise AssertionError(f'{name} not found in {path}')
 
 
 def _modify_layer_config(acquire='image'):
@@ -140,15 +142,22 @@ def test_channel_change_replaces_token_on_custom_step_and_keeps_user_label():
     assert not step2['Auto_Named']
 
 
-def test_modify_step_ex_passes_resolved_rename_as_label_without_well_gate():
+@pytest.mark.parametrize(
+    ('path', 'name'),
+    [
+        ('ui/protocol_settings.py', 'modify_step_ex'),
+        ('qt/panels/protocol.py', '_change_pressed'),
+    ],
+)
+def test_the_change_button_passes_resolved_rename_as_label_without_well_gate(path, name):
     # The UI's only naming job is to pass the resolved rename (None = keep)
     # as modify_step's label kwarg; the derived-Name re-render inside
     # Protocol.modify_step covers well and custom steps alike (#719), so the
     # UI must not re-introduce Well or Auto_Named branching around it.
-    node = _func('modify_step_ex')
+    node = _func(path, name)
     src = ast.unparse(node)
     assert 'resolve_step_rename' in src, (
-        'modify_step_ex must resolve the name field through resolve_step_rename'
+        f'{name} must resolve the name field through resolve_step_rename'
     )
     label_kwarg_found = False
     for call in ast.walk(node):
@@ -161,7 +170,7 @@ def test_modify_step_ex_passes_resolved_rename_as_label_without_well_gate():
             assert 'label' in kwargs, 'update_step must receive the rename via label='
             assert 'step_name' not in kwargs and 'auto_named' not in kwargs
             label_kwarg_found = True
-    assert label_kwarg_found, 'ctx.session.update_step(...) call not found'
+    assert label_kwarg_found, 'session.update_step(...) call not found'
     assert "curr_step['Well'] != ''" not in src, (
         'name handling must not exclude custom-added steps by gating on a well step (#719)'
     )

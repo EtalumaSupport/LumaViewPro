@@ -14,8 +14,8 @@ first, 11 red for a file that was green alone.
 ``tests/conftest.py`` is the one place a module is stood in for, and only for
 the layers that never run in the test process (Kivy, the camera SDKs, the USB
 bus, requests, platformdirs). This walk over every other test module refuses a
-``sys.modules`` write whose key is a production name, ``_lumascope.*``, ``ui.*``
-or ``lumaviewpro``, in each of its forms: an assignment, a
+``sys.modules`` write whose key is a production name, ``_lumascope.*``, ``ui.*``,
+``qt.*`` or a window's entry, in each of its forms: an assignment, a
 ``setdefault`` and a ``monkeypatch.setitem``. A key that reaches the write
 through a ``for`` over literal names is read through the loop. A write of
 ``None`` is not refused: it installs nothing, it makes the import raise
@@ -37,7 +37,7 @@ from tests.ast_seams import Packages, iter_package_modules
 # The head of a production module's name: the API's package, and the clients
 # at the checkout's root.
 API_ROOT = Packages({'_lumascope'}, under='src')
-CLIENT_ROOTS = Packages({'ui', 'lumaviewpro'})
+CLIENT_ROOTS = Packages({'ui', 'lumaviewpro', 'qt', 'lumaviewpro_qt'})
 EXEMPT = frozenset(
     {
         'tests/conftest.py',
@@ -154,6 +154,8 @@ def test_the_guard_sees_every_form_it_refuses():
         "monkeypatch.setitem(sys.modules, 'ui.ui_helpers', ui_helpers)",
         "mp.setitem(sys.modules, '_lumascope.drivers.registry', registry_mod)",
         "sys.modules['lumaviewpro'] = fake",
+        "monkeypatch.setitem(sys.modules, 'qt.host', host)",
+        "sys.modules['lumaviewpro_qt'] = fake",
         "for _name in ('kivy.uix', '_lumascope.modules.settings_init'):\n    sys.modules.setdefault(_name, MagicMock())",
         "for _name, _attr in (('ui.channel_control', 'ChannelControl'),):\n    sys.modules[_name] = _module",
     ]

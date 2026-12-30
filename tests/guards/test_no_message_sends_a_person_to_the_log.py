@@ -52,8 +52,7 @@ def _advice_in(tree: ast.Module) -> list[tuple[int, str, str]]:
 
 
 def test_no_message_a_person_reads_sends_them_to_the_log():
-    modules = list(ast_seams.iter_package_modules(('src', 'ui')))
-    modules.append(('lumaviewpro.py', ast_seams.parse_module('lumaviewpro.py')))
+    modules = [*ast_seams.iter_package_modules(('src',)), *ast_seams.gui_modules()]
 
     advising, excluded = [], set()
     for rel, tree in modules:

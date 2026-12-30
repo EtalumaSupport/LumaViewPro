@@ -9,16 +9,16 @@ it would be deciding how a move reaches the board.
 
 import ast
 
-from tests.ast_seams import iter_package_modules
+from tests.ast_seams import gui_modules
 
 
 def test_no_gui_call_chooses_the_approach():
     offenders = [
         f'{rel}:{node.lineno}'
-        for rel, tree in iter_package_modules(['ui'])
+        for rel, tree in gui_modules()
         for node in ast.walk(tree)
         if isinstance(node, ast.Call)
         and any(kw.arg == 'approach_from_below' for kw in node.keywords)
     ]
 
-    assert offenders == [], f'ui/ passes approach_from_below: {offenders}'
+    assert offenders == [], f'the GUI passes approach_from_below: {offenders}'

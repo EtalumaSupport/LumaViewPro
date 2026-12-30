@@ -6,8 +6,8 @@ it. The writer used to find the display by reading the GUI's application
 context from inside the engine; then it called a hold hook the GUI handed in
 by name. Now the run publishes ``frame_captured`` with a ``FrameCaptured`` (image,
 frames_summed, frame_significant_bits, channel) once the frame's write is the batch's, and every GUI
-run starter subscribes ``show_captured_frame``, which hands the frame to the
-display to render on its own thread and hold. The engine names no display. The dead ``update_scope_display``
+run starter subscribes its window's hold, which hands the frame to the
+display to render on its own thread and keep for a moment. The engine names no display. The dead ``update_scope_display``
 field, which nothing read, stays gone.
 """
 
@@ -26,7 +26,7 @@ from _lumascope.modules.protocol_image_writer import RunWriteBatch
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.protocol_image_writer import ProtocolImageWriter
 from _lumascope.modules.run_events import FrameCaptured, RunEvents
-from tests.ast_seams import iter_package_modules, parse_module
+from tests.ast_seams import gui_modules, parse_module, production_modules
 from tests.stock_channels import LED0
 from tests.scope_fakes import spec_scope
 
@@ -234,15 +234,26 @@ class TestTheGuiHandlerLooksTheDisplayUpLate:
         assert kw['held'].channel == LED0, 'the frame is drawn in its own channel colour'
 
 
-def _subscribes_the_handler(call: ast.Call) -> bool:
-    return _the_handler(call) == 'show_captured_frame'
+# Each window's hold for a frame: the handler a still's events subscribe, and a run's.
+# The Qt window's run hold is made for its live view, so it is a call.
+_HOLDS = {
+    'ui': {'still': 'show_captured_still', 'run': 'show_captured_frame'},
+    'qt': {'still': '_hold_still', 'run': 'hold_brief()'},
+}
 
 
 def _the_handler(call: ast.Call) -> str | None:
-    """The name a ``RunEvents(...)`` call subscribes as its ``frame_captured``."""
+    """What a ``RunEvents(...)`` call subscribes as its ``frame_captured``.
+
+    A function's name, a method's own name, or for a handler made at the
+    call, its maker's name with ``()``.
+    """
     for kw in call.keywords:
-        if kw.arg == 'frame_captured' and isinstance(kw.value, ast.Name):
-            return kw.value.id
+        if kw.arg == 'frame_captured':
+            made = isinstance(kw.value, ast.Call)
+            handler = kw.value.func if made else kw.value
+            name = handler.attr if isinstance(handler, ast.Attribute) else ast.unparse(handler)
+            return f'{name}()' if made else name
     return None
 
 
@@ -263,12 +274,13 @@ class TestEveryGuiRunStarterSubscribesTheHandler:
     def test_every_run_events_the_gui_builds_subscribes_its_starters_hold(self):
         """Source-level: a GUI start without its hold would silently show
         nothing, and a run given the still's would hold every frame for the
-        user's still time. Every ``RunEvents(...)`` built under ui/ subscribes
-        ``show_captured_still`` when written as a still's ``events``, and
-        ``show_captured_frame`` everywhere else."""
+        user's still time. Every ``RunEvents(...)`` a window builds subscribes
+        that window's still hold when written as a still's ``events``, and
+        its run hold everywhere else (``_HOLDS``)."""
         built = []
         offenders = []
-        for rel, tree in iter_package_modules(('ui',)):
+        for rel, tree in gui_modules():
+            window = 'qt' if rel.startswith(('qt/', 'lumaviewpro_qt')) else 'ui'
             parents = {
                 child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
             }
@@ -278,13 +290,15 @@ class TestEveryGuiRunStarterSubscribesTheHandler:
                     and isinstance(n.func, ast.Name)
                     and n.func.id == 'RunEvents'
                 ):
-                    still = _given_to_a_still(n, parents)
-                    built.append(('still' if still else 'run', f'{rel}:{n.lineno}'))
-                    wanted = 'show_captured_still' if still else 'show_captured_frame'
+                    kind = 'still' if _given_to_a_still(n, parents) else 'run'
+                    built.append((window, kind, f'{rel}:{n.lineno}'))
+                    wanted = _HOLDS[window][kind]
                     if _the_handler(n) != wanted:
                         offenders.append(f'{rel}:{n.lineno} wants frame_captured={wanted}')
-        kinds = {kind for kind, _where in built}
-        assert kinds == {'still', 'run'}, f'the guard would be vacuous for a kind: {built}'
+        kinds = {(window, kind) for window, kind, _where in built}
+        assert kinds == {(window, kind) for window, holds in _HOLDS.items() for kind in holds}, (
+            f'the guard would be vacuous for a kind: {built}'
+        )
         assert not offenders, offenders
 
     def test_the_dead_display_key_is_gone_everywhere(self):
@@ -304,13 +318,7 @@ class TestEveryGuiRunStarterSubscribesTheHandler:
                     return True
             return False
 
-        hits = [
-            rel
-            for rel, tree in iter_package_modules(('src/_lumascope/modules', 'ui'))
-            if _names_it(tree)
-        ]
-        if _names_it(parse_module('lumaviewpro.py')):
-            hits.append('lumaviewpro.py')
+        hits = [rel for rel, tree in production_modules() if _names_it(tree)]
         assert not hits, f'update_scope_display survives in {hits}'
 
     def test_the_writer_reads_no_context(self):

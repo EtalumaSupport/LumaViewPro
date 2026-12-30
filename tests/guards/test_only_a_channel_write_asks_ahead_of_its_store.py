@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import REPO_ROOT, tracked_files
+from tests.ast_seams import REPO_ROOT, gui_files, tracked_files
 
 _MEMBER = 'hold_channel_writing'
 _CALLERS = frozenset({'ScopeSession._write_channels', 'ScopeSession.set_setting'})
@@ -65,8 +65,7 @@ def test_the_walk_sees_a_call_an_alias_a_lambda_and_a_partial():
 
 
 def test_only_the_channel_writes_ask_ahead_of_their_store():
-    files = [REPO_ROOT / 'lumaviewpro.py']
-    files += [REPO_ROOT / rel for rel in tracked_files(('src', 'ui', 'tools'))]
+    files = [REPO_ROOT / rel for rel in [*tracked_files(('src', 'tools')), *gui_files()]]
     references = {
         f'{path.relative_to(REPO_ROOT)}:{line} {member}': member
         for path in files

@@ -15,7 +15,7 @@ The umbrellas (each class that names ``_Umbrella`` among its bases, such as
 Discovered, not listed: every class in ``src/_lumascope/lib/``,
 ``src/_lumascope/modules/``, ``src/_lumascope/drivers/`` and
 ``src/_lumascope/rest/`` whose bases reach a built-in exception. The
-simulator walker's two (``ui/``) never reach an API caller and are not read, and neither does the
+simulator walker's error (each window's ``walk.py``) never reaches an API caller and is not read, and neither is the
 simulated boards' MicroPython side (``src/_lumascope/drivers/sim_wire/mp/``), which runs
 in the board's own process and imports what only MicroPython has. One class
 is named outside the root: the Python-floor refusal (``OUTSIDE_THE_ROOT``).
@@ -41,7 +41,7 @@ from _lumascope.modules.exceptions import (
     Refusal,
     _Umbrella,
 )
-from tests.ast_seams import REPO_ROOT, MemberNames, module_name, tracked_files
+from tests.ast_seams import REPO_ROOT, MemberNames, gui_files, module_name, tracked_files
 
 KINDS = (Refusal, Notice, Quiet, Fault)
 _BUILTIN_EXCEPTIONS = {
@@ -198,12 +198,11 @@ def test_no_umbrella_can_be_raised():
 
 def _constructions(names):
     """``path:line`` of every call in production code to a class in ``names``, by its name."""
-    paths = [REPO_ROOT / 'lumaviewpro.py']
+    paths = [REPO_ROOT / rel for rel in gui_files()]
     for layer in (
         'src/_lumascope/modules',
         'src/_lumascope/drivers',
         'src/_lumascope/rest',
-        'ui',
         'src/_lumascope/lib',
         'tools',
     ):
@@ -402,15 +401,15 @@ def test_no_outcome_sets_a_title_per_instance():
 def test_no_production_call_passes_a_title_to_an_outcome():
     names = {cls.__name__ for cls in (*RAISABLE, *UMBRELLAS)}
     passing = []
-    for layer in ('src/_lumascope/modules', 'src/_lumascope/drivers', 'src/_lumascope/rest', 'ui'):
-        for path in [REPO_ROOT / rel for rel in tracked_files((layer,))]:
-            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
-                if (
-                    isinstance(node, ast.Call)
-                    and ast.unparse(node.func).split('.')[-1] in names
-                    and any(kw.arg == 'title' for kw in node.keywords)
-                ):
-                    passing.append(f'{path.relative_to(REPO_ROOT)}:{node.lineno}')
+    layers = ('src/_lumascope/modules', 'src/_lumascope/drivers', 'src/_lumascope/rest')
+    for path in [REPO_ROOT / rel for rel in (*tracked_files(layers), *gui_files())]:
+        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+            if (
+                isinstance(node, ast.Call)
+                and ast.unparse(node.func).split('.')[-1] in names
+                and any(kw.arg == 'title' for kw in node.keywords)
+            ):
+                passing.append(f'{path.relative_to(REPO_ROOT)}:{node.lineno}')
     assert passing == [], f'a title passed where an outcome is built: {passing}'
 
 

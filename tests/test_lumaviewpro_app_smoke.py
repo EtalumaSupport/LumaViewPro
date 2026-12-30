@@ -38,12 +38,15 @@ import sys
 import pytest
 
 
-# Files to scan for undefined names. Currently just lumaviewpro.py
-# because that's where the production startup-fail occurred. Add more
+# Files to scan for undefined names: lumaviewpro.py, where the
+# production startup-fail occurred, and the Qt window's entry with the
+# host its start runs in, the same work in that window. Add more
 # entry-point-style files here as further mechanical refactors land
 # in code paths not covered by direct unit tests.
 _SCAN_FILES = [
     'lumaviewpro.py',
+    'lumaviewpro_qt.py',
+    'qt/host.py',
 ]
 
 

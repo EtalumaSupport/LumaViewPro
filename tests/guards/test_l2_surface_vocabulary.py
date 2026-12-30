@@ -34,9 +34,7 @@ if the old name comes back, not a one-time sweep.
 
 import ast
 
-from tests.ast_seams import Packages, iter_package_modules
-
-PROD_PACKAGES = Packages({'src/_lumascope/modules', 'ui'})
+from tests.ast_seams import production_modules
 
 RETIRED = {
     'mA': 'illumination_ma',
@@ -142,7 +140,7 @@ def test_a_retired_type_is_caught_where_it_is_defined_or_imported():
 def test_no_retired_l2_spelling_in_production():
     hits = [
         (rel_path, line, name)
-        for rel_path, tree in iter_package_modules(PROD_PACKAGES)
+        for rel_path, tree in production_modules()
         for line, name in _retired_identifier_hits(tree)
     ]
     assert not hits, '\n'.join(

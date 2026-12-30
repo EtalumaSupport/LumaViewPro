@@ -24,7 +24,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from tests.ast_seams import REPO_ROOT
+from tests.ast_seams import REPO_ROOT, gui_files
 from tests.af_drives import park_z
 from tests.scope_fakes import (
     home_sim_scope,
@@ -1493,27 +1493,11 @@ class TestRule1_UiNoDriverReachThrough:
     NullBoard isinstance + is_connected().
 
     Catches the cluster (LV-14 was the last shader.py site; this prevents
-    reintroduction in any UI module).
+    reintroduction in any of the GUI's files).
     """
 
-    UI_FILES = (
-        'ui/shader.py',
-        'ui/scope_display.py',
-        'ui/main_display.py',
-        'ui/image_settings.py',
-        'ui/microscope_settings.py',
-        'ui/protocol_settings.py',
-        'ui/channel_control.py',
-        'ui/vertical_control.py',
-        'ui/zstack.py',
-        'ui/motion_settings.py',
-        'ui/post_processing.py',
-        'ui/file_dialogs.py',
-        'ui/composite_capture.py',
-    )
-
     def test_ui_does_not_reach_through_motion_driver(self):
-        for path in self.UI_FILES:
+        for path in gui_files():
             source = (REPO_ROOT / path).read_text(encoding='utf-8')
             assert 'scope._motion_driver.driver' not in source, (
                 f'{path} must not read scope._motion_driver.driver directly '
@@ -1521,7 +1505,7 @@ class TestRule1_UiNoDriverReachThrough:
             )
 
     def test_ui_does_not_reach_through_led_driver(self):
-        for path in self.UI_FILES:
+        for path in gui_files():
             source = (REPO_ROOT / path).read_text(encoding='utf-8')
             assert 'scope._led_driver.driver' not in source, (
                 f'{path} must not read scope._led_driver.driver directly '

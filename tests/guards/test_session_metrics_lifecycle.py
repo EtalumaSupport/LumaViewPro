@@ -14,9 +14,9 @@ none, so a start still queued when the close stops them starts nothing.
 Also here: the ctx.metrics_logger absence sweep. The retired
 AppContext mirror has no runtime guard (AppContext is a plain
 dataclass; nothing reds if future code recreates the field), so the
-sweep is the creep-back guard -- and it must include lumaviewpro.py
-explicitly, because the package walker only sees src/_lumascope/modules/ and ui/
-while the only realistic creep-back site is exactly lumaviewpro.py.
+sweep is the creep-back guard -- and it must include each window's entry
+script, beside its folder, because the only realistic creep-back site is a
+window's own start.
 """
 
 import ast
@@ -251,12 +251,10 @@ class TestCtxMirrorStaysRetired:
     def test_no_production_read_of_ctx_metrics_logger(self):
         """ctx.metrics_logger was a Rule-2 mirror of scope.metrics_logger
         that went stale at every reconnect; it is retired and must not
-        creep back. lumaviewpro.py is scanned explicitly -- the package
-        walker cannot see top-level files, and the retired readers
-        lived exactly there."""
+        creep back. The GUI's entry scripts are scanned with its folders:
+        the retired readers lived exactly there."""
         offenders = []
-
-        def scan(rel_path, tree):
+        for rel_path, tree in ast_seams.production_modules():
             for node in ast.walk(tree):
                 if not (isinstance(node, ast.Attribute) and node.attr == 'metrics_logger'):
                     continue
@@ -265,10 +263,6 @@ class TestCtxMirrorStaysRetired:
                 is_ctx_attr = isinstance(value, ast.Attribute) and value.attr == 'ctx'
                 if is_ctx or is_ctx_attr:
                     offenders.append(f'{rel_path}:{node.lineno}')
-
-        for rel_path, tree in ast_seams.iter_package_modules(('src/_lumascope/modules', 'ui')):
-            scan(rel_path, tree)
-        scan('lumaviewpro.py', ast_seams.parse_module('lumaviewpro.py'))
 
         assert not offenders, (
             'ctx.metrics_logger is a retired mirror of scope.metrics_logger '

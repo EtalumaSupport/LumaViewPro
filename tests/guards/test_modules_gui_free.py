@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""src/_lumascope/modules/ imports no GUI framework and no ui/ code.
+"""src/_lumascope/modules/ imports no GUI framework and no window's code.
 
-The layering rule is that src/_lumascope/modules/ sits below ui/, so a headless or REST
+The layering rule is that src/_lumascope/modules/ sits below the GUI, so a headless or REST
 caller can import any of it without a display. That held only by habit: the
 previous guard read source LINE BY LINE, skipped indented lines as "deferred
 imports", guessed at triple-quoted strings, and listed files with a
@@ -21,16 +21,16 @@ from __future__ import annotations
 from tests.ast_seams import imported_names, iter_package_modules
 
 # No exemption. The one file that held one -- the GUI's event subscriber --
-# now lives in ui/, where its widget writes belong. A ui/ import under
-# src/_lumascope/modules/ has no legitimate form: the work belongs in ui/, or the host
+# now lives in the window, where its widget writes belong. A window's import under
+# src/_lumascope/modules/ has no legitimate form: the work belongs in the window, or the host
 # injects what the lower layer needs.
 _UI_IMPORT_EXEMPT: frozenset[str] = frozenset()
 
 # No allowlist. A GUI-framework import in src/_lumascope/modules/ has no legitimate form:
-# the work either belongs in ui/, or it needs a scheduler injected by the
+# the work either belongs in the window, or it needs a scheduler injected by the
 # host. Enumerating exceptions here would re-admit exactly what the rule
 # forbids.
-_KIVY_IMPORT_EXEMPT: frozenset[str] = frozenset()
+_FRAMEWORK_IMPORT_EXEMPT: frozenset[str] = frozenset()
 
 
 def _violations(prefix: str, exempt: frozenset[str]) -> list[str]:
@@ -44,18 +44,22 @@ def _violations(prefix: str, exempt: frozenset[str]) -> list[str]:
     return found
 
 
-def test_modules_imports_no_kivy():
-    violations = _violations('kivy', _KIVY_IMPORT_EXEMPT)
+def test_modules_imports_no_gui_framework():
+    violations = [
+        hit
+        for framework in ('kivy', 'PySide6')
+        for hit in _violations(framework, _FRAMEWORK_IMPORT_EXEMPT)
+    ]
     assert not violations, (
         'src/_lumascope/modules/ must import no GUI framework -- a headless or REST caller '
         'imports these:\n  ' + '\n  '.join(violations)
     )
 
 
-def test_modules_imports_no_ui():
-    violations = _violations('ui', _UI_IMPORT_EXEMPT)
+def test_modules_imports_no_window():
+    violations = [hit for window in ('ui', 'qt') for hit in _violations(window, _UI_IMPORT_EXEMPT)]
     assert not violations, (
-        'src/_lumascope/modules/ sits below ui/ and must not import it:\n  '
+        'src/_lumascope/modules/ sits below the GUI and must not import it:\n  '
         + '\n  '.join(violations)
     )
 
@@ -82,6 +86,6 @@ def test_the_exemption_is_real():
     for rel_path, tree in iter_package_modules(('src/_lumascope/modules',)):
         if rel_path not in _UI_IMPORT_EXEMPT:
             continue
-        assert any(name == 'ui' or name.startswith('ui.') for _, name in imported_names(tree)), (
-            f'{rel_path} is exempt from the ui/ ban but imports no ui/ module'
+        assert any(name.split('.')[0] in ('ui', 'qt') for _, name in imported_names(tree)), (
+            f"{rel_path} is exempt from the ban on the window's code but imports none of it"
         )

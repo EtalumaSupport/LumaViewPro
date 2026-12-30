@@ -165,11 +165,18 @@ def test_steps_that_are_not_a_finite_number_are_refused_and_nothing_moves(turret
 
 
 def test_every_gui_jog_hands_the_gesture_to_the_api_and_sizes_nothing():
-    """The buttons and scroll-to-focus call ``jog``; none reads the step, so none orders the refusals."""
+    """The buttons and scroll-to-focus of each window call ``jog``; none reads the step, so none orders the refusals.
+
+    The Qt window's ``jog`` is one routine for all of them, so it is held too:
+    it hands the gesture to ``start_jog``.
+    """
     callers = (
         ('ui/vertical_control.py', 'VerticalControl', '_z_jog'),
         ('ui/motion_settings.py', 'XYStageControl', '_xy_jog'),
         ('ui/shader.py', 'ShaderViewer', '_flush_scroll_z'),
+        ('qt/panels/motion.py', 'MotionPanel', '_jog'),
+        ('qt/live_view.py', 'LiveView', '_flush_scroll_z'),
+        ('qt/gestures.py', None, 'jog'),
     )
     wrong = []
     for rel_path, class_name, method in callers:
@@ -180,6 +187,7 @@ def test_every_gui_jog_hands_the_gesture_to_the_api_and_sizes_nothing():
             for node in ast.walk(fn)
             if isinstance(node, ast.Call)
         }
-        if 'jog' not in calls or 'jog_step_um' in calls:
+        handed_to = 'start_jog' if method == 'jog' else 'jog'
+        if handed_to not in calls or 'jog_step_um' in calls:
             wrong.append(f'{rel_path}::{method}')
     assert wrong == []

@@ -11,12 +11,10 @@ calls are about the repository, not the running build.
 
 import ast
 
-from tests.ast_seams import Packages, iter_package_modules, parse_module
+from tests.ast_seams import Packages, iter_package_modules, parse_module, production_modules
 
-_PACKAGES = Packages(
-    {'src/_lumascope/modules', 'ui', 'src/_lumascope/drivers', 'src/_lumascope/lib'}
-)
-_ROOT_MODULES = ('lumaviewpro.py', 'src/_lumascope/lvp_logger.py')
+_PACKAGES = Packages({'src/_lumascope/drivers', 'src/_lumascope/lib'})
+_LOGGER = 'src/_lumascope/lvp_logger.py'
 
 
 def _rev_parse_sites():
@@ -25,8 +23,8 @@ def _rev_parse_sites():
     A constant, so both shapes the code has used are seen: a command list
     literal, and an argument handed to a helper that builds the list.
     """
-    modules = list(iter_package_modules(_PACKAGES))
-    modules += [(path, parse_module(path)) for path in _ROOT_MODULES]
+    modules = [*production_modules(), *iter_package_modules(_PACKAGES)]
+    modules.append((_LOGGER, parse_module(_LOGGER)))
     sites = []
     for path, tree in modules:
         for function in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:

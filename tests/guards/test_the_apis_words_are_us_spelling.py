@@ -6,7 +6,7 @@ caller who writes ``catalog`` from the guide meets ``catalogue`` nowhere.
 British spellings reached four published names and about 260 reference
 words before they were renamed, with no check to stop the next one.
 
-Read: every name LVP defines in ``src/`` and ``ui/`` (a function, class,
+Read: every name LVP defines in ``src/`` and the GUI (a function, class,
 argument, assigned name or attribute, an import's alias) and every string
 there, docstrings included; the ``.kv`` files' lines; the guide, the
 plugin tutorial, ``docs/api-guide.md`` and the examples. A comment
@@ -26,7 +26,7 @@ inflections; a word is judged by each part of an identifier
 import ast
 import re
 
-from tests.ast_seams import REPO_ROOT, Packages, Words, tracked_files
+from tests.ast_seams import REPO_ROOT, Words, gui_files, tracked_files
 
 # The family read in every tracked file, not only in the API's words.
 _CENTER_FAMILY = 'centre centres centred centring recentre recentres recentred recentring'
@@ -72,7 +72,6 @@ _NOT_OURS = Words(
     }
 )
 
-_CODE_FOLDERS = Packages({'src', 'ui'})
 _PY_EXAMPLES = 'docs/api_examples'
 _DOCS = ('docs/guide/**/*.md', 'docs/plugin-tutorial.md', 'docs/api-guide.md')
 
@@ -120,7 +119,7 @@ def _read_lines(rel_path):
 
 
 def _texts():
-    for rel_path in tracked_files(_CODE_FOLDERS) + tracked_files([_PY_EXAMPLES]):
+    for rel_path in [*tracked_files(('src', _PY_EXAMPLES)), *gui_files()]:
         tree = ast.parse((REPO_ROOT / rel_path).read_text(encoding='utf-8'))
         for lineno, text in _defined_names_and_strings(tree):
             yield rel_path, lineno, text
@@ -128,7 +127,7 @@ def _texts():
     missing = [pattern for pattern, paths in docs.items() if not paths]
     assert not missing, f'a reference document the guard reads is not in the tree: {missing}'
     lines_read = (
-        tracked_files(_CODE_FOLDERS, pattern='**/*.kv')
+        tracked_files(pattern='**/*.kv')
         + tracked_files([_PY_EXAMPLES], pattern='**/*.sh')
         + [path for paths in docs.values() for path in paths]
     )

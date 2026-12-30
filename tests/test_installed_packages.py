@@ -206,19 +206,24 @@ def test_an_installed_build_is_not_judged(tmp_path):
 
 # A stand-in by design: tkinter is made unimportable in the child, as on a
 # Python built without it, so no window opens on the host running the suite.
-# The entry's folder goes first on the path, as `python lumaviewpro.py` puts it.
-_GUI_ENTRY = (
-    'import runpy, sys\n'
-    "sys.modules['tkinter'] = None\n"
-    f'sys.path.insert(0, {str(REPO)!r})\n'
-    '{before}'
-    f'sys.argv = [{str(REPO / "lumaviewpro.py")!r}]\n'
-    f'runpy.run_path({str(REPO / "lumaviewpro.py")!r}, run_name="__main__")\n'
-)
+# The entry's folder goes first on the path, as `python <the entry>` puts it.
+def _gui_entry(entry: str, before: str = '') -> str:
+    return (
+        'import runpy, sys\n'
+        "sys.modules['tkinter'] = None\n"
+        f'sys.path.insert(0, {str(REPO)!r})\n'
+        f'{before}'
+        f'sys.argv = [{str(REPO / entry)!r}]\n'
+        f'runpy.run_path({str(REPO / entry)!r}, run_name="__main__")\n'
+    )
 
 
-def test_the_gui_entry_shows_the_refusal_and_exits_1(tmp_path):
-    done = _child(tmp_path, _GUI_ENTRY.format(before=''))
+_EACH_GUI_ENTRY = pytest.mark.parametrize('entry', ['lumaviewpro.py', 'lumaviewpro_qt.py'])
+
+
+@_EACH_GUI_ENTRY
+def test_the_gui_entry_shows_the_refusal_and_exits_1(tmp_path, entry):
+    done = _child(tmp_path, _gui_entry(entry))
 
     assert done.returncode == 1
     assert done.stderr.startswith('ERROR: LumaViewPro cannot start'), done.stderr
@@ -229,10 +234,11 @@ def test_the_gui_entry_shows_the_refusal_and_exits_1(tmp_path):
     assert 'Traceback' not in done.stderr
 
 
-def test_the_gui_entry_lets_any_other_first_import_failure_go_up_unchanged(tmp_path):
+@_EACH_GUI_ENTRY
+def test_the_gui_entry_lets_any_other_first_import_failure_go_up_unchanged(tmp_path, entry):
     # None makes the API's first module fail to import after the judge passes.
     before = "sys.modules['_lumascope.modules.wall_time'] = None\n"
-    done = _child(tmp_path, _GUI_ENTRY.format(before=before), stand_in=False)
+    done = _child(tmp_path, _gui_entry(entry, before), stand_in=False)
 
     assert done.returncode == 1
     assert done.stderr.startswith('Traceback'), done.stderr

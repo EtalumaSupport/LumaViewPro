@@ -15,7 +15,7 @@ import sys
 from typing import ClassVar
 
 from tests import ratchets as _ratchets
-from tests.ast_seams import REPO_ROOT, MemberNames, Packages, tracked_files
+from tests.ast_seams import REPO_ROOT, MemberNames, Packages, gui_files, tracked_files
 
 
 def _list_py_files(subdir):
@@ -186,18 +186,18 @@ class TestTinyFileConsolidation:
 # there and the GUI renders API state, so the GUI stays replaceable and
 # REST/headless callers get identical behaviour for free. The migration
 # that moves existing logic down is in progress; nothing stopped NEW logic
-# from landing in ui/ meanwhile. Two mechanical proxies for logic in the
+# from landing in the GUI meanwhile. Two mechanical proxies for logic in the
 # GUI, each pinned by site at introduction:
 #
-#   1. `ui/` importing `modules.*` directly (the architecture rule routes
+#   1. the GUI importing `modules.*` directly (the architecture rule routes
 #      the GUI to orchestration through the Session layer). Counted per
 #      file, deferred imports included -- an import inside a method is the
 #      commonest shape of GUI-owned logic.
-#   2. `ui/` reaching a private attribute or `_impl` method on the scope
+#   2. the GUI reaching a private attribute or `_impl` method on the scope
 #      (`ctx.scope.motion._home_turret_impl`, `scope.imaging
 #      ._set_frame_size_impl`): the GUI calling past the API surface into
 #      its internals, which is a decision the API should expose instead.
-#   3. an `except` handler in `ui/`: the GUI catching an outcome and
+#   3. an `except` handler in the GUI: an outcome caught there, and the GUI
 #      deciding what it means (which log level, which popup, which
 #      sentence, whether to retry). Four commits in one fortnight each
 #      added one that chose warning against error for a typed refusal,
@@ -224,14 +224,15 @@ class TestTinyFileConsolidation:
 # 145 -> 160 while orchestration went 16 -> 0 and widget reads 30 -> 5.
 # History for any tree: `tools/ratchet_history.py`.
 #
-# None of these proxies sees a decision written in ui/ against widget state
+# None of these proxies sees a decision written in the GUI against widget state
 # and the public scope API alone; that class is caught at review, not here.
 
 import ast as _ast
 
 
 def _ui_source_files():
-    return _list_py_files('ui')
+    """The files in each window's folder, its entry script left out."""
+    return [os.path.join(REPO_ROOT, rel) for rel in gui_files() if '/' in rel]
 
 
 def _relpath(path):
@@ -240,7 +241,7 @@ def _relpath(path):
 
 # The answerer layer: the module that answers questions about the
 # instrument and its configuration below the API. Every call into it from
-# ui/ is a question the GUI answers below the API, and retiring one is the
+# the GUI is a question the GUI answers below the API, and retiring one is the
 # unit of migration work -- route the caller at its `ScopeSession` member
 # and the call site goes away.
 _ANSWERER_MODULES = Packages({'config_helpers'}, under='src/_lumascope/modules')
@@ -255,6 +256,9 @@ def _ui_answerer_call_counts():
     (`from _lumascope.modules.config_ui_getters import get_x` then `get_x()`) fell
     97 -> 70: a census of attribute calls alone would report a fourfold
     regression where the total in fact fell 103 -> 94.
+
+    A call of a class (a name in CapWords) builds a record and asks nothing,
+    so it is not counted.
     """
     counts = {}
     for path in _gui_source_files():
@@ -279,7 +283,10 @@ def _ui_answerer_call_counts():
                 and func.value.id in _ANSWERER_MODULES
             )
             imported_name_form = isinstance(func, _ast.Name) and func.id in imported
-            if attribute_form or imported_name_form:
+            if not (attribute_form or imported_name_form):
+                continue
+            called = func.attr if attribute_form else func.id
+            if not called.lstrip('_')[:1].isupper():
                 n += 1
         if n:
             counts[_relpath(path)] = n
@@ -331,7 +338,7 @@ def _private_reaches_in_source(source, label):
 
 
 def _ui_private_reach_counts():
-    """{('ui/<file>.py', '_private_name'): count} -- the GUI's reaches into an
+    """{('<gui file>', '_private_name'): count} -- the GUI's reaches into an
     API private. The rule is `_private_reaches_in_source`."""
     counts = {}
     for path in _ui_source_files():
@@ -373,7 +380,7 @@ def _except_handlers_in_source(source, relpath):
 
 def _ui_except_counts():
     """{('<gui file>', '<type names>'): count} -- the GUI's `except`
-    handlers, the startup window's beside ui/, each a place the GUI catches
+    handlers, the startup window's beside the windows' own, each a place the GUI catches
     an outcome and decides what it means. The rule is
     `_except_handlers_in_source`."""
     counts = {}
@@ -425,6 +432,13 @@ _UI_PRIVATE_REACH_PIN = {
 # at 44f98226 from the tree, 151 handlers in 46 cells.
 _UI_EXCEPT_PIN = {
     ('ui/advanced_settings.py', 'TypeError, ValueError'): 0,
+    # The one reader of a typed number: an entry that is no number is None,
+    # and its owner puts the box back.
+    ('qt/commit_box.py', 'ValueError'): 1,
+    # The walk driver's own two: its stop, as the Kivy driver's below, and a
+    # defect of the driver's, which ends the walk and is raised again.
+    ('qt/walk.py', 'Refusal, WalkStepError'): 1,
+    ('qt/walk.py', 'Exception'): 1,
     ('ui/file_dialogs.py', 'Exception'): 1,
     ('ui/histogram.py', 'AttributeError, KeyError'): 0,
     ('ui/image_settings.py', 'Exception'): 0,
@@ -472,8 +486,7 @@ _UI_EXCEPT_PIN = {
 # reason a headless session cannot run the same step. This catches the
 # settings-to-scope bring-up that the import and private-reach pins cannot:
 # it reaches the scope through PUBLIC members with imports the file keeps
-# for other uses. lumaviewpro.py is the GUI's entry point and is counted
-# with ui/.
+# for other uses. Each window's entry script is counted with its folder.
 _ORCHESTRATION_MEMBERS = MemberNames(
     (
         'src/_lumascope/modules/lumascope_api/_lumascope.py',
@@ -507,7 +520,7 @@ _ORCHESTRATION_CONSTRUCTORS = MemberNames(
 
 
 def _gui_source_files():
-    return [*_ui_source_files(), os.path.join(REPO_ROOT, 'lumaviewpro.py')]
+    return [os.path.join(REPO_ROOT, rel) for rel in gui_files()]
 
 
 def _attribute_chain(node):
@@ -671,7 +684,7 @@ def _ratchet_report(name, pin, actual, what, remedy=_GUI_REMEDY):
 
 
 class TestGuiIsDisplayOnly:
-    """Rule 2's migration ratchet: logic in ui/ does not grow, and the pin
+    """Rule 2's migration ratchet: logic in the GUI does not grow, and the pin
     tracks every drop."""
 
     def test_ui_answerer_calls_match_the_pin(self):
@@ -686,7 +699,7 @@ class TestGuiIsDisplayOnly:
 
     def test_ui_private_reaches_match_the_pin(self):
         report = _ratchet_report(
-            'GUI: private API reaches from ui/',
+            'GUI: private API reaches',
             _UI_PRIVATE_REACH_PIN,
             _ui_private_reach_counts(),
             'private reaches',
@@ -695,7 +708,7 @@ class TestGuiIsDisplayOnly:
 
     def test_ui_except_handlers_match_the_pin(self):
         report = _ratchet_report(
-            'GUI: except handlers in ui/ and startup_window.py',
+            'GUI: except handlers in the GUI and startup_window.py',
             _UI_EXCEPT_PIN,
             _ui_except_counts(),
             'except handlers',

@@ -12,7 +12,7 @@ import threading
 
 import pytest
 
-from tests.ast_seams import iter_package_modules
+from tests.ast_seams import gui_modules
 from tests.test_a_late_write_records_its_frame import _protocol, _step
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
 
@@ -174,14 +174,14 @@ _ENGINE_RUN_MEMBERS = {
 
 
 def test_the_gui_asks_its_runs_through_their_operations():
-    """No ui/ file asks the engine about a run, or stops one through it.
+    """No file of the GUI asks the engine about a run, or stops one through it.
 
     The GUI holds the operation each start returned; every question about
     that run and its Stop go through it. force_reset, app close's stop of
     whatever is live, holds no run and stays the engine's.
     """
     offenders = []
-    for rel_path, tree in iter_package_modules(('ui',)):
+    for rel_path, tree in gui_modules():
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
                 continue

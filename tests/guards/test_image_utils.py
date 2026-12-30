@@ -13,7 +13,7 @@ import numpy as np
 
 import _lumascope.modules.image_utils as image_utils
 from _lumascope.modules.image_utils import convert_12bit_to_8bit
-from tests.ast_seams import REPO_ROOT, tracked_files
+from tests.ast_seams import REPO_ROOT, gui_files, tracked_files
 from tests.stock_channels import LED0
 
 
@@ -186,8 +186,8 @@ class TestTiffSuffixSingleSource:
 
     @staticmethod
     def _production_files():
-        files = [REPO_ROOT / 'lumaviewpro.py']
-        for sub in ('src/_lumascope/modules', 'ui', 'src/_lumascope/drivers'):
+        files = [REPO_ROOT / rel for rel in gui_files()]
+        for sub in ('src/_lumascope/modules', 'src/_lumascope/drivers'):
             files.extend([REPO_ROOT / rel for rel in tracked_files((sub,))])
         return REPO_ROOT, files
 

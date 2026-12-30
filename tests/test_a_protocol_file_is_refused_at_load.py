@@ -23,7 +23,7 @@ import dataclasses
 
 import pytest
 
-from tests.ast_seams import find_def, iter_package_modules, parse_module
+from tests.ast_seams import gui_modules, parse_module, production_modules, walk_defs
 
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from tests.test_protocol_execution import (  # noqa: F401 -- pytest fixtures
@@ -83,8 +83,14 @@ class TestTheGuiNoLongerKeepsItsOwnCopy:
         run refused. Pinned by absence because a re-added copy would pass
         every behavioural test while the divergence came back.
         """
-        assert find_def('ui/protocol_settings.py', '_validate_objectives_in_protocol') is None, (
-            'the GUI is holding its own version of the admissibility rule again'
+        copies = [
+            f'{rel_path}: {qualname}'
+            for rel_path, tree in gui_modules()
+            for qualname, _fn in walk_defs(tree.body)
+            if qualname.rsplit('.', 1)[-1] == '_validate_objectives_in_protocol'
+        ]
+        assert copies == [], (
+            f'the GUI is holding its own version of the admissibility rule again: {copies}'
         )
 
     @pytest.mark.slow
@@ -98,7 +104,7 @@ class TestTheGuiNoLongerKeepsItsOwnCopy:
         one character, and only one of them is the dead one.
         """
         offenders = []
-        for rel_path, tree in iter_package_modules(('src/_lumascope/modules', 'ui')):
+        for rel_path, tree in production_modules():
             for node in ast.walk(tree):
                 if not (isinstance(node, ast.Attribute) and node.attr == 'protocol'):
                     continue

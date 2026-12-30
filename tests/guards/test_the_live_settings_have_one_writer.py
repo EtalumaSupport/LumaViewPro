@@ -5,8 +5,8 @@
 path that is not a setting, a value of the wrong kind or range, and a
 setting that has its own Session member. A write into the dict itself takes
 none of those checks and no lock, and is the door a REST caller does not
-have. This walk over the GUI, the startup module, the built-in plugins and
-the tools finds every subscript store, augmented assignment, delete and
+have. This walk over the GUI (``gui_files``), the built-in plugins and the
+tools finds every subscript store, augmented assignment, delete and
 mutating call whose target is the live settings -- reached as ``settings``,
 ``<x>.settings``, or a local bound from one of those in the same function.
 
@@ -21,6 +21,7 @@ import ast
 
 from tests.ast_seams import (
     Words,
+    gui_modules,
     iter_package_modules,
     parse_module,
     settings_store_aliases,
@@ -63,8 +64,8 @@ def _direct_writes(fn: ast.AST) -> set[int]:
 
 
 def _guarded_modules():
-    yield from iter_package_modules(('ui', 'src/_lumascope/modules/plugins', 'tools'))
-    yield 'lumaviewpro.py', parse_module('lumaviewpro.py')
+    yield from gui_modules()
+    yield from iter_package_modules(('src/_lumascope/modules/plugins', 'tools'))
 
 
 def _direct_write_counts() -> dict[tuple[str, str], int]:

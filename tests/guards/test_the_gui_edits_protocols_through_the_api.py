@@ -9,7 +9,7 @@ around it. The architecture ratchets do not see these: the ``Protocol`` is a
 public object, so a call on it is neither a private reach nor an import, and
 two such calls stopped working for a fortnight without a test noticing.
 
-Counted per file and member, from ``ui/`` and ``lumaviewpro.py``:
+Counted per file and member, over every file of the GUI:
 
 * a call of a ``Protocol`` writer's name on any receiver but ``self`` or the
   API -- the GUI holds its protocols under several names
@@ -30,7 +30,7 @@ new member fails here until someone decides which it is.
 import ast
 
 from tests import ratchets as _ratchets
-from tests.ast_seams import MemberNames, Words, iter_package_modules, parse_module
+from tests.ast_seams import MemberNames, Words, gui_modules, parse_module
 
 # Public members of Protocol that change the protocol.
 WRITERS = MemberNames(
@@ -154,10 +154,8 @@ def _edits_in(tree: ast.Module) -> dict[str, int]:
 
 
 def _gui_protocol_edit_counts() -> dict[tuple[str, str], int]:
-    modules = list(iter_package_modules(('ui',)))
-    modules.append(('lumaviewpro.py', parse_module('lumaviewpro.py')))
     counts = {}
-    for path, tree in modules:
+    for path, tree in gui_modules():
         for member, n in _edits_in(tree).items():
             counts[(path, member)] = n
     return counts

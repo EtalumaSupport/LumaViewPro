@@ -470,10 +470,11 @@ class TestOneTargetComputation:
         }, callers
 
     def test_the_gui_navigation_moves_no_axis_itself(self):
-        called = self._called_attrs(parse_module('ui/step_navigation.py'))
-        assert not called & {'start_move_xy', 'start_move_z', 'move_turret', *self._OWN}, (
-            'ui/step_navigation.py composes a step move itself: ' + ', '.join(sorted(called))
-        )
+        for path in ('ui/step_navigation.py', 'qt/panels/protocol.py'):
+            called = self._called_attrs(parse_module(path))
+            assert not called & {'start_move_xy', 'start_move_z', 'move_turret', *self._OWN}, (
+                f'{path} composes a step move itself: ' + ', '.join(sorted(called))
+            )
 
 
 class TestTheStepIntoItsLayer:

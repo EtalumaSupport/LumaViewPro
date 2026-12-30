@@ -10,9 +10,7 @@ it drifts the day the Session's changes, and REST never sees it.
 
 import ast
 
-from tests.ast_seams import MemberNames, parse_module
-
-GUI_MODULES = ('lumaviewpro.py', 'ui/step_navigation.py', 'ui/vertical_control.py')
+from tests.ast_seams import MemberNames, gui_files, parse_module
 
 # What the Session already answers, read below it.
 BELOW_THE_SESSION = MemberNames(
@@ -36,7 +34,7 @@ def _reads_below_the_session(rel_path: str) -> list[str]:
 
 
 def test_the_gui_reads_run_state_from_the_session():
-    below = [hit for path in GUI_MODULES for hit in _reads_below_the_session(path)]
+    below = [hit for path in gui_files() for hit in _reads_below_the_session(path)]
     assert not below, 'the GUI reads run state below the Session: ' + ', '.join(below)
 
 

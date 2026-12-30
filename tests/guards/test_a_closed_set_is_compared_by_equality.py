@@ -9,18 +9,20 @@ from a file, holds the string. ``'lit' == LedState.LIT`` holds and
 member answers False for the very value it names, silently. A snapshot
 built with the plain word once restored no LED for exactly that reason.
 
-The walk is over ``src/_lumascope/modules/``, ``ui/`` and ``src/_lumascope/rest/``: every comparison by
+The walk is over ``src/_lumascope/modules/``, ``src/_lumascope/rest/`` and the GUI: every comparison by
 ``is`` or ``is not`` whose side is a member of a ``StrEnum`` defined there,
-by class or by the functional form.
+by class or by the functional form. A name the module's own class takes for
+something else (the Kivy window's ``_Phase``, a plain ``Enum``) is that
+class there, not the set defined elsewhere.
 """
 
 from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import Packages, iter_package_modules
+from tests.ast_seams import Packages, gui_modules, iter_package_modules
 
-_PACKAGES = Packages({'src/_lumascope/modules', 'ui', 'src/_lumascope/rest'})
+_PACKAGES = Packages({'src/_lumascope/modules', 'src/_lumascope/rest'})
 
 
 def _is_str_enum(base: ast.expr) -> bool:
@@ -44,8 +46,16 @@ def _str_enum_names(trees) -> set[str]:
     return names
 
 
+def _own_classes_of_another_kind(tree: ast.AST) -> set[str]:
+    return {
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef) and not any(_is_str_enum(b) for b in node.bases)
+    }
+
+
 def _identity_comparisons(trees, names: set[str]) -> list[str]:
-    def member(side: ast.expr) -> bool:
+    def member(side: ast.expr, names: set[str]) -> bool:
         if not isinstance(side, ast.Attribute):
             return False
         owner = side.value
@@ -55,20 +65,21 @@ def _identity_comparisons(trees, names: set[str]) -> list[str]:
 
     found = []
     for path, tree in trees:
+        sets = names - _own_classes_of_another_kind(tree)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Compare):
                 continue
             sides = [node.left, *node.comparators]
             for index, op in enumerate(node.ops):
                 if isinstance(op, ast.Is | ast.IsNot) and (
-                    member(sides[index]) or member(sides[index + 1])
+                    member(sides[index], sets) or member(sides[index + 1], sets)
                 ):
                     found.append(f'{path}:{node.lineno}: {ast.unparse(node)}')
     return sorted(found)
 
 
 def test_no_closed_set_member_is_compared_by_identity():
-    trees = list(iter_package_modules(sorted(_PACKAGES)))
+    trees = [*iter_package_modules(sorted(_PACKAGES)), *gui_modules()]
     names = _str_enum_names(trees)
     assert 'LedState' in names, 'the walk no longer finds the string enums'
     found = _identity_comparisons(trees, names)

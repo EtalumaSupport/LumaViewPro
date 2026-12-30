@@ -8,13 +8,13 @@ on; and a capture asked between two of them took the new X at the old Y.
 A several-axis gesture is an API member that asks about its axes once and
 opens ``MotionAPI.one_command`` itself (``start_move_to_plate``,
 ``start_center_on``, ``start_go_to_bookmark``), so REST and the SDK move
-the same way. This holds the GUI to it: no function or lambda in ``ui/``
+the same way. This holds the GUI to it: no function or lambda of the GUI
 calls an X and Y move member, or more than one move member.
 """
 
 import ast
 
-from tests.ast_seams import MemberNames, iter_package_modules
+from tests.ast_seams import MemberNames, gui_modules
 
 _XY_MOVES = MemberNames(
     'src/_lumascope/modules/lumascope_api/motion.py',
@@ -83,7 +83,7 @@ def test_the_scan_sees_a_lambda_and_a_def():
 
 
 def test_no_gui_callable_composes_a_several_axis_move():
-    offenders = [hit for rel, tree in iter_package_modules(['ui']) for hit in _offenders(tree, rel)]
+    offenders = [hit for rel, tree in gui_modules() for hit in _offenders(tree, rel)]
 
     assert offenders == [], (
         'these move X and Y, or several axes, from the GUI; a several-axis gesture is an '

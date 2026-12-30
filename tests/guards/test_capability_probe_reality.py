@@ -62,12 +62,12 @@ from dataclasses import dataclass
 
 import pytest
 
-from tests.ast_seams import Packages, Words, iter_package_modules
+from tests.ast_seams import Packages, Words, gui_modules, iter_package_modules
 from tests.scope_fakes import build_scope
 
-# Packages that hold callers of the scope API. `src/_lumascope/drivers/` is excluded on
+# Packages that hold callers of the scope API, read beside the GUI. `src/_lumascope/drivers/` is excluded on
 # purpose: it sits BELOW the API and never holds a scope reference.
-SCANNED_PACKAGES = Packages({'src/_lumascope/modules', 'ui'})
+SCANNED_PACKAGES = Packages({'src/_lumascope/modules'})
 
 # Receiver expressions denoting the Lumascope object. Matched on the
 # FINAL attribute so dotted chains are covered without enumerating them
@@ -141,9 +141,9 @@ def _probe_sites_in(rel_path, tree):
         )
 
 
-def iter_probe_sites(packages=SCANNED_PACKAGES):
-    """Yield every literal-name capability probe under `packages`."""
-    for rel_path, tree in iter_package_modules(packages):
+def iter_probe_sites():
+    """Yield every literal-name capability probe under `SCANNED_PACKAGES` and in the GUI."""
+    for rel_path, tree in (*iter_package_modules(SCANNED_PACKAGES), *gui_modules()):
         yield from _probe_sites_in(rel_path, tree)
 
 

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import REPO_ROOT, MemberNames, tracked_files
+from tests.ast_seams import REPO_ROOT, MemberNames, gui_files, tracked_files
 
 _WRITE_BODIES = MemberNames(
     'src/_lumascope/modules/lumascope_api/camera.py',
@@ -96,10 +96,12 @@ def test_every_camera_write_keeps_the_held_channel_true():
 
 
 def test_no_module_outside_the_camera_reaches_a_camera_write_body():
-    files = [REPO_ROOT / 'lumaviewpro.py']
-    files += [
+    files = [
         REPO_ROOT / rel
-        for rel in tracked_files(('src/_lumascope/modules', 'ui', 'src/_lumascope/rest'))
+        for rel in [
+            *gui_files(),
+            *tracked_files(('src/_lumascope/modules', 'src/_lumascope/rest')),
+        ]
     ]
     offenders = [
         f'{path.relative_to(REPO_ROOT)}:{line} {body}'

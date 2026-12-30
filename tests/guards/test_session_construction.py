@@ -291,36 +291,46 @@ def _calls(node):
 
 
 class TestTheGuiTakesTheFactory:
-    def test_lumaviewpro_constructs_no_session_directly(self):
+    # Each window's bring-up: its file, its application, and the start of it.
+    _BRING_UPS = (
+        ('lumaviewpro.py', 'LumaViewProApp', '_start_bring_up'),
+        ('qt/host.py', 'QtHost', '_start_bring_up'),
+    )
+
+    def test_no_window_constructs_a_session_directly(self):
         # The ratchet cannot see this: a call through the factory is an
         # attribute call, so the scanner's constructor count reads zero
-        # either way. This is the exit criterion for the direct call. The
-        # GUI's session is composed through the start form, in
-        # _start_bring_up; no part of the app constructs one itself.
+        # either way. This is the exit criterion for the direct call. A
+        # window's session is composed through the start form, in its
+        # _start_bring_up; no part of the GUI constructs one itself.
         direct = [
-            c.lineno
-            for c in _calls(ast_seams.parse_module('lumaviewpro.py'))
+            f'{rel}:{c.lineno}'
+            for rel, tree in ast_seams.gui_modules()
+            for c in _calls(tree)
             if isinstance(c.func, ast.Name) and c.func.id == 'ScopeSession'
         ]
-        assert direct == [], f'lumaviewpro.py constructs ScopeSession( directly at {direct}'
-        bring_up = ast_seams.find_def(
-            'lumaviewpro.py', '_start_bring_up', class_name='LumaViewProApp'
-        )
-        assert bring_up is not None
-        factory = [
-            c
-            for c in _calls(bring_up)
-            if isinstance(c.func, ast.Attribute)
-            and c.func.attr == 'start_window_bring_up'
-            and isinstance(c.func.value, ast.Name)
-            and c.func.value.id == 'ScopeSession'
-        ]
-        assert len(factory) == 1, 'the bring-up composes the session through the one factory'
-        passed = {kw.arg for kw in factory[0].keywords}
-        # The engineering mode is left to the start, which takes it from the
-        # installation's settings it reads.
-        named = set(HOST_INJECTIONS) - {'engineering_mode'}
-        assert named <= passed, f'the host passes every injection by name; missing {named - passed}'
+        assert direct == [], f'the GUI constructs ScopeSession( directly at {direct}'
+        for rel, application, start in self._BRING_UPS:
+            bring_up = ast_seams.find_def(rel, start, class_name=application)
+            assert bring_up is not None, f'{rel} has no {application}.{start}'
+            factory = [
+                c
+                for c in _calls(bring_up)
+                if isinstance(c.func, ast.Attribute)
+                and c.func.attr == 'start_window_bring_up'
+                and isinstance(c.func.value, ast.Name)
+                and c.func.value.id == 'ScopeSession'
+            ]
+            assert len(factory) == 1, (
+                f'{rel}: the bring-up composes the session through the one factory'
+            )
+            passed = {kw.arg for kw in factory[0].keywords}
+            # The engineering mode is left to the start, which takes it from the
+            # installation's settings it reads.
+            named = set(HOST_INJECTIONS) - {'engineering_mode'}
+            assert named <= passed, (
+                f'{rel}: the host passes every injection by name; missing {named - passed}'
+            )
 
     def test_the_executor_registry_reaches_no_app_context(self):
         tree = ast_seams.parse_module('src/_lumascope/modules/executor_registry.py')

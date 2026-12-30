@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import REPO_ROOT, tracked_files
+from tests.ast_seams import REPO_ROOT, gui_files, tracked_files
 
 _RECORD = '_ChannelWriting'
 _BUILDER = ('src/_lumascope/modules/scope_session.py', '_channel_writing')
@@ -57,7 +57,7 @@ def _offenders(files) -> tuple[list[tuple[str, str | None]], list[str]]:
 
 
 def test_only_channel_writing_builds_what_a_channel_write_stores():
-    rels = ['lumaviewpro.py', *tracked_files(('src', 'ui', 'tools'))]
+    rels = [*gui_files(), *tracked_files(('src', 'tools'))]
     files = [(rel, (REPO_ROOT / rel).read_text()) for rel in rels]
     built, offenders = _offenders(files)
     assert _BUILDER in built, 'the walk did not find the one builder: it is not reading it'

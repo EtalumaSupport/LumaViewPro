@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from _lumascope.lib import profile_trace
-from tests.ast_seams import iter_package_modules
+from tests.ast_seams import iter_package_modules, production_modules
 
 
 @pytest.fixture(autouse=True)
@@ -269,6 +269,12 @@ def _imports_profile_trace(node):
     return False
 
 
+def _traced_modules():
+    """Every module that may trace: the API's, its drivers and library, and the GUI's."""
+    yield from iter_package_modules(('src/_lumascope/drivers', 'src/_lumascope/lib'))
+    yield from production_modules()
+
+
 class TestProfileTraceImportIsUnconditional:
     """No consumer may wrap its profile_trace import in a swallowing guard.
 
@@ -283,9 +289,7 @@ class TestProfileTraceImportIsUnconditional:
 
     def test_no_consumer_guards_the_import(self):
         offenders = []
-        for rel_path, tree in iter_package_modules(
-            ['src/_lumascope/drivers', 'src/_lumascope/lib', 'src/_lumascope/modules', 'ui']
-        ):
+        for rel_path, tree in _traced_modules():
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Try):
                     continue
@@ -339,9 +343,7 @@ class TestEveryTraceSitePassesIdentity:
         that shipped this defect, so the check walks call nodes instead.
         """
         offenders = []
-        for rel_path, tree in iter_package_modules(
-            ['src/_lumascope/drivers', 'src/_lumascope/lib', 'src/_lumascope/modules', 'ui']
-        ):
+        for rel_path, tree in _traced_modules():
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Call):
                     continue
@@ -376,9 +378,7 @@ class TestDiagnosticOutputIsWritable:
         developer machine has.
         """
         offenders = []
-        for rel_path, tree in iter_package_modules(
-            ['src/_lumascope/drivers', 'src/_lumascope/lib', 'src/_lumascope/modules', 'ui']
-        ):
+        for rel_path, tree in _traced_modules():
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
                     continue

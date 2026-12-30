@@ -22,11 +22,11 @@ from __future__ import annotations
 import pathlib
 
 import pandas as pd
+from tests.ast_seams import gui_files
 from tests.stock_channels import LED0
 
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-LAYER_CONTROL_SRC = REPO / 'ui' / 'channel_control.py'
 PROTOCOL_SRC = REPO / 'src/_lumascope/modules' / 'protocol.py'
 SESSION_SRC = REPO / 'src/_lumascope/modules' / 'scope_session.py'
 PROTOCOLS_API_SRC = REPO / 'src/_lumascope/modules' / 'lumascope_api' / 'protocols.py'
@@ -96,15 +96,16 @@ class TestNoBaselineEqualityInferenceRemains:
     names coming back under refactoring pressure.
     """
 
-    def test_inference_names_absent_from_protocol_and_layer_control(self):
-        for path in (PROTOCOL_SRC, LAYER_CONTROL_SRC, SESSION_SRC, PROTOCOLS_API_SRC):
-            src = path.read_text()
+    def test_inference_names_absent_from_protocol_and_the_gui(self):
+        gui = [REPO / rel for rel in gui_files()]
+        for path in (PROTOCOL_SRC, SESSION_SRC, PROTOCOLS_API_SRC, *gui):
+            src = path.read_text(encoding='utf-8')
             for name in (
                 'update_layer_focus',
                 'step_at_layer_focus',
                 'FOCUS_BASELINE_TOLERANCE_UM',
             ):
                 assert name not in src, (
-                    f'{name} found in {path.name}: baseline-equality '
+                    f'{name} found in {path.relative_to(REPO)}: baseline-equality '
                     'propagation must not be reintroduced'
                 )

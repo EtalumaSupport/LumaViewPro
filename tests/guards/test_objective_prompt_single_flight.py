@@ -25,7 +25,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from tests.ast_seams import (
     direct_call_names,
     find_def,
-    iter_package_modules,
+    gui_modules,
     parse_module,
     production_modules,
     walk_defs,
@@ -444,15 +444,15 @@ class TestOneOpenerOneMessage:
 
     def test_no_hardcoded_objective_default_in_the_ui(self):
         """The prompt's pre-selection chain is slot -> stored objective ->
-        first catalogue entry. A literal objective name in ui/ code is a
+        first catalogue entry. A literal objective name in GUI code is a
         fourth, invisible source of the same fact, so no string constant
         may carry one.
 
-        Scoped to ui/ plus the Session that now owns the chain: the string
+        Scoped to the GUI plus the Session that now owns the chain: the string
         legitimately appears in src/_lumascope/modules/lumascope_api/runtime_state.py
         docstring examples.
         """
-        modules = list(iter_package_modules(['ui']))
+        modules = list(gui_modules())
         modules.append(
             (
                 'src/_lumascope/modules/scope_session.py',
@@ -478,11 +478,9 @@ class TestTheQuestionIsTheSessionsEvent:
         """A read is a window working out the moment to ask: the decision the
         Session's event makes. The question reaches the window as the event's
         record."""
-        modules = list(iter_package_modules(['ui']))
-        modules.append(('lumaviewpro.py', parse_module('lumaviewpro.py')))
         offenders = [
             f'{rel_path}:{node.lineno}'
-            for rel_path, module in modules
+            for rel_path, module in gui_modules()
             for node in ast.walk(module)
             if isinstance(node, ast.Attribute) and node.attr == 'objective_question'
         ]

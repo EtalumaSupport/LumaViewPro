@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import Words, iter_package_modules, parse_module, tracked_files
+from tests.ast_seams import Words, gui_files, parse_module, tracked_files
 
 # (file, the def that reads it); '<module>' is a module-level read.
 _FILE_READERS = {
@@ -46,16 +46,15 @@ _PATH_CALLS = Words({'Path', 'abspath', 'dirname', 'realpath', 'split'})
 
 
 def _production_modules():
-    yield from iter_package_modules(
+    api = tracked_files(
         (
             'src/_lumascope/modules',
-            'ui',
             'src/_lumascope/drivers',
             'src/_lumascope/lib',
             'src/_lumascope/rest',
         )
     )
-    for rel_path in tracked_files(pattern='*.py'):
+    for rel_path in sorted({*api, *gui_files(), *tracked_files(pattern='*.py')}):
         yield rel_path, parse_module(rel_path)
 
 

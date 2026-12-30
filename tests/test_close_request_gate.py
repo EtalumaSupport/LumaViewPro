@@ -23,12 +23,18 @@ Scanned rather than executed: ``lumaviewpro.py`` builds a Kivy widget
 tree at import, which ``test_lumaviewpro_app_smoke`` records as
 deliberately out of reach for the suite. The invariants above are
 structural, so the structure is what gets parsed.
+
+Two of them are held over the Qt window's close too (``qt/host.py``
+``QtHost``): the server refuses calls before control is taken back, and
+nothing in the close stops or waits for a run or a recording.
 """
 
 import ast
 import os
 
 import pytest
+
+from tests.ast_seams import parse_module
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ENTRY_POINT = os.path.join(_REPO_ROOT, 'lumaviewpro.py')
@@ -48,11 +54,18 @@ def _app_class(tree):
     pytest.fail(f'{_APP_CLASS} not found in lumaviewpro.py (precondition)')
 
 
+def _qt_host():
+    for node in parse_module('qt/host.py').body:
+        if isinstance(node, ast.ClassDef) and node.name == 'QtHost':
+            return node
+    pytest.fail('QtHost not found in qt/host.py (precondition)')
+
+
 def _method(class_node, name):
     for node in class_node.body:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             return node
-    pytest.fail(f'{_APP_CLASS}.{name} not found (precondition)')
+    pytest.fail(f'{class_node.name}.{name} not found (precondition)')
 
 
 def _interval_callback(method_node):
@@ -228,11 +241,14 @@ def test_the_close_refuses_rest_calls_before_it_takes_control_back():
     """A client's take_control landing after the take-back would hold the scope
     against the close, and refuse the close popup's Discard; the server stops
     admitting calls first."""
-    calls = _called(_method(_app_class(_module_tree()), '_prepare_the_close'))
+    for host, takes_back in (
+        (_app_class(_module_tree()), 'run_unasked'),
+        (_qt_host(), 'gui_request.run_unasked'),
+    ):
+        calls = _called(_method(host, '_prepare_the_close'))
 
-    refused = calls.index('self.rest.refuse_calls')
-    taken_back = next(i for i, c in enumerate(calls) if c == 'run_unasked')
-    assert refused < taken_back, calls
+        assert 'self.rest.refuse_calls' in calls, (host.name, calls)
+        assert calls.index('self.rest.refuse_calls') < calls.index(takes_back), (host.name, calls)
 
 
 def test_the_close_asks_from_the_sessions_live_work_and_discards_through_it():
@@ -248,7 +264,6 @@ def test_the_close_asks_from_the_sessions_live_work_and_discards_through_it():
 
 def test_the_gui_neither_ends_nor_waits_for_a_run_or_recording_at_close():
     """The Session's close stops and waits; a second copy here drifts from it."""
-    class_node = _app_class(_module_tree())
     decided_here = {
         'force_reset',
         'cancel_all_protocols',
@@ -259,18 +274,38 @@ def test_the_gui_neither_ends_nor_waits_for_a_run_or_recording_at_close():
         'sequenced_capture_runner',
         '_sequenced_capture_runner',
     }
-    for name in ('on_request_close', '_close_the_session', '_prepare_the_close', 'on_stop'):
-        found = _attrs(_method(class_node, name)) & decided_here
-        assert not found, f'{name} still decides the close itself: {sorted(found)}'
-    stops = [
-        node
-        for node in ast.walk(class_node)
-        if isinstance(node, ast.Attribute)
-        and node.attr == 'stop'
-        and isinstance(node.value, ast.Attribute)
-        and node.value.attr == 'manual_recording'
-    ]
-    assert not stops, "the GUI stops the recording itself; the Session's close does"
+    for class_node, names in (
+        (
+            _app_class(_module_tree()),
+            ('on_request_close', '_close_the_session', '_prepare_the_close', 'on_stop'),
+        ),
+        (
+            _qt_host(),
+            (
+                'request_close',
+                '_close',
+                '_prepare_the_close',
+                '_run_the_close',
+                'close_what_no_close_closed',
+            ),
+        ),
+    ):
+        for name in names:
+            found = _attrs(_method(class_node, name)) & decided_here
+            assert not found, (
+                f'{class_node.name}.{name} still decides the close itself: {sorted(found)}'
+            )
+        stops = [
+            node.lineno
+            for node in ast.walk(class_node)
+            if isinstance(node, ast.Attribute)
+            and node.attr == 'stop'
+            and isinstance(node.value, ast.Attribute)
+            and node.value.attr == 'manual_recording'
+        ]
+        assert not stops, (
+            f"{class_node.name} stops the recording itself; the Session's close does: {stops}"
+        )
 
 
 def test_the_apps_stop_ends_the_loop_and_leaves_on_stop_to_run():

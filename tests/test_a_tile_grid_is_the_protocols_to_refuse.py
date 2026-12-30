@@ -230,12 +230,28 @@ class TestAProtocolOfMoreThanOneGridSaysMixed:
         assert protocol_from_file(file_path=path).tiling == 'Mixed'
 
 
-def test_the_panel_decides_nothing_about_a_grid():
+@pytest.mark.parametrize(
+    ('path', 'class_name', 'steps'),
+    [
+        # Each step with the call that hands the press on.
+        (
+            'ui/protocol_settings.py',
+            'ProtocolSettings',
+            {'apply_tiling': 'run_reported', '_apply_tiling': None},
+        ),
+        (
+            'qt/panels/protocol.py',
+            'ProtocolPanel',
+            {'_apply_tiling_pressed': '_apply', '_apply': '_edit', '_edit': 'run_reported'},
+        ),
+    ],
+)
+def test_the_panel_decides_nothing_about_a_grid(path, class_name, steps):
     # The button hands the press to the one reporter; neither it nor the body
     # it runs works out the protocol's current tiling or writes its own popup
     # for a failure.
-    for name in ('apply_tiling', '_apply_tiling'):
-        node = find_def('ui/protocol_settings.py', name, class_name='ProtocolSettings')
+    for name, hands_to in steps.items():
+        node = find_def(path, name, class_name=class_name)
         assert node is not None, name
         calls = {
             getattr(n.func, 'attr', None) or getattr(n.func, 'id', None)
@@ -244,8 +260,4 @@ def test_the_panel_decides_nothing_about_a_grid():
         }
         assert 'determine_tiling_label_from_tiles' not in calls, name
         assert not any(isinstance(n, ast.Try) for n in ast.walk(node)), name
-    button = find_def('ui/protocol_settings.py', 'apply_tiling', class_name='ProtocolSettings')
-    assert any(
-        isinstance(n, ast.Call) and getattr(n.func, 'id', None) == 'run_reported'
-        for n in ast.walk(button)
-    )
+        assert hands_to is None or hands_to in calls, name

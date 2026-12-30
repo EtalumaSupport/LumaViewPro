@@ -338,28 +338,32 @@ class TestTheButtonDisplaysTheRunsEnd:
         gui.channel_control.sync_widgets_from_settings.assert_called_once()
 
     def test_the_completion_handler_never_samples_the_stage(self):
-        """An AST lock: _focus_run_ended must not call
+        """An AST lock: what runs at the run's end must not call
         get_current_position -- the whole defect was reading the stage
-        instead of the result."""
-        tree = parse_module('ui/vertical_control.py')
-        handler = next(
-            (
-                node
-                for node in ast.walk(tree)
-                if isinstance(node, ast.FunctionDef) and node.name == '_focus_run_ended'
-            ),
-            None,
-        )
-        assert handler is not None, 'ui/vertical_control.py: _focus_run_ended is gone'
-        called = {
-            node.func.attr
-            for node in ast.walk(handler)
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-        }
-        assert 'get_current_position' not in called, (
-            '_focus_run_ended samples the stage again; the run saves the Z it chose (#816).'
-        )
-        assert 'set_channel_settings' not in called, (
-            '_focus_run_ended saves a focus; the run already saved the Z it '
-            'chose, for every client (start_autofocus).'
-        )
+        instead of the result. The Kivy window's is a handler; the Qt
+        window's is the focus button, whose end is its redraw."""
+        for path, name in (
+            ('ui/vertical_control.py', '_focus_run_ended'),
+            ('qt/panels/motion_autofocus.py', 'FocusButton'),
+        ):
+            handler = next(
+                (
+                    node
+                    for node in ast.walk(parse_module(path))
+                    if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name == name
+                ),
+                None,
+            )
+            assert handler is not None, f'{path}: {name} is gone'
+            called = {
+                node.func.attr
+                for node in ast.walk(handler)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            }
+            assert not called & {'get_current_position', 'axis_positions'}, (
+                f'{path}: {name} samples the stage again; the run saves the Z it chose (#816).'
+            )
+            assert 'set_channel_settings' not in called, (
+                f'{path}: {name} saves a focus; the run already saved the Z it '
+                'chose, for every client (start_autofocus).'
+            )

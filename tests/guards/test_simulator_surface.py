@@ -21,7 +21,7 @@ from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from tests import ratchets as _ratchets
-from tests.ast_seams import iter_package_modules
+from tests.ast_seams import production_modules
 
 
 def test_simulated_led_board_has_every_public_name_of_the_real_board():
@@ -233,7 +233,7 @@ def test_no_production_code_calls_simulator_only_names(label, real, sim):
     virtual-specimen modeling, image-cycle loading -- so demanding an
     empty sim-only set would mean a large allowlist whose upkeep exceeds
     its signal. The hazard worth guarding is narrower and exact: code
-    under `src/_lumascope/modules/` or `ui/` that calls a name only the simulator has
+    under `src/_lumascope/modules/` or the GUI's that calls a name only the simulator has
     works in every test and fails on hardware.
 
     Tests are excluded on purpose. Driving simulator-only affordances is
@@ -242,7 +242,7 @@ def test_no_production_code_calls_simulator_only_names(label, real, sim):
     sim_only = _sim_only_names(real, sim)
 
     hits = []
-    for rel_path, tree in iter_package_modules(('src/_lumascope/modules', 'ui')):
+    for rel_path, tree in production_modules():
         for node in ast.walk(tree):
             if not isinstance(node, ast.Attribute) or node.attr not in sim_only:
                 continue

@@ -19,15 +19,15 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import REPO_ROOT, MemberNames, Packages, tracked_files
+from tests.ast_seams import REPO_ROOT, MemberNames, Packages, gui_files, tracked_files
 
-SCAN_DIRS = Packages({'src/_lumascope/modules', 'src/_lumascope/drivers', 'ui'})
+SCAN_DIRS = Packages({'src/_lumascope/modules', 'src/_lumascope/drivers'})
 
 DEPTH_PARAMS = MemberNames(
-    ('src/_lumascope/modules', 'src/_lumascope/drivers', 'ui'), {'significant_bits'}
+    ('src/_lumascope/modules', 'src/_lumascope/drivers'), {'significant_bits'}
 )
 COLOR_PARAMS = MemberNames(
-    ('src/_lumascope/modules', 'src/_lumascope/drivers', 'ui'),
+    ('src/_lumascope/modules', 'src/_lumascope/drivers'),
     {'color', 'is_color', 'save_encoding', 'channel'},
 )
 
@@ -73,13 +73,11 @@ def _find_depth_color_hops(tree: ast.Module, rel_path: str):
 
 
 def _scan_production():
-    """Every depth+color co-occurring def across the scanned source dirs."""
+    """Every depth+color co-occurring def across the scanned source dirs and the GUI."""
     hops = []
-    for d in SCAN_DIRS:
-        for path in [REPO_ROOT / rel for rel in tracked_files((d,))]:
-            tree = ast.parse(path.read_text())
-            rel = path.relative_to(REPO_ROOT).as_posix()
-            hops.extend(_find_depth_color_hops(tree, rel))
+    for rel in [*tracked_files(SCAN_DIRS), *gui_files()]:
+        tree = ast.parse((REPO_ROOT / rel).read_text())
+        hops.extend(_find_depth_color_hops(tree, rel))
     return hops
 
 

@@ -4,20 +4,22 @@
 While an exclusive activity runs (protocol run OR live manual
 recording), the whole control surface locks except the record/stop
 toggle. The Session answers the lock as one record
-(``ScopeSession.controls_lock``, a ``ControlsLock``); the App holds the
+(``ScopeSession.controls_lock``, a ``ControlsLock``). The Qt window reads
+it at each draw and keeps no copy; the Kivy App holds the
 last edge's copy (``app.lock``) that kv bindings and the gesture-motion
 funnel read -- never a second per-site flag. kv is declarative source
 with no headless seam, so the binding topology is pinned on the source
 text (established precedent); the gesture funnel is pinned behaviorally.
 """
 
+import ast
 import re
 import sys
 from types import ModuleType
 from unittest import mock
 from unittest.mock import MagicMock
 
-from tests.ast_seams import REPO_ROOT, tracked_files
+from tests.ast_seams import REPO_ROOT, find_def, gui_files, gui_modules
 
 # ui.vertical_control / ui.protocol_settings are Kivy widget modules;
 # conftest mocks `kivy` but not the uix submodules, and the widget
@@ -182,6 +184,25 @@ _RETIRED_READS = re.compile(
 )
 
 
+# The Kivy App's two published copies, replaced whole on each edge.
+_KEPT_COPIES = {('lumaviewpro.py', 'self.lock'), ('lumaviewpro.py', 'self.live_work')}
+
+
+def _kept_copies(tree):
+    """(line, target) of each attribute assigned from the Session's lock record or live work."""
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
+            continue
+        if not any(
+            isinstance(read, ast.Attribute) and read.attr in ('controls_lock', 'live_work')
+            for read in ast.walk(node.value)
+        ):
+            continue
+        for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+            if isinstance(target, ast.Attribute):
+                yield node.lineno, ast.unparse(target)
+
+
 class TestTheGuiReadsTheLockRecord:
     """The GUI reads the lock through the record -- ``app.lock`` on an
     edge, ``session.controls_lock`` or ``session.live_work`` at a fresh
@@ -199,24 +220,34 @@ class TestTheGuiReadsTheLockRecord:
     def test_no_gui_file_reads_a_retired_read(self):
         offenders = [
             f'{path.relative_to(REPO_ROOT)}:{number}: {line.strip()}'
-            for path in [
-                *[REPO_ROOT / rel for rel in tracked_files(('ui',), '*.py')],
-                REPO_ROOT / 'lumaviewpro.py',
-            ]
+            for path in [REPO_ROOT / rel for rel in gui_files()]
             for number, line in enumerate(path.read_text().splitlines(), 1)
             if _RETIRED_READS.search(line)
         ]
         assert not offenders, offenders
+
+    def test_no_window_keeps_a_copy_of_the_record(self):
+        # A copy is as fresh as the last edge that wrote it; a draw reads
+        # the Session's record.
+        kept = {
+            (path, target): line
+            for path, tree in gui_modules()
+            for line, target in _kept_copies(tree)
+        }
+        offenders = [
+            f'{path}:{line} {target}'
+            for (path, target), line in kept.items()
+            if (path, target) not in _KEPT_COPIES
+        ]
+        assert not offenders, f'read session.controls_lock where it is drawn: {offenders}'
+        assert set(kept) >= _KEPT_COPIES, 'the walk no longer finds the copies it allows'
 
     def test_no_gui_file_announces_a_run_state_edge(self):
         # Every edge is the Session's own (a claim, a drain, a recording);
         # a republish from the GUI is an edge only the GUI can see.
         offenders = [
             str(path.relative_to(REPO_ROOT))
-            for path in [
-                *[REPO_ROOT / rel for rel in tracked_files(('ui',), '*.py')],
-                REPO_ROOT / 'lumaviewpro.py',
-            ]
+            for path in [REPO_ROOT / rel for rel in gui_files()]
             if 'notify_run_state' in path.read_text()
         ]
         assert not offenders, offenders
@@ -239,10 +270,7 @@ class TestNoCallerSideRunStateCommit:
     )
 
     def test_no_ui_file_writes_run_state(self):
-        for path in [
-            *[REPO_ROOT / rel for rel in tracked_files(('ui',), '*.py')],
-            REPO_ROOT / 'lumaviewpro.py',
-        ]:
+        for path in [REPO_ROOT / rel for rel in gui_files()]:
             text = path.read_text()
             for marker in self.FORBIDDEN:
                 assert marker not in text, (
@@ -255,9 +283,11 @@ class TestNoCallerSideRunStateCommit:
         # The UI used to push the XY fact onto the session, which made the
         # session's copy only as fresh as the last apply. motion_enabled now
         # reads the driver, so there is no write for the UI to get wrong.
-        ui_src = (REPO_ROOT / 'ui' / 'microscope_settings.py').read_text()
-        assert 'xystage_configured' not in ui_src, (
-            'the UI must not write an XY capability fact onto the session; '
+        writers = [
+            rel for rel in gui_files() if 'xystage_configured' in (REPO_ROOT / rel).read_text()
+        ]
+        assert not writers, (
+            f'{writers}: the UI must not write an XY capability fact onto the session; '
             'motion_enabled derives it from the drivers'
         )
         session_src = (REPO_ROOT / 'src/_lumascope/modules' / 'scope_session.py').read_text()
@@ -273,74 +303,76 @@ class TestStandaloneAfLockout:
     it. The old wrapper machinery (generation-token lockout, direct
     AF-thread dispatch, caller-side Event commit) must stay dead."""
 
-    @staticmethod
-    def _starter_def():
-        import ast
+    # Each window's one press for Autofocus and Find Focus.
+    _STARTERS = (
+        ('qt/panels/motion_autofocus.py', '_pressed', 'FocusButton'),
+        ('ui/vertical_control.py', '_press_focus_button', 'VerticalControl'),
+    )
 
-        import tests.ast_seams as ast_seams
-
-        # Autofocus and Find Focus share one press.
-        node = ast_seams.find_def(
-            'ui/vertical_control.py', '_press_focus_button', class_name='VerticalControl'
-        )
-        assert node is not None, '_press_focus_button not found'
-        return ast, node
+    # Where each window's press decides it is a Stop, the read it decides by,
+    # and the call that begins a start.
+    _STOP_THEN_START = (
+        ('qt/panels/run_button.py', 'press', 'RunButton', 'live', 'prepare'),
+        (
+            'ui/vertical_control.py',
+            '_press_focus_button',
+            'VerticalControl',
+            'is_live',
+            'start_autofocus',
+        ),
+    )
 
     def test_standalone_af_runs_through_the_member(self):
-        ast, node = self._starter_def()
-        called = {
-            sub.func.attr
-            for sub in ast.walk(node)
-            if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute)
-        }
-        read = {sub.attr for sub in ast.walk(node) if isinstance(sub, ast.Attribute)}
-        assert 'start_autofocus' in called and 'protocol_runner' in read, (
-            'the standalone button must run ProtocolRunner.start_autofocus, the '
-            'one autofocus a script and REST also run; a second assembly in '
-            'the widget drifts from it'
-        )
-        assert not called & {'prepare', 'start'}, (
-            "the button builds no run of its own: prepare() and start() are the member's"
-        )
-        reaches_the_thread = any(
-            isinstance(sub, ast.Attribute) and sub.attr == 'autofocus_thread'
-            for sub in ast.walk(node)
-        )
-        assert not reaches_the_thread, (
-            'no direct AutofocusThread dispatch from the standalone starter; it '
-            'bypasses the claim, the executor fencing, and the file queue the '
-            'engineering AF-data save rides on'
-        )
+        for path, name, cls in self._STARTERS:
+            node = find_def(path, name, class_name=cls)
+            assert node is not None, f'{path} {cls}.{name} not found'
+            called = {
+                sub.func.attr
+                for sub in ast.walk(node)
+                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute)
+            }
+            read = {sub.attr for sub in ast.walk(node) if isinstance(sub, ast.Attribute)}
+            assert 'start_autofocus' in called and 'protocol_runner' in read, (
+                f'{path}: the standalone button must run ProtocolRunner.start_autofocus, the '
+                'one autofocus a script and REST also run; a second assembly in '
+                'the widget drifts from it'
+            )
+            assert not called & {'prepare', 'start'}, (
+                f"{path}: the button builds no run of its own: prepare() and start() are the member's"
+            )
+            assert 'autofocus_thread' not in read, (
+                f'{path}: no direct AutofocusThread dispatch from the standalone starter; it '
+                'bypasses the claim, the executor fencing, and the file queue the '
+                'engineering AF-data save rides on'
+            )
 
     def test_start_ordered_after_its_own_stop(self):
-        ast, node = self._starter_def()
-        first_line: dict[str, int] = {}
-        for sub in ast.walk(node):
-            # The own-run question is the handle's `is_live`; the start is
-            # the member's start_autofocus call.
-            if isinstance(sub, ast.Attribute) and sub.attr == 'is_live':
-                first_line['is_live'] = min(first_line.get('is_live', sub.lineno), sub.lineno)
-            elif isinstance(sub, ast.Call):
-                name = (
-                    sub.func.attr
-                    if isinstance(sub.func, ast.Attribute)
-                    else getattr(sub.func, 'id', '')
-                )
-                if name == 'start_autofocus':
-                    first_line['start_autofocus'] = min(
-                        first_line.get('start_autofocus', sub.lineno), sub.lineno
-                    )
-        assert 0 < first_line.get('is_live', 0) < first_line.get('start_autofocus', 0), (
-            'the own-run stop must be decided before the member starts the run; '
-            'a start ahead of it runs an autofocus the press should have stopped. '
-            f'Found: {first_line}'
-        )
+        for path, name, cls, asked, start in self._STOP_THEN_START:
+            node = find_def(path, name, class_name=cls)
+            assert node is not None, f'{path} {cls}.{name} not found'
+            asks = [
+                sub.lineno
+                for sub in ast.walk(node)
+                if isinstance(sub, ast.Attribute) and sub.attr == asked
+            ]
+            starts = [
+                sub.lineno
+                for sub in ast.walk(node)
+                if isinstance(sub, ast.Call)
+                and start in (getattr(sub.func, 'attr', None), getattr(sub.func, 'id', None))
+            ]
+            assert asks and starts and min(asks) < min(starts), (
+                f'{path}: the own-run stop must be decided before the member starts the run; '
+                'a start ahead of it runs an autofocus the press should have stopped. '
+                f'Found: {asked} at {asks}, {start} at {starts}'
+            )
 
 
 class TestGestureMotionFunnel:
     """Bound input observers (viewer right-click, scroll-to-focus) fire
     before any widget's disabled state is consulted, so the shared
-    ui_helpers movers obey the App's lock record themselves."""
+    movers (``ui/ui_helpers.py``, ``qt/gestures.py``) obey the lock record
+    themselves."""
 
     def _locked_app(self, monkeypatch, recording):
         from _lumascope.modules.scope_session import ControlsLock
@@ -381,6 +413,15 @@ class TestGestureMotionFunnel:
             nxt = src.find('\ndef ', idx + 1)
             body = src[idx:nxt]
             assert '_user_motion_locked(' in body, f'{mover} must enforce the lock'
+        # The Qt window's: every gesture's move goes through one, and a home,
+        # which is no lane move, through the other.
+        for path, mover in (('qt/gestures.py', 'submit_move'), ('qt/panels/motion.py', '_home')):
+            asked = [
+                node
+                for node in ast.walk(find_def(path, mover))
+                if isinstance(node, ast.If) and 'motion_locked(' in ast.unparse(node.test)
+            ]
+            assert asked, f'{path} {mover} must enforce the lock'
         # No protocol leg to leave open: a run moves the scope through its
         # own step runner, never through these gesture movers.
         idx = src.find('def move_z(')

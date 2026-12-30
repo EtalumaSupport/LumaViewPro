@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import Words, parse_module, tracked_files, walk_defs
+from tests.ast_seams import Words, gui_files, parse_module, tracked_files, walk_defs
 
 _HOME = 'src/_lumascope/lib/real_numbers.py'
 # The numeric types, as builtins, ``numbers`` and numpy spell them.
@@ -103,7 +103,7 @@ def _scopes(tree: ast.Module):
 
 
 def _hand_written_number_tests():
-    paths = [*tracked_files(('src', 'ui', 'tools')), 'lumaviewpro.py']
+    paths = [*tracked_files(('src', 'tools')), *gui_files()]
     for path in paths:
         if path == _HOME:
             continue
@@ -127,7 +127,7 @@ def _a_digit_test(node: ast.AST) -> bool:
 
 
 def _hand_written_digit_tests():
-    for path in [*tracked_files(('src', 'ui', 'tools')), 'lumaviewpro.py']:
+    for path in [*tracked_files(('src', 'tools')), *gui_files()]:
         if path == _HOME:
             continue
         for node in ast.walk(parse_module(path)):

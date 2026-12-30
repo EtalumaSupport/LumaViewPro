@@ -256,9 +256,9 @@ def _outcomes_by_name():
 
 
 def _construction_modules():
-    """Every module that can build an outcome: the package, the GUI and the entry script."""
-    yield from ast_seams.iter_package_modules(('src/_lumascope', 'ui'))
-    yield 'lumaviewpro.py', ast_seams.parse_module('lumaviewpro.py')
+    """Every module that can build an outcome: the package and the GUI."""
+    yield from ast_seams.iter_package_modules(('src/_lumascope',))
+    yield from ast_seams.gui_modules()
 
 
 def _literal_reasons(node):

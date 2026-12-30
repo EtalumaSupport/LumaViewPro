@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import MemberNames, Words, iter_package_modules, parse_module, walk_defs
+from tests.ast_seams import MemberNames, Words, gui_modules, iter_package_modules, walk_defs
 
 _COMMON = 'src/_lumascope/modules/common_utils.py'
 _PROBE = MemberNames(_COMMON, {'check_disk_space_ok'})
@@ -73,8 +73,8 @@ def _calls_in(node):
 
 
 def _modules():
-    yield from iter_package_modules(('src/_lumascope', 'ui'))
-    yield 'lumaviewpro.py', parse_module('lumaviewpro.py')
+    yield from iter_package_modules(('src/_lumascope',))
+    yield from gui_modules()
 
 
 def test_free_space_is_read_only_by_its_owners():
@@ -214,9 +214,8 @@ def _writer_calls_in(node):
 
 def _production_modules():
     yield from _modules()
-    for rel_path, tree in iter_package_modules(('qt',)):
-        if not rel_path.startswith('qt/tests/'):
-            yield rel_path, tree
+    # Not the GUI, and it writes the live settings back.
+    yield from iter_package_modules(('qt/bench',))
 
 
 def test_every_file_writer_names_the_judge_of_its_room():

@@ -29,6 +29,7 @@ from __future__ import annotations
 import ast
 
 from tests.ast_seams import (
+    gui_files,
     iter_package_modules,
     parse_module,
     production_modules,
@@ -184,8 +185,8 @@ def test_the_guard_sees_every_owner_it_exempts():
 
 
 def _every_python_module():
-    yield from iter_package_modules(('src', 'ui', 'tools'))
-    for rel_path in tracked_files(pattern='*.py'):
+    root = tracked_files(pattern='*.py')
+    for rel_path in sorted({*tracked_files(('src', 'tools')), *gui_files(), *root}):
         yield rel_path, parse_module(rel_path)
 
 

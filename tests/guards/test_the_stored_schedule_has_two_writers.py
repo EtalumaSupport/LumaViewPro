@@ -7,7 +7,7 @@ Session's ``set_protocol_schedule``.
 
 import re
 
-from tests.ast_seams import REPO_ROOT, tracked_files
+from tests.ast_seams import REPO_ROOT, gui_files, tracked_files
 
 
 class TestTheStoredScheduleHasTwoWriters:
@@ -18,8 +18,7 @@ class TestTheStoredScheduleHasTwoWriters:
     def test_no_gui_or_module_writes_a_stored_period_or_duration(self):
         writers = []
         for path in [
-            *[REPO_ROOT / rel for rel in tracked_files(('ui', 'src/_lumascope/modules'))],
-            REPO_ROOT / 'lumaviewpro.py',
+            REPO_ROOT / rel for rel in [*gui_files(), *tracked_files(('src/_lumascope/modules',))]
         ]:
             for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
                 if 'protocol' in line and self.WRITE.search(line):
@@ -37,7 +36,7 @@ class TestTheStoredScheduleHasTwoWriters:
 
     def test_no_gui_code_reads_the_stored_period_or_duration(self):
         readers = []
-        for path in [REPO_ROOT / rel for rel in tracked_files(('ui',))]:
+        for path in [REPO_ROOT / rel for rel in gui_files()]:
             for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
                 if self.READ.search(line):
                     readers.append(f'{path.relative_to(REPO_ROOT)}:{number}: {line.strip()}')

@@ -25,7 +25,13 @@ A line the startup resources notice is told past is marked with what it
 measures: ``[4 GB]{.limit of="memory"}``; it is checked by asking the
 notice's judge at the line and just past it.
 
-Not checked: a label the UI builds by f-string (other than the drawers'),
+A control is looked for in both windows, the Qt one and the Kivy one. A
+control only the Kivy window shows is a page to correct before that window
+goes; ``_KIVY_ALONE`` lists them, and a Qt label that stops matching the
+manual fails there now.
+
+Not checked: a label the UI builds by f-string (other than the drawers', and
+a Qt label built from a literal the loop around it names),
 a control whose behaviour changes under the same name, a slider's span (a
 widget's range is display), a limit the hardware declares, and a quoted
 value that is no number or switch ("Max", a percentage of a fraction).
@@ -36,6 +42,7 @@ behaviour changes at each manual session's start.
 import ast
 import dataclasses
 import fnmatch
+import itertools
 import json
 import pathlib
 import re
@@ -47,7 +54,7 @@ from _lumascope.modules import host_resources
 from _lumascope.modules.channel_record import channel_title, load_scope_models
 from _lumascope.modules.exceptions import SettingRefusedError
 from _lumascope.modules.settings_paths import _RANGES
-from tests.ast_seams import REPO_ROOT, tracked_files
+from tests.ast_seams import REPO_ROOT, Words, gui_modules, tracked_files
 
 MANUAL = 'docs/manual'
 
@@ -90,8 +97,208 @@ def _literal_texts(node):
     return []
 
 
-def _ui_labels():
-    """Every literal ``text`` or ``title`` the UI sets, ``\\n`` read as a
+# What the Qt window's own functions, classes and variables call the words a control shows.
+_WORDS_NAMES = Words({'text', 'words', 'title', 'label', 'idle_text', 'running_text'})
+# Qt's own calls that take a control's words, always as their first argument.
+_QT_TAKES_WORDS = Words(
+    {
+        'QLabel',
+        'QPushButton',
+        'QCheckBox',
+        'QRadioButton',
+        'QGroupBox',
+        'QAction',
+        'setText',
+        'setWindowTitle',
+        'addAction',
+        'addButton',
+        'addItem',
+        'addMenu',
+        'addRow',
+    }
+)
+
+
+def _words_positions(tree):
+    """{function or class: the positions of its arguments that are a control's words}.
+
+    A class's are its ``__init__``'s, or a dataclass's fields in their order.
+    """
+    found = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            init = next(
+                (d for d in node.body if isinstance(d, ast.FunctionDef) and d.name == '__init__'),
+                None,
+            )
+            names = (
+                [arg.arg for arg in init.args.args[1:]]
+                if init is not None
+                else [
+                    field.target.id
+                    for field in node.body
+                    if isinstance(field, ast.AnnAssign) and isinstance(field.target, ast.Name)
+                ]
+            )
+        elif isinstance(node, ast.FunctionDef):
+            names = [arg.arg for arg in node.args.args if arg.arg != 'self']
+        else:
+            continue
+        positions = {place for place, name in enumerate(names) if name in _WORDS_NAMES}
+        if positions:
+            found.setdefault(node.name, set()).update(positions)
+    return found
+
+
+def _rows(node, named):
+    """The elements a loop over ``node`` goes through, where they are written out."""
+    if isinstance(node, ast.Name):
+        return [row for table in named.get(node.id, []) for row in _rows(table, named)]
+    if isinstance(node, (ast.Tuple, ast.List)):
+        return node.elts
+    if isinstance(node, ast.Call):
+        if isinstance(node.func, ast.Name) and node.func.id == 'enumerate':
+            return [
+                ast.Tuple([ast.Constant(place), row])
+                for place, row in enumerate(_rows(node.args[0], named))
+            ]
+        if isinstance(node.func, ast.Attribute) and node.func.attr == 'items':
+            return [
+                ast.Tuple([key, value])
+                for table in _tables(node.func.value, named)
+                for key, value in zip(table.keys, table.values, strict=True)
+            ]
+    return []
+
+
+def _tables(node, named):
+    """The dict displays ``node`` names."""
+    if not isinstance(node, ast.Name):
+        return []
+    return [table for table in named.get(node.id, []) if isinstance(table, ast.Dict)]
+
+
+def _bound(target, row):
+    """(name, what it is) for each name a loop's ``target`` takes from ``row``."""
+    if isinstance(target, ast.Name):
+        yield target.id, row
+    elif isinstance(target, ast.Tuple) and isinstance(row, ast.Tuple):
+        for part, value in zip(target.elts, row.elts, strict=False):
+            yield from _bound(part, value)
+
+
+def _words_of(node, named):
+    """The words an expression of the Qt window can show: a literal, each branch
+    of a conditional, a name's literal, an f-string over names' literals, and
+    every entry of a table a call reads (``_STITCH_WORDS.get(mode)``)."""
+    if isinstance(node, ast.IfExp):
+        return _words_of(node.body, named) + _words_of(node.orelse, named)
+    if isinstance(node, ast.BoolOp):
+        return [text for value in node.values for text in _words_of(value, named)]
+    if isinstance(node, ast.Name):
+        return [text for value in named.get(node.id, []) for text in _words_of(value, {})]
+    if isinstance(node, ast.JoinedStr):
+        parts = [
+            _words_of(part.value if isinstance(part, ast.FormattedValue) else part, named)
+            for part in node.values
+        ]
+        return [''.join(built) for built in itertools.product(*parts)]
+    if isinstance(node, ast.Call):
+        read = [*node.args, getattr(node.func, 'value', None)]
+        return [
+            text
+            for name in read
+            for table in _tables(name, named)
+            for value in table.values
+            for text in _words_of(value, {})
+        ]
+    return _literal_texts(node)
+
+
+def _qt_module_labels(tree, positions):
+    """Every word a module of the Qt window hands a control.
+
+    Handed as a call's argument (Qt's own calls, ``_QT_TAKES_WORDS``; the
+    window's own functions and classes, ``positions``), or put in a variable
+    or an attribute of one of ``_WORDS_NAMES``. A tooltip is not one, nor a
+    record's name, but where the code calls it a ``label``, as a run's.
+    """
+    labels = set()
+    local = _words_positions(tree)
+
+    def read_call(node, named, bases):
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, 'id', None)
+        called = [name]
+        if (
+            name == '__init__'
+            and isinstance(func.value, ast.Call)
+            and getattr(func.value.func, 'id', None) == 'super'
+        ):
+            called = bases
+        for name in called:
+            places = {0} if name in _QT_TAKES_WORDS else local.get(name) or positions.get(name, ())
+            for place in places:
+                if place < len(node.args):
+                    labels.update(_words_of(node.args[place], named))
+        for keyword in node.keywords:
+            if keyword.arg in _WORDS_NAMES:
+                labels.update(_words_of(keyword.value, named))
+
+    def walk(node, named, bases):
+        if isinstance(node, ast.ClassDef):
+            bases = [base.id for base in node.bases if isinstance(base, ast.Name)]
+        elif isinstance(node, ast.Call):
+            read_call(node, named, bases)
+        elif isinstance(node, ast.Assign):
+            names = {
+                getattr(target, 'attr', getattr(target, 'id', None)) for target in node.targets
+            }
+            if names & _WORDS_NAMES:
+                labels.update(_words_of(node.value, named))
+        elif isinstance(node, ast.For):
+            taken = {}
+            for row in _rows(node.iter, named):
+                for name, value in _bound(node.target, row):
+                    taken.setdefault(name, []).append(value)
+            named = {**named, **taken}
+        for child in ast.iter_child_nodes(node):
+            walk(child, named, bases)
+
+    constants = {}
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            constants.update({t.id: [node.value] for t in targets if isinstance(t, ast.Name)})
+    walk(tree, constants, [])
+    return labels
+
+
+def _qt_labels():
+    """Every label the Qt window's code gives a control, whitespace folded.
+
+    The image modes' labels name the camera's depth; the ones read are those
+    of a camera that states none, as the manual writes them.
+    """
+    from qt.panels.settings_controls import image_mode_labels
+
+    trees = [
+        tree
+        for path, tree in gui_modules()
+        if path.startswith('qt/') or path == 'lumaviewpro_qt.py'
+    ]
+    positions = {}
+    for tree in trees:
+        for name, places in _words_positions(tree).items():
+            positions.setdefault(name, set()).update(places)
+    labels = set(image_mode_labels(None).values())
+    for tree in trees:
+        labels |= _qt_module_labels(tree, positions)
+    return {' '.join(label.split()) for label in labels}
+
+
+def _kivy_labels():
+    """Every literal ``text`` or ``title`` the Kivy window sets, ``\\n`` read as a
     space, the image modes' labels and every setting picker's choices. Kv rules are read from the ``.kv``
     files and from the kv strings a module hands ``Builder.load_string``
     (Advanced Settings is one)."""
@@ -320,12 +527,98 @@ def test_every_marked_limit_is_the_line_the_resources_notice_is_told_past():
     assert not wrong, f'limits the manual states that the resources notice does not use: {wrong}'
 
 
-def test_every_marked_control_is_a_label_the_ui_shows():
-    """A ``{.guilabel}`` is a literal ``text`` or ``title`` in ``ui/`` (a
-    conditional's literal branches included) or a value of a label table."""
-    labels = _ui_labels()
+def test_every_marked_control_is_a_label_a_window_shows():
+    """A ``{.guilabel}`` is a label of the Qt window or of the Kivy one: words
+    its code gives a control, a conditional's literal branches included, or a
+    value of a label table."""
+    labels = _qt_labels() | _kivy_labels()
     unknown = [(page, text) for page, text in _marks('guilabel') if text not in labels]
-    assert not unknown, f'controls the manual names that the UI does not show: {unknown}'
+    assert not unknown, f'controls the manual names that no window shows: {unknown}'
+
+
+# The controls the manual names as the Kivy window words them, which the Qt
+# window does not show under those words. Each is wrong in the manual once the
+# Kivy window goes; an entry leaves when its pages say what the Qt window shows.
+_KIVY_ALONE = Words(
+    {
+        'Acceleration Max (%)',
+        'Enable Crosshairs',
+        'Enable Scale Bar',
+        'Field of View',
+        'Frame Size',
+        'Generate Support Report',
+        'High Conversion Gain',
+        'Image Mode',
+        'JPG Quality',
+        'Line Noise Reduction',
+        'Live Image Contrast Stretching',
+        'Live Image Format',
+        'Lumascope Model',
+        'Restore Focus and Objective After Home',
+        'Sequenced Image Format',
+        'Show Tooltips',
+        'Tiling Overlap',
+        'Video Recording Format',
+        'Video Time Limit (s)',
+        'Video Timestamp Overlay',
+    }
+)
+
+
+def test_the_qt_window_shows_every_other_control_the_manual_marks():
+    """A control renamed or removed in the Qt window fails here, though the
+    Kivy window still shows it."""
+    labels = _qt_labels()
+    missing = {(page, text) for page, text in _marks('guilabel') if text not in labels}
+    unlisted = sorted((page, text) for page, text in missing if text not in _KIVY_ALONE)
+    assert not unlisted, f'controls the manual names that the Qt window does not show: {unlisted}'
+    listed = sorted(_KIVY_ALONE - {text for _page, text in missing})
+    assert not listed, f'the Qt window shows these, or no page marks them; drop them: {listed}'
+
+
+def test_the_qt_label_reader_sees_each_form():
+    """Guards the test above against a control it cannot read, and against a
+    tooltip or a record's name read as one."""
+    tree = ast.parse(
+        '_IDLE = "a name"\n'
+        '_WORDS = {1: "a table read", 2: "its other entry"}\n'
+        'class Stop(QPushButton):\n'
+        '    title = "a class attribute"\n'
+        '    def __init__(self):\n'
+        '        super().__init__("the base class")\n'
+        '@dataclass\n'
+        'class Row:\n'
+        '    path: str\n'
+        '    words: str\n'
+        '    tip: str\n'
+        'def _button(text, tip, name): ...\n'
+        'QCheckBox("a check box")\n'
+        'form.addRow("a form row", field)\n'
+        'menu.addAction("an action")\n'
+        'Row("a.path", "a field", "a row tip")\n'
+        '_button("a helper", "a tip", "A_RECORD")\n'
+        'button.setText(_IDLE if idle else "a branch")\n'
+        'QLabel(_WORDS.get(mode))\n'
+        'for place, (axis, tip) in enumerate((("X", "x tip"), ("Y", "y tip"))):\n'
+        '    QLabel(f"Set {axis}")\n'
+        'button.setToolTip("a set tip")\n'
+        'gui_logger.button("A_PRESS")\n'
+    )
+    assert _qt_module_labels(tree, {}) == {
+        'a name',
+        'a table read',
+        'its other entry',
+        'a class attribute',
+        'the base class',
+        'a check box',
+        'a form row',
+        'an action',
+        'a field',
+        'a helper',
+        'a branch',
+        'Set X',
+        'Set Y',
+    }
 
 
 def test_every_marked_channel_is_a_drawer_lvp_titles():

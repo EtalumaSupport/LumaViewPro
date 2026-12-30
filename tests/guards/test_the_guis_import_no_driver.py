@@ -3,27 +3,18 @@
 
 A GUI sits above the session (CLAUDE.md, Layer Architecture), so a call into
 ``_lumascope.drivers`` skips the session, the API and the modules beneath
-it. The walk reads every import in the Kivy window (``ui/``,
-``lumaviewpro.py``) and the Qt window (``qt/`` outside its checks,
-``lumaviewpro_qt.py``) at any depth; an import under ``if TYPE_CHECKING:``
-names a type for an annotation, never runs, and passes.
+it. The walk reads every import in the GUI's files (``gui_files``) at any
+depth; an import under ``if TYPE_CHECKING:`` names a type for an annotation,
+never runs, and passes.
 """
 
 from __future__ import annotations
 
 import ast
 
-from tests.ast_seams import REPO_ROOT, imported_names, tracked_files
+from tests.ast_seams import REPO_ROOT, gui_files, imported_names
 
 _DRIVERS = '_lumascope.drivers'
-
-
-def _gui_files() -> list[str]:
-    return [
-        path
-        for path in [*tracked_files(['ui', 'qt']), 'lumaviewpro.py', 'lumaviewpro_qt.py']
-        if not path.startswith('qt/tests/')
-    ]
 
 
 def _type_only_lines(tree: ast.Module) -> set[int]:
@@ -61,7 +52,7 @@ def _driver_imports(path: str) -> list[str]:
 
 
 def test_neither_gui_imports_a_driver_to_run():
-    offenders = [found for path in _gui_files() for found in _driver_imports(path)]
+    offenders = [found for path in gui_files() for found in _driver_imports(path)]
     assert offenders == [], (
         'a GUI reaches the hardware through the session (session.scope.<api>), '
         'never a driver:\n' + '\n'.join(offenders)

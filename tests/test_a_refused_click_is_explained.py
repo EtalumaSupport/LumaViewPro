@@ -8,7 +8,9 @@ and whatever the engine refuses it raises, once, to the one reporter -- so a
 REST or SDK caller gets the same refusal with the same words, and the GUI
 decides nothing. The only branch a starter takes before the engine answers
 is its own Stop: whether the run this button started is still live is the
-engine's answer (``is_live_run``), and a press on it stops that run.
+engine's answer (``is_live_run``), and a press on it stops that run. The Qt window's
+run buttons share one such press, ``RunButton.press``; the panel that owns
+one hands its press there and takes no branch of its own.
 
 The other is a press whose own touch carried a refused edit
 (``refused_in_this_input``): Kivy commits a focused field before the
@@ -25,10 +27,14 @@ a gate that repeats one the API already raises (the file-drain gate this
 guard replaced was one), or one only the GUI enforces, which REST would
 never see. Either way it fails the build.
 
+The Qt window commits the field a press leaves as the press reaches the
+window, before any widget has it, whichever of a button's signals its
+handler is on, so only the Kivy window's bindings are held to a release.
+
 Test approach
 -------------
-The Kivy UI classes cannot be instantiated headlessly (ids, _app_ctx,
-worker pool), so the rule is held by AST over the starter roster, the same
+Neither window's classes are built here (ids, _app_ctx, worker pool; a
+QApplication), so the rule is held by AST over the starter roster, the same
 way the sibling guards in test_protocol_start_refusal_ui_gate.py and
 test_controls_lockout.py do it. The classifier is proven on planted
 branches, so a clean roster is not a vacuous pass.
@@ -43,7 +49,8 @@ from tests.ast_seams import REPO_ROOT, parse_module
 
 
 # Every button that starts a run or capture from the GUI: where it lives,
-# the kv handlers that reach it, and whether it is also its own run's Stop.
+# the kv handlers that reach it (none in the Qt window), and whether it is
+# also its own run's Stop.
 RUN_STARTERS = (
     # The protocol panel's Scan, Protocol and Autofocus Scan buttons share one press.
     (
@@ -72,6 +79,18 @@ RUN_STARTERS = (
     # A still is one frame: there is no run of its own to stop.
     ('ui/composite_capture.py', 'CompositeCapture', 'live_capture', ('live_capture',), False),
     ('ui/main_display.py', 'MainDisplay', 'record_button', ('record_button',), True),
+    # Every Qt run button's one press; its owners are ``RUN_BUTTON_OWNERS``.
+    ('qt/panels/run_button.py', 'RunButton', 'press', (), True),
+    ('qt/panels/capture.py', 'CapturePanel', '_capture_still', (), False),
+    ('qt/panels/capture.py', 'CapturePanel', '_record_pressed', (), True),
+)
+
+# The Qt handlers that hand a run button's press to ``RunButton.press``.
+RUN_BUTTON_OWNERS = (
+    ('qt/panels/protocol_runs.py', 'ProtocolRuns', '_pressed'),
+    ('qt/panels/motion_zstack.py', 'ZStack', '_acquire_pressed'),
+    ('qt/panels/motion_autofocus.py', 'FocusButton', '_pressed'),
+    ('qt/panels/capture.py', 'CapturePanel', '_composite_pressed'),
 )
 
 
@@ -118,10 +137,11 @@ def _returning_branches(method: ast.FunctionDef):
 
 
 def _is_own_stop(node: ast.If) -> bool:
-    # The own-run question: the handle the button's start returned is live,
-    # or, for Record, the recording controller has one open.
+    # The own-run question: the handle the button's start returned is live
+    # (``RunButton.live`` asks it of its own), or, for Record, the recording
+    # controller has one open.
     return any(
-        isinstance(sub, ast.Attribute) and sub.attr in ('is_live', 'is_recording')
+        isinstance(sub, ast.Attribute) and sub.attr in ('is_live', 'live', 'is_recording')
         for sub in ast.walk(node.test)
     )
 
@@ -165,6 +185,16 @@ def test_no_run_starter_refuses_a_click():
         'a run starter refuses a click itself instead of handing the press to '
         'the engine, whose refusal every client sees: ' + ', '.join(refusing)
     )
+
+
+def test_a_run_buttons_owner_hands_every_press_on():
+    """The panel that owns a Qt run button returns nothing early and sends the press to ``RunButton.press``."""
+    kept = []
+    for rel_path, class_name, method_name in RUN_BUTTON_OWNERS:
+        method = _method_node(rel_path, class_name, method_name)
+        if any(True for _ in _returning_branches(method)) or 'press' not in _called_names(method):
+            kept.append(f'{rel_path}:{method.lineno} {class_name}.{method_name}')
+    assert not kept, 'a run button press is decided by the panel that owns it: ' + ', '.join(kept)
 
 
 def test_every_run_starter_starts_nothing_off_a_refused_edit():
