@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from _lumascope.modules.channel_record import SliderSpan
 from qt.armed_slider import ArmedSlider
-from qt.commit_box import CommitBox
+from qt.commit_box import CommitBox, typed_number
 from qt.control_names import name_control
 
 
@@ -189,13 +189,12 @@ class ValueRow(QWidget):
 
     def _box_committed(self, text: str) -> None:
         # Enter on the box, or leaving it edited; an entry that is no number
-        # is the owner's to put back and record, as Kivy's typed_number.
-        try:
-            value = float(int(text) if self._integer else float(text))
-        except ValueError:
+        # is the owner's to put back and record.
+        value = typed_number(text, int if self._integer else float)
+        if value is None:
             self.typed_unread.emit(text)
             return
-        self.committed.emit(value, Gesture.TEXT)
+        self.committed.emit(float(value), Gesture.TEXT)
 
     @property
     def typed_text(self) -> str:

@@ -63,7 +63,7 @@ from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt import gestures
-from qt.commit_box import CommitBox
+from qt.commit_box import CommitBox, typed_number
 from qt.control_names import name_control
 from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
@@ -97,14 +97,6 @@ def _position_box(longest: str, name: str) -> CommitBox:
     box.setValidator(validator)
     box.setAlignment(Qt.AlignmentFlag.AlignRight)
     return box
-
-
-def _typed_number(text: str) -> float | None:
-    """The number a box committed, or None for an entry that is no number ('', '-', '.')."""
-    try:
-        return float(text)
-    except ValueError:
-        return None
 
 
 def _on_two_lines(name: str) -> str:
@@ -553,7 +545,7 @@ class MotionPanel(Panel):
         gestures.jog(self.session, axis, direction, coarse, self.redraw)
 
     def _plate_typed(self, axis: str, box: CommitBox, text: str) -> None:
-        mm = _typed_number(text)
+        mm = typed_number(text)
         if mm is None:
             # An entry the box takes but that is no number is still the person
             # at this control: nothing moves, the box shows the API's reading
@@ -577,7 +569,7 @@ class MotionPanel(Panel):
 
     def _z_typed(self, text: str) -> None:
         gui_logger.text_input('Z_POSITION', text)
-        um = _typed_number(text)
+        um = typed_number(text)
         if um is None:
             self.redraw()
             gui_logger.text_input('Z_POSITION_APPLIED', self._z_box.text())

@@ -49,7 +49,7 @@ from _lumascope.modules import common_utils, gui_logger, gui_request
 from _lumascope.modules.protocol import schedule_from_parts, schedule_parts
 from _lumascope.modules.scope_session import ScopeSession
 from qt import file_dialogs, questions
-from qt.commit_box import CommitBox
+from qt.commit_box import CommitBox, typed_number
 from qt.control_names import name_control
 from qt.dispatch import leave_field
 from qt.icon_button import icon_button
@@ -813,9 +813,8 @@ class ProtocolPanel(Panel):
         # the protocol has no step for is the Session's refusal. An entry that
         # is no number ('', '-') moves nothing, and the box is put back.
         self.step_number.put_back(str(self.curr_step + 1))
-        try:
-            number = int(typed)
-        except ValueError:
+        number = typed_number(typed, int)
+        if number is None:
             gui_logger.text_input('STEP_NUMBER_APPLIED', self.step_number.text())
             return
         # Asked whatever the list holds: a number with no step is the Session's to refuse.

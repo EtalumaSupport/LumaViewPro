@@ -7,9 +7,9 @@ typed commits nothing. Enter in a box nobody typed in commits the newest
 text written from code, shown yet or not. Enter gives up the focus before
 it commits, as Kivy's does, so the commit's own redraw can write the box.
 
-The owner parses the text: an entry that is no number ('', '-', '.', which
-a validator admits while typing) is the owner's to put back and record,
-as Kivy's ``typed_number`` callers do.
+The owner of a box for a number reads its text with ``typed_number``: an
+entry that is no number ('', '-', '.', which a validator admits while
+typing) is the owner's to put back and record.
 
 Qt's ``editingFinished`` commits an edited box too: Qt emits it on a
 focus-out whose text the validator accepts, and ``qt.dispatch.leave_field``
@@ -31,11 +31,21 @@ box. Esc in an unedited box is not the box's: its dialog takes it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFocusEvent, QKeyEvent
 from PySide6.QtWidgets import QWidget
 
 from qt.widths import TextBox
+
+
+def typed_number(text: str, cast: Callable[[str], float] = float) -> float | None:
+    """The number a box committed, or None for an entry that is no number ('', '-', '.')."""
+    try:
+        return cast(text)
+    except ValueError:
+        return None
 
 
 class CommitBox(TextBox):

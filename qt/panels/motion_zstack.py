@@ -36,7 +36,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.zstack_config import ZStackReference
-from qt.commit_box import CommitBox
+from qt.commit_box import CommitBox, typed_number
 from qt.control_names import name_control
 from qt.panels.held_frames import hold_brief
 from qt.panels.rows import centered, heading
@@ -125,10 +125,7 @@ class ZStack(QWidget):
     def _typed(self, key: str, name: str, box: CommitBox, text: str) -> None:
         gui_logger.text_input(name, text)
         path = f'zstack.{key}'
-        try:
-            value = float(text)
-        except ValueError:
-            value = None
+        value = typed_number(text)
         if value is not None:
             gui_request.run_reported(lambda: self.session.set_setting(path, value), None, name)
         stored = self.session.setting(path)
