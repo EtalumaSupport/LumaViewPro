@@ -37,10 +37,10 @@
 # run; the report is kept as the artifact `slow-marks-report`, and
 # `tools/slow_marks.py apply` writes it into the tests.
 #
-# The nightly's call also runs the Qt tests that open a real window
-# (`native_windows`, qt/tests/conftest.py), which every other run skips: a job
-# of its own on 3.13, one test at a time, since side by side the runner's
-# software OpenGL draws too slowly for the tests of the drawn rate.
+# The test job skips the Qt tests that open a real window (`native_windows`,
+# qt/tests/conftest.py). Every run has a job of its own for them, on 3.13, one
+# test at a time, since side by side the runner's software OpenGL draws too
+# slowly for the tests of the drawn rate.
 #
 # The audit job checks every pinned package against the published security
 # advisories (pip-audit, PyPI's advisory database), on every run but a push's:
@@ -283,13 +283,12 @@ jobs:
         run: git ls-files '*.py' '*.kv' | xargs python tools/check_rules.py --paths
 
   qt-windows:
-    # Only the nightly's call passes a ref.
-    if: inputs.ref
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
+          # Empty for a push or pull request: the commit that triggered it.
           ref: ${{ inputs.ref }}
 
       - uses: actions/setup-python@v5
