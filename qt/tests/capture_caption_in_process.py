@@ -183,7 +183,7 @@ def test_a_summed_still_is_counted_down_then_named_while_written_and_while_held(
 
         pause.let_go()
         pump_until(lvp.app, write.reached)
-        _pump_until_said(lvp, 'Capturing or saving a still')
+        _pump_until_said(lvp, 'Capturing a still')
         assert not lvp.caption.bar.isVisible()
 
         write.let_go()
@@ -202,13 +202,13 @@ def test_a_one_frame_still_is_named_until_its_picture_is_held(lvp, monkeypatch):
         with _writes_paused(monkeypatch, 2) as [plain, marked]:
             _press_capture(lvp)
             pump_until(lvp.app, plain.reached)
-            _pump_until_said(lvp, 'Capturing or saving a still')
+            _pump_until_said(lvp, 'Capturing a still')
             assert not lvp.caption.bar.isVisible()
 
             plain.let_go()
             pump_until(lvp.app, marked.reached)
             _pump_until_said(lvp, 'Showing the captured still (')
-            assert 'Capturing or saving a still' in lvp.line.text()
+            assert 'Capturing a still' in lvp.line.text()
     finally:
         lvp.session.set_setting('capture_shown_s', 1)
         _hold(lvp, None, seconds=0.0)

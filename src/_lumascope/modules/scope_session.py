@@ -2054,7 +2054,7 @@ class ScopeSession:
     def _still_work(progress: SumProgress | None) -> WorkItem:
         """The still being taken or saved, with the frames its sum still has to take while it takes them."""
         if progress is None:
-            return WorkItem(live_work.WorkKind.STILL, 'Capturing or saving a still')
+            return WorkItem(live_work.WorkKind.STILL, 'Capturing a still')
         left = progress.of - progress.kept
         return WorkItem(
             live_work.WorkKind.STILL,
