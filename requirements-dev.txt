@@ -24,9 +24,9 @@ attrs==26.1.0
     # via
     #   jsonschema
     #   referencing
-austin-dist==4.1.0 ; sys_platform == 'darwin'
+austin-dist==4.1.0
     # via -r requirements-dev.in
-austin-python==2.8.0 ; sys_platform == 'darwin'
+austin-python==2.8.0
     # via -r requirements-dev.in
 av==19.1.0
     # via
@@ -396,7 +396,7 @@ tifffile==2026.12.12
     #   -c requirements-build.txt
     #   -r requirements.in
     #   scikit-image
-toml==0.10.2 ; sys_platform == 'darwin'
+toml==0.10.2
     # via austin-python
 tomli==2.5.0
     # via pip-audit

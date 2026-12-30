@@ -1,9 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Tests for the profiling harness (tools/profiling/profile_session.py).
 
-Regression: a bare ``py-spy`` invocation fails under sudo (needed to attach on
-macOS) because sudo sanitizes PATH. The harness must resolve py-spy's absolute
-path from the interpreter's own bin dir so the same command works elevated.
+A bare tool name fails under sudo (needed to attach on macOS), which sanitizes
+PATH, and in a venv that was not activated. The harness resolves the tool's
+absolute path from the folder this Python installs programs in, so the same
+command works in both.
 
 The build an artifact names is the profiled process's, read from its own launch
 banner in the log it holds open, never the profiler's checkout.
@@ -11,6 +12,7 @@ banner in the log it holds open, never the profiler's checkout.
 
 import contextlib
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -24,35 +26,35 @@ from tools.profiling.aggregate import parse_folded
 from tools.profiling.profile_session import (
     AUSTIN,
     NO_PYTHON_FRAME,
-    PY_SPY,
     _attach_hint,
     _recorded,
-    _refused_attach,
-    _sampler,
     austin_to_folded,
     sampler_command,
     tool_path,
 )
 
 
-class TestPyspyPath:
-    def test_resolves_next_to_interpreter(self, tmp_path):
-        # py-spy is installed alongside the interpreter; that path wins even when
-        # PATH is empty (the sudo case).
-        (tmp_path / 'py-spy').write_text('')
-        assert tool_path('py-spy', interpreter_dir=tmp_path) == str(tmp_path / 'py-spy')
+class TestToolPath:
+    def test_resolves_in_the_folder_this_python_installs_programs_in(self, tmp_path, monkeypatch):
+        # Found with PATH empty (the sudo case, a venv not activated), and where
+        # that folder is not the interpreter's own (Windows' Scripts).
+        program = tmp_path / 'lvp-made-up-tool'
+        program.write_text('')
+        program.chmod(0o755)
+        monkeypatch.setenv('PATH', '')
+        monkeypatch.setattr('sysconfig.get_path', lambda name: {'scripts': str(tmp_path)}[name])
+        assert tool_path('lvp-made-up-tool') == str(program)
 
     def test_falls_back_to_path(self, tmp_path, monkeypatch):
-        # Not next to the interpreter -> use PATH.
-        monkeypatch.setattr(
-            'tools.profiling.profile_session.shutil.which', lambda name: '/usr/local/bin/py-spy'
-        )
-        assert tool_path('py-spy', interpreter_dir=tmp_path) == '/usr/local/bin/py-spy'
+        program = tmp_path / 'lvp-made-up-tool'
+        program.write_text('')
+        program.chmod(0o755)
+        monkeypatch.setenv('PATH', str(tmp_path))
+        assert tool_path('lvp-made-up-tool') == str(program)
 
-    def test_raises_when_missing_everywhere(self, tmp_path, monkeypatch):
-        monkeypatch.setattr('tools.profiling.profile_session.shutil.which', lambda name: None)
-        with pytest.raises(FileNotFoundError, match='py-spy not found'):
-            tool_path('py-spy', interpreter_dir=tmp_path)
+    def test_raises_when_missing_everywhere(self):
+        with pytest.raises(FileNotFoundError, match='lvp-made-up-tool not found'):
+            tool_path('lvp-made-up-tool')
 
 
 # --- the build the profiler names is the profiled process's own --------------
@@ -153,7 +155,7 @@ def test_a_profile_names_the_build_its_process_launched_with(tmp_path, monkeypat
     folder = linked_checkout(tmp_path)
     monkeypatch.setattr(
         'tools.profiling.profile_session._run_sampler',
-        lambda sampler, pid, duration_s, rate_hz, raw_path: raw_path.write_text('') or 1.0,
+        lambda pid, duration_s, rate_hz, raw_path: raw_path.write_text('') or 1.0,
     )
 
     with _lumaviewpro(folder, 'banner') as pid:
@@ -162,7 +164,7 @@ def test_a_profile_names_the_build_its_process_launched_with(tmp_path, monkeypat
         )
         evidence = _evidence(pid, folder)
 
-    assert artifact['manifest']['sampler'] == _sampler()
+    assert artifact['manifest']['sampler'] == AUSTIN
     build = artifact['manifest']['build']
     assert build is not None, f'{artifact["manifest"]["build_identity_source"]}\n{evidence}'
     assert set(build) == {'version', 'built', 'commit_guid', 'build_id', 'runtime', 'pid', 'git'}
@@ -223,19 +225,13 @@ def test_a_process_holding_no_log_says_so():
     }
 
 
-# --- the sampler, by host ------------------------------------------------------
-
-
-def test_the_mac_samples_with_austin_on_cpu_only_and_every_other_host_with_py_spy():
-    assert _sampler('darwin') == AUSTIN
-    assert _sampler('win32') == PY_SPY
-    assert _sampler('linux') == PY_SPY
+# --- the sampler ---------------------------------------------------------------
 
 
 def test_austin_records_on_cpu_stacks_at_the_requested_rate(monkeypatch):
     monkeypatch.setattr('tools.profiling.profile_session.tool_path', lambda name: name)
 
-    command = sampler_command(AUSTIN, 123, 15, 50, pathlib.Path('/out/stacks.mojo'))
+    command = sampler_command(123, 15, 50, pathlib.Path('/out/stacks.mojo'))
 
     assert command == [
         'austin',
@@ -251,41 +247,7 @@ def test_austin_records_on_cpu_stacks_at_the_requested_rate(monkeypatch):
     ]
 
 
-def test_py_spy_records_folded_stacks_with_the_options_asked_and_austin_refuses_them():
-    command = sampler_command(
-        PY_SPY,
-        123,
-        60,
-        100,
-        pathlib.Path('/out/stacks.txt'),
-        executable='/opt/py-spy',
-        gil_only=True,
-        native=True,
-        threads=True,
-    )
-
-    assert command == [
-        '/opt/py-spy',
-        'record',
-        '--gil',
-        '--native',
-        '--threads',
-        '--pid',
-        '123',
-        '--format',
-        'raw',
-        '--rate',
-        '100',
-        '--duration',
-        '60',
-        '--output',
-        '/out/stacks.txt',
-    ]
-    with pytest.raises(ValueError, match='py-spy options'):
-        sampler_command(AUSTIN, 123, 60, 100, pathlib.Path('/out/s.mojo'), threads=True)
-
-
-def test_austin_samples_become_one_folded_sample_each_with_py_spy_shaped_frames():
+def test_austin_samples_become_one_folded_sample_each():
     # mojo2austin's text: one line per sample, frames file:qualname:line, the
     # sample's microseconds last; a sample on a thread with no Python frame too.
     austin_text = (
@@ -317,16 +279,56 @@ def test_a_refused_attach_on_the_mac_names_its_cause_by_whether_it_ran_as_root()
     assert _attach_hint('win32', is_root=False) == ''
 
 
-def test_austin_ending_its_window_or_its_target_is_a_recording_and_only_its_eperm_is_a_refused_attach():
-    # austin ends its -x window by emulating Ctrl-C and exits 254 (-SIGINT); a
-    # window cut short by the target's exit exits 0, the recording kept.
-    assert _recorded(AUSTIN, 254)
-    assert _recorded(AUSTIN, 0)
-    assert not _recorded(AUSTIN, 2)
-    assert _refused_attach(AUSTIN, 2, '')
-    assert not _refused_attach(AUSTIN, 1, '')
-    assert not _recorded(PY_SPY, 254)
-    assert _refused_attach(PY_SPY, 1, 'This program requires root on OSX.')
+def test_austin_ending_its_window_or_its_target_is_a_recording_and_nothing_else_is():
+    # austin ends its -x window by emulating Ctrl-C and exits -SIGINT, 254 on
+    # macOS and 4294967294 on Windows; 0 is a target it can no longer read.
+    assert _recorded(254, target_running=True)
+    assert _recorded(4294967294, target_running=True)
+    assert _recorded(0, target_running=False)
+    assert not _recorded(0, target_running=True)
+    assert not _recorded(1, target_running=True)
+    assert not _recorded(2, target_running=True)
+
+
+# Prints the length of what a tool said, read as the profiler reads it; the tool
+# says one character that ASCII does not hold.
+_READS_A_MESSAGE = """
+import sys
+from tools.profiling.profile_session import _run_tool
+said = _run_tool([sys.executable, '-c', 'import sys; sys.stderr.buffer.write(bytes([0xCE, 0xBC]))'])
+print(len(said.stderr), hex(ord(said.stderr)))
+"""
+
+
+def test_a_samplers_message_is_read_as_utf_8_on_a_host_whose_encoding_is_not():
+    environment = {
+        **os.environ,
+        'PYTHONUTF8': '0',
+        'PYTHONCOERCECLOCALE': '0',
+        'LC_ALL': 'C',
+    }
+    done = subprocess.run(
+        [sys.executable, '-c', _READS_A_MESSAGE],
+        cwd=REPO,
+        env=environment,
+        capture_output=True,
+        encoding='utf-8',
+    )
+
+    assert done.stdout.split() == ['1', '0x3bc'], done.stderr
+
+
+def test_a_sampler_that_stops_reading_a_live_process_fails_and_says_so(tmp_path, monkeypatch):
+    # a stand-in by design: austin needs root to attach on macOS; this one ends
+    # as austin does when it cannot read its target, exit 0 and nothing recorded.
+    monkeypatch.setattr(
+        'tools.profiling.profile_session.subprocess.run',
+        lambda command, **kwargs: subprocess.CompletedProcess(command, 0, '', ''),
+    )
+    monkeypatch.setattr('tools.profiling.profile_session.tool_path', lambda name: name)
+
+    with pytest.raises(RuntimeError, match=f'stopped reading process {os.getpid()}'):
+        profile_session.profile(os.getpid(), 1, 50, 'unread', tmp_path, None)
 
 
 @pytest.mark.slow
@@ -359,7 +361,6 @@ def test_a_process_that_exits_inside_the_window_keeps_its_recording_and_says_so(
             pathlib.Path(command[command.index('-o') + 1]).write_bytes(b'mojo')
         return subprocess.CompletedProcess(command, 0, '', '')
 
-    monkeypatch.setattr('tools.profiling.profile_session._sampler', lambda: AUSTIN)
     monkeypatch.setattr('tools.profiling.profile_session.tool_path', lambda name: name)
     monkeypatch.setattr('tools.profiling.profile_session.subprocess.run', sampler_run)
 

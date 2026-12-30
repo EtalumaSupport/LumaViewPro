@@ -9,8 +9,12 @@ CPU FAIL -- is pure and testable here against synthetic artifacts. A seeded
 50/50 artifact must go red where the true split is 70/30.
 """
 
+import subprocess
+import sys
+
 import pytest
 
+from tools.profiling import ground_truth
 from tools.profiling._synthetic_workload import ITERS_PER_CYCLE, iter_counts
 from tools.profiling.ground_truth import (
     check_gil_free,
@@ -28,7 +32,7 @@ def _artifact(functions, total_cpu_cores=1.0):
     }
 
 
-# py-spy leaf strings carry the source location, so the check must substring-match.
+# Leaf strings carry the source location, so the check must substring-match.
 _A = '_hot_a (tools/profiling/_synthetic_workload.py:63)'
 _B = '_hot_b (tools/profiling/_synthetic_workload.py:71)'
 _SLEEP = '_idle_sleeper (tools/profiling/_synthetic_workload.py:79)'
@@ -147,3 +151,26 @@ def test_the_verdicts_are_saved_beside_the_profiles(tmp_path):
 
     assert path.parent == tmp_path
     assert path.read_text() == split.report + '\n\n' + gil_free.report + '\n'
+
+
+def test_the_process_profiled_is_the_one_the_workload_names(tmp_path, monkeypatch):
+    # A Windows venv's python.exe is a launcher: the process started is not the
+    # one that burns, and the workload's first line names the one that does.
+    profiled = []
+    artifact = tmp_path / 'artifact.json'
+    artifact.write_text('{}', encoding='utf-8')
+    start = subprocess.Popen
+
+    # a stand-in by design: a launcher, which this host's Python does not have.
+    def launch(command, **kwargs):
+        line = 'synthetic_workload pid=4242 split=0.7'
+        script = f'import time; print({line!r}, flush=True); time.sleep(60)'
+        return start([sys.executable, '-c', script], **kwargs)
+
+    monkeypatch.setattr(ground_truth.subprocess, 'Popen', launch)
+    # a stand-in by design: the sampler needs root to attach on macOS.
+    monkeypatch.setattr(ground_truth, 'profile', lambda **asked: profiled.append(asked) or artifact)
+
+    ground_truth._profile_workload(['--split', '0.7'], 'probe', 1, 50, tmp_path)
+
+    assert [asked['pid'] for asked in profiled] == [4242]

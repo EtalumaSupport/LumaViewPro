@@ -55,7 +55,7 @@ import psutil
 
 from qt.bench.probe import SETTLE_S
 from qt.testing import REPO, Installation, make_installation
-from tools.profiling.profile_session import PY_SPY, sampler_command, tool_path
+from tools.profiling.profile_session import tool_path
 
 RESULTS = REPO / 'qt' / 'bench' / 'results'
 SHOTS = REPO / 'qt' / '_shots'
@@ -91,6 +91,8 @@ _QUIET_SAMPLE_S = 5.0
 _END_GRACE_S = 10.0
 # py-spy's rate, W3c's.
 PY_SPY_RATE_HZ = 100
+# What ``--py-spy`` with no path asks for: the py-spy of the dev requirements.
+PY_SPY = 'py-spy'
 
 
 def installation_for(condition: str) -> Installation:
@@ -210,17 +212,23 @@ def _sample_the_window(
         if host.poll() is not None:
             return None
         time.sleep(0.1)
-    command = sampler_command(
-        PY_SPY,
-        int(opened.read_text(encoding='utf-8')),
-        math.ceil(seconds),
-        PY_SPY_RATE_HZ,
-        sample,
-        executable=py_spy,
-        gil_only=True,
-        native=True,
-        threads=True,
-    )
+    command = [
+        py_spy,
+        'record',
+        '--gil',
+        '--native',
+        '--threads',
+        '--pid',
+        opened.read_text(encoding='utf-8'),
+        '--format',
+        'raw',
+        '--rate',
+        str(PY_SPY_RATE_HZ),
+        '--duration',
+        str(math.ceil(seconds)),
+        '--output',
+        str(sample),
+    ]
     return subprocess.run(command, check=False).returncode
 
 

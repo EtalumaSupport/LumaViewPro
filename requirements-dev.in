@@ -61,14 +61,14 @@ jsonschema>=4.26.0
 rfc3339-validator>=0.1.4
 
 # Profiling — see Firmware/docs/PROFILING_PRACTICE.md
-# py-spy: sampling profiler, attaches to live LVP process without restart,
-# low overhead so it can run for hours without warping timing data.
+# austin: the CPU profiler's sampler (tools/profiling/profile_session.py);
+# austin-python carries its mojo2austin converter. Both GPL-3.0: run as separate
+# programs, never imported.
+austin-dist>=4.0.0
+austin-python>=2.3.0
+# py-spy: who holds the interpreter lock (qt/bench), and the stacks of a hung
+# process.
 py-spy>=0.4
-# austin: the profiler's sampler on macOS, where py-spy counts a sleeping thread
-# as CPU (tools/profiling/profile_session.py); austin-python carries its
-# mojo2austin converter. Both GPL-3.0: run as separate programs, never imported.
-austin-dist>=4.0.0; sys_platform == "darwin"
-austin-python>=2.3.0; sys_platform == "darwin"
 ome-types>=0.6.3
 
 # The OME 2016-06 schema gate (tests/ome_schema.py): validates every OME

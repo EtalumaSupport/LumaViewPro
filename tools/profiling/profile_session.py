@@ -9,9 +9,12 @@ load to LVP's hot path. Run it on the bench box against a live session:
         --duration 60 --rate 50 --scenario liveview-fit \
         --settings-json data/current.json
 
-The sampler is py-spy, which attaches without elevation on Windows, and on
-macOS austin's on-CPU mode, run under sudo against a LumaViewPro started from a
-Homebrew Python: macOS refuses any attach to python.org's hardened interpreter.
+The sampler is austin's on-CPU mode, which counts no waiting thread as CPU. It
+attaches without elevation on Windows; on macOS it runs under sudo, against a
+LumaViewPro started from a Homebrew Python, since macOS refuses any attach to
+python.org's hardened interpreter. austin cannot read a file or function name
+that is not plain ASCII: a LumaViewPro run from a folder so named has its own
+functions counted under ``<no Python frame>``.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import threading
 import time
 from dataclasses import asdict
@@ -37,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
 from _lumascope.modules.log_stamp import LOG_DATEFMT
 from tools.profiling.aggregate import compute_absolute_cpu, parse_folded
 
-# The samplers are sampling profilers: a low rate is cheap but coarse, a long window
+# austin is a sampling profiler: a low rate is cheap but coarse, a long window
 # recovers the resolution. 50 Hz over 60 s = 3000 votes (~+-2% on a 10% fn).
 DEFAULT_RATE_HZ = 50
 DEFAULT_DURATION_S = 60
@@ -178,100 +182,43 @@ def _sample_total_cpu(pid: int, duration_s: float, out: list[float], stop: threa
             break
 
 
-def tool_path(name: str, interpreter_dir: Path | None = None) -> str:
-    """Absolute path to a sampling tool's binary (py-spy, austin, mojo2austin).
+def tool_path(name: str) -> str:
+    """Absolute path to a sampling tool's program (austin, mojo2austin, py-spy).
 
-    A bare name fails under ``sudo`` (needed to attach on macOS) because sudo
-    replaces PATH with a sanitized secure_path that omits the interpreter's bin
-    dir. The tools are installed alongside the running interpreter, so resolve
-    there first, then fall back to PATH for the case where one lives elsewhere.
+    A bare name fails under ``sudo`` (needed to attach on macOS), whose
+    sanitized PATH omits this Python's programs, and in a venv that was not
+    activated. So the folder this Python installs programs in comes first, then
+    PATH for a tool that lives elsewhere.
     """
-    interpreter_dir = interpreter_dir or Path(sys.executable).parent
-    candidate = interpreter_dir / name
-    if candidate.exists():
-        return str(candidate)
-    found = shutil.which(name)
+    scripts = sysconfig.get_path('scripts')
+    found = shutil.which(name, path=scripts) or shutil.which(name)
     if found:
         return found
     raise FileNotFoundError(
-        f'{name} not found next to the interpreter ({candidate}) or on PATH. '
+        f"{name} not found among this Python's programs ({scripts}) or on PATH. "
         f'Install the dev requirements (pip install -r requirements-dev.txt).'
     )
 
 
-# The sampler, by host. On macOS py-spy counts a sleeping thread as CPU (its
-# idle filter never acts there; ground truth 2026-10-09: a sleeper at 0.47
-# cores), and austin's on-CPU mode does not. Elsewhere py-spy, the measured
-# reference, until austin's ground truth is run on Windows.
+# The one sampler. py-spy counts a sleeping thread as CPU on macOS (ground truth
+# 2026-10-09: a sleeper at 0.47 cores); austin's on-CPU mode passes both
+# ground-truth checks there and on Windows.
 AUSTIN = 'austin -c'
-PY_SPY = 'py-spy'
 
 
-def _sampler(host: str = sys.platform) -> str:
-    return AUSTIN if host == 'darwin' else PY_SPY
-
-
-def sampler_command(
-    sampler: str,
-    pid: int,
-    duration_s: int,
-    rate_hz: int,
-    out: Path,
-    *,
-    executable: str | None = None,
-    gil_only: bool = False,
-    native: bool = False,
-    threads: bool = False,
-) -> list[str]:
-    """The command that records ``duration_s`` of the process's stacks to ``out``.
-
-    The one sampler command: this module's and the Qt bench's
-    (``qt.bench.bench``). py-spy's is folded stacks (``--format raw``).
-
-    Args:
-        executable: py-spy's own path, when it is not beside the interpreter
-            or on PATH; None finds it there.
-        gil_only: py-spy's ``--gil``: only samples taken while a thread holds
-            the interpreter lock.
-        native: py-spy's ``--native``: C and C++ frames as well.
-        threads: py-spy's ``--threads``: each stack's first frame is its
-            thread, ``thread (<id>)`` or ``thread (<id>): <name>``.
-
-    Raises:
-        ValueError: a py-spy option, or ``executable``, asked of austin.
-    """
-    if sampler == AUSTIN:
-        if executable is not None or gil_only or native or threads:
-            raise ValueError('executable, gil_only, native and threads are py-spy options')
-        interval_us = round(1_000_000 / rate_hz)
-        return [
-            tool_path('austin'),
-            '-c',
-            '-i',
-            f'{interval_us}us',
-            '-x',
-            str(duration_s),
-            '-p',
-            str(pid),
-            '-o',
-            str(out),
-        ]
-    # Without native, Python frames only, the cheap mode.
+def sampler_command(pid: int, duration_s: int, rate_hz: int, out: Path) -> list[str]:
+    """The command that records ``duration_s`` of the process's on-CPU stacks to ``out``."""
+    interval_us = round(1_000_000 / rate_hz)
     return [
-        executable or tool_path('py-spy'),
-        'record',
-        *(['--gil'] if gil_only else []),
-        *(['--native'] if native else []),
-        *(['--threads'] if threads else []),
-        '--pid',
-        str(pid),
-        '--format',
-        'raw',
-        '--rate',
-        str(rate_hz),
-        '--duration',
+        tool_path('austin'),
+        '-c',
+        '-i',
+        f'{interval_us}us',
+        '-x',
         str(duration_s),
-        '--output',
+        '-p',
+        str(pid),
+        '-o',
         str(out),
     ]
 
@@ -287,7 +234,7 @@ def austin_to_folded(text: str) -> str:
     ``mojo2austin`` writes one line per sample: ``P<pid>;T<iid>:<tid>;`` then
     frames ``file:qualname:line`` and the sample's microseconds. Each becomes
     one folded sample with its frames written ``qualname (file:line)``. The
-    microseconds are dropped: a line is a sample, as py-spy counts them.
+    microseconds are dropped: a line is a sample.
     """
     lines = []
     for raw_line in text.splitlines():
@@ -304,18 +251,21 @@ def austin_to_folded(text: str) -> str:
     return '\n'.join(lines) + '\n'
 
 
-# austin's exits (austin 4.0.0 src/austin.c, error.h): its -x window ends by
-# emulating Ctrl-C, so a full recording returns -SIGINT, 254. A target that
-# exits mid-window fails its next sample and its re-attach, and
-# do_single_process takes that OS error for the process gone and returns
-# success, so austin exits 0 with the recording up to the exit in its output.
-# A refused attach is AUSTIN_EPERM, 2.
-_AUSTIN_RECORDED = (254, 0)
+# austin's exits (austin 4.1.0 src/austin.c, error.h): its -x window ends by
+# emulating Ctrl-C, so a full recording returns -SIGINT, which macOS and Linux
+# report as 254 and Windows as 4294967294. A refused attach is AUSTIN_EPERM, 2.
+_AUSTIN_WINDOW_ENDED = (254, 4294967294)
 _AUSTIN_EPERM = 2
 
 
-def _recorded(sampler: str, returncode: int) -> bool:
-    return returncode in (_AUSTIN_RECORDED if sampler == AUSTIN else (0,))
+def _recorded(returncode: int, target_running: bool) -> bool:
+    """Whether austin's exit left a recording to read.
+
+    austin exits 0 when it can no longer read its target. A target that exited
+    mid-window leaves the recording up to its exit; one still running was not
+    read, and its recording is short or empty.
+    """
+    return returncode in _AUSTIN_WINDOW_ENDED or (returncode == 0 and not target_running)
 
 
 def _still_running(pid: int) -> bool:
@@ -324,12 +274,6 @@ def _still_running(pid: int) -> bool:
         return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
     except psutil.NoSuchProcess:
         return False
-
-
-def _refused_attach(sampler: str, returncode: int, stderr: str) -> bool:
-    if sampler == AUSTIN:
-        return returncode == _AUSTIN_EPERM
-    return 'root' in stderr.lower() or 'permission' in stderr.lower()
 
 
 def _attach_hint(host: str, is_root: bool) -> str:
@@ -345,45 +289,43 @@ def _attach_hint(host: str, is_root: bool) -> str:
     )
 
 
-def _run_sampler(sampler: str, pid: int, duration_s: int, rate_hz: int, raw_path: Path) -> float:
+def _run_tool(command: list[str]) -> subprocess.CompletedProcess:
+    """Run a sampling tool; its messages are UTF-8 whatever the host's own encoding."""
+    return subprocess.run(command, capture_output=True, encoding='utf-8', errors='replace')
+
+
+def _run_sampler(pid: int, duration_s: int, rate_hz: int, raw_path: Path) -> float:
     """Record the process's stacks and leave them at ``raw_path`` as folded lines.
 
     Returns the seconds the sampler ran: the window asked for, or less when
     the process exited inside it, whose recording up to the exit is kept.
     """
-    recorded = raw_path.with_suffix('.mojo') if sampler == AUSTIN else raw_path
+    recorded = raw_path.with_suffix('.mojo')
     started = time.monotonic()
-    result = subprocess.run(
-        sampler_command(sampler, pid, duration_s, rate_hz, recorded),
-        capture_output=True,
-        text=True,
-    )
+    result = _run_tool(sampler_command(pid, duration_s, rate_hz, recorded))
     recorded_s = time.monotonic() - started
-    if not _recorded(sampler, result.returncode):
+    if not _recorded(result.returncode, _still_running(pid)):
         # Surface the sampler's own reason (permission, dead pid, non-Python
         # target) instead of a bare CalledProcessError -- the failure must be
         # legible.
         hint = ''
-        if _refused_attach(sampler, result.returncode, result.stderr):
+        if result.returncode == _AUSTIN_EPERM:
             hint = _attach_hint(sys.platform, hasattr(os, 'geteuid') and os.geteuid() == 0)
+        elif result.returncode == 0:
+            hint = f' -- it stopped reading process {pid}, which is still running.'
         raise RuntimeError(
-            f'{sampler} failed (exit {result.returncode}): {result.stderr.strip()}{hint}'
+            f'{AUSTIN} failed (exit {result.returncode}): {result.stderr.strip()}{hint}'
         )
-    if sampler == AUSTIN:
-        text_path = raw_path.with_suffix('.austin')
-        converted = subprocess.run(
-            [tool_path('mojo2austin'), str(recorded), str(text_path)],
-            capture_output=True,
-            text=True,
+    text_path = raw_path.with_suffix('.austin')
+    converted = _run_tool([tool_path('mojo2austin'), str(recorded), str(text_path)])
+    if converted.returncode != 0:
+        raise RuntimeError(
+            f'mojo2austin failed (exit {converted.returncode}): {converted.stderr.strip()}'
         )
-        if converted.returncode != 0:
-            raise RuntimeError(
-                f'mojo2austin failed (exit {converted.returncode}): {converted.stderr.strip()}'
-            )
-        raw_path.write_text(
-            austin_to_folded(text_path.read_text(encoding='utf-8', errors='replace')),
-            encoding='utf-8',
-        )
+    raw_path.write_text(
+        austin_to_folded(text_path.read_text(encoding='utf-8', errors='replace')),
+        encoding='utf-8',
+    )
     return recorded_s
 
 
@@ -399,7 +341,6 @@ def profile(
     outdir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime('%Y%m%d_%H%M%S')
     build = _build_of(pid)
-    sampler_name = _sampler()
     raw_path = outdir / f'stacks_{stamp}.folded'
 
     cpu_samples: list[float] = []
@@ -408,7 +349,7 @@ def profile(
         target=_sample_total_cpu, args=(pid, duration_s, cpu_samples, stop), daemon=True
     )
     cpu_thread.start()
-    recorded_s = _run_sampler(sampler_name, pid, duration_s, rate_hz, raw_path)
+    recorded_s = _run_sampler(pid, duration_s, rate_hz, raw_path)
     target_exited = not _still_running(pid)
     stop.set()
     cpu_thread.join(timeout=3)
@@ -431,7 +372,7 @@ def profile(
             'os': platform.platform(),
             'scenario': scenario,
             **build,
-            'sampler': sampler_name,
+            'sampler': AUSTIN,
             'pid': pid,
             'cmdline': cmdline,
             # The window asked for; recorded_s is how long the sampler ran,

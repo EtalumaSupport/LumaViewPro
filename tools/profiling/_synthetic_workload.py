@@ -4,7 +4,7 @@ profiler against ground truth.
 
 The profiler's load-bearing premise is ``absolute_cpu[fn] = share[fn] x
 total_process_cpu``. On synthetic samples that is unit-tested arithmetic; on a
-REAL running process it is a hypothesis until measured -- py-spy's self-sample
+REAL running process it is a hypothesis until measured -- the sampler's self-sample
 shares must actually reflect the true CPU-time split. This module is that known
 truth: it burns a configured fraction of its time in two distinctly-named leaf
 functions (default 70 / 30) plus a sleeping thread that must NOT be counted as
@@ -22,7 +22,7 @@ Run it standalone (it prints its PID and burns for a duration):
     python -m tools.profiling._synthetic_workload --gil-free --duration 60
 
 The two hot functions share an IDENTICAL inner loop but are deliberately NOT
-factored into one helper: py-spy attributes self-time to the LEAF frame, so the
+factored into one helper: the sampler attributes self-time to the LEAF frame, so the
 split is only observable if each fraction executes under its own function name.
 """
 

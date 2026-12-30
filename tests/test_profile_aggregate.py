@@ -3,7 +3,7 @@
 
 This is the deterministic, off-bench half of the instrument's accuracy proof:
 given folded samples with a KNOWN split, the math must recover that split and
-the absolute per-function CPU. The other half -- that py-spy's real samples map
+the absolute per-function CPU. The other half -- that the sampler's real samples map
 to CPU (idle/GIL handling) -- is validated on the bench against a live process.
 """
 
@@ -21,7 +21,7 @@ class TestParseFolded:
         assert skipped == 0
 
     def test_count_split_from_right_preserves_spaces_in_frame(self):
-        # py-spy frames carry spaces: "hot_a (synth.py:6)". The count is split
+        # Folded frames carry spaces: "hot_a (synth.py:6)". The count is split
         # off the RIGHT so the frame's internal space is preserved.
         text = 'main (m.py:1);hot_a (synth.py:6) 42\n'
         counts, total, skipped = parse_folded(text)
@@ -77,7 +77,7 @@ class TestComputeAbsoluteCpu:
         assert cores == sorted(cores, reverse=True)
 
     def test_sleeping_thread_stays_small(self):
-        # With idle samples excluded (py-spy's job on the bench), a mostly-
+        # With idle samples excluded (the sampler's job), a mostly-
         # sleeping thread contributes few leaf samples -> a small CPU share,
         # never dominating. Here the math simply reflects the low count.
         counts = {'hot_a': 700, 'hot_b': 300, 'time.sleep': 20}

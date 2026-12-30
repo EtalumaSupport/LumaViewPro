@@ -1,16 +1,16 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Turn py-spy folded-stack samples + a total-CPU number into absolute,
+"""Turn folded-stack samples + a total-CPU number into absolute,
 ranked per-function CPU.
 
-The chain is deliberately simple and testable without py-spy:
+The chain is deliberately simple and testable without a sampler:
 
-  1. py-spy `-f raw` emits Brendan-Gregg folded stacks -- one line per distinct
+  1. The samples come as Brendan-Gregg folded stacks -- one line per distinct
      stack: ``frame;frame;...;leaf COUNT``. The COUNT is the number of samples
      that captured that exact stack.
   2. A function's SELF samples are the ones where it is the LEAF (the frame
      actually executing). Self-time is the right metric for "who is burning
      CPU," not cumulative-through-callers time.
-  3. share = self_samples / total_samples is what py-spy really measures. It is
+  3. share = self_samples / total_samples is what the sampler really measures. It is
      a fraction of sampled on-CPU time, NOT an absolute -- a share is only a
      share until multiplied by a real total.
   4. absolute = share x total_process_cpu_cores. The total comes from psutil
@@ -71,7 +71,7 @@ def folded_stacks(text: str) -> tuple[list[tuple[list[str], int]], int]:
 
 
 def parse_folded(text: str) -> tuple[dict[str, int], int, int]:
-    """Parse py-spy folded-stack output into self-sample counts per leaf.
+    """Parse folded-stack samples into self-sample counts per leaf.
 
     Returns ``(self_counts, total_samples, skipped_lines)``; the leaf is the
     last frame and gets the samples. Lines are read by ``folded_stacks``.

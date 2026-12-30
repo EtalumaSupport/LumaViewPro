@@ -223,8 +223,10 @@ def _profile_workload(
         startup = proc.stdout.readline() if proc.stdout else ''
         if not startup.startswith('synthetic_workload pid='):
             raise RuntimeError(f'synthetic workload did not start (got {startup!r})')
+        # The PID it prints, not Popen's: a Windows venv's python.exe is a
+        # launcher, which burns none of the CPU this measures.
         artifact_path = profile(
-            pid=proc.pid,
+            pid=int(startup.split()[1].partition('=')[2]),
             duration_s=duration_s,
             rate_hz=rate_hz,
             scenario=scenario,
