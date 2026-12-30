@@ -691,6 +691,22 @@ def test_a_multiline_exchange_ends_when_the_reply_ends():
         board.disconnect()
 
 
+@pytest.mark.firmware_tier
+def test_a_motor_boards_multiline_exchange_ends_at_its_marker():
+    # The motor board's port waits up to 5 s for a first answer, and that wait
+    # has no part in a reply whose last line has come.
+    spec = MotorBoardSpec('LS850T', frozenset('XYZT'), dialect='3.0')
+    board = MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=SimWireBackend(spec))
+    try:
+        t0 = time.monotonic()
+        status = board.exchange_multiline('DRVSTAT', timeout=5, end_markers=['T:'])
+        took_s = time.monotonic() - t0
+        assert [line[:2] for line in status.splitlines()] == ['X:', 'Y:', 'Z:', 'T:']
+        assert took_s < 1.0
+    finally:
+        board.disconnect()
+
+
 class TestWhatTheDacDrives:
     OFF = (True, True, 0, 1)
 

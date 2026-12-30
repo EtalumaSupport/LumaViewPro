@@ -22,13 +22,14 @@ BENCH = json.loads(FIXTURE.read_text())
 RUNS = BENCH['runs']
 FRESH = next(run for run in RUNS if run['fresh_board'])['records']
 
-# The characterization tool's own waits: the multi-line drain, the pause
-# between starting a move and stopping it, and the settle after STOP.
+# The characterization tool's waits when the recording was made: the
+# multi-line drain, the pause between starting a move and stopping it, and
+# the settle after STOP.
 _MULTILINE_TIMEOUT_S = 5
 _MULTILINE_END_MARKERS = ['T:']
 _STOP_AFTER_S = 0.3
 _STOP_SETTLE_TIMEOUT_S = 30.0
-# Its LED queries read a fixed number of lines, each waiting up to the
+# Its LED queries then read a fixed number of lines, each waiting up to the
 # timeout: the INFO banner's, and LEDREAD's, which field firmware lacks.
 _LED_QUERY_TIMEOUT_S = 2.0
 _LED_QUERY_LINES = {'INFO': 6}

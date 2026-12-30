@@ -1365,8 +1365,9 @@ class DiagnosticsAPI:
             target: 'led' or 'motor'.
             command: Firmware command string.
             timeout_s: Total timeout in seconds.
-            end_markers: Substrings marking end-of-response. Default
-                ``['PASS', 'FAIL', 'COMPLETE', 'DONE', 'ERROR']``.
+            end_markers: Substrings that name the reply's last line, in
+                either case: the read ends at the first line holding one.
+                Default ``['PASS', 'FAIL', 'COMPLETE', 'DONE', 'ERROR']``.
 
         Returns:
             The board's reply (driver-defined; typically str or list[str]),

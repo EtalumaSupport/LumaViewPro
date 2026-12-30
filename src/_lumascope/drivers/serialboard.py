@@ -1129,9 +1129,10 @@ class SerialBoard:
         Args:
             command: Serial command string to send.
             timeout: Overall timeout in seconds for the entire response.
-            end_markers: List of strings to check for in each line
-                (case-insensitive). When found, reads a few more drain
-                lines then stops.  Defaults to common completion markers.
+            end_markers: Strings that name the reply's last line
+                (case-insensitive substrings): the read ends at the first
+                line holding one, and nothing after it is waited for.
+                Defaults to common completion markers.
 
         Returns:
             The reply lines joined, or the lines that arrived before a
@@ -1187,26 +1188,6 @@ class SerialBoard:
                     if line:
                         lines.append(line)
                     if any(m in line.upper() for m in [em.upper() for em in end_markers]):
-                        # Take the few lines the board prints right after the
-                        # marker, and stop once it goes quiet for the port's own
-                        # read timeout: waiting the call's long per-line window
-                        # on each of them costs five full windows when the
-                        # reply is already over. Quiet is watched on in_waiting,
-                        # never by changing the port timeout: on Windows every
-                        # timeout change reconfigures the port, and doing that
-                        # while the board is still sending dropped bytes.
-                        for _ in range(5):
-                            quiet_until = min(time.monotonic() + saved_timeout, start + timeout)
-                            while self.driver.in_waiting == 0 and time.monotonic() < quiet_until:
-                                time.sleep(0.005)
-                            if self.driver.in_waiting == 0:
-                                break
-                            extra = self.driver.readline()
-                            if not extra:
-                                break
-                            decoded = extra.decode('utf-8', 'ignore').strip()
-                            if decoded and not decoded.startswith('RE:'):
-                                lines.append(decoded)
                         break
 
                 elapsed_ms = (host_clock.steady_ns() - t_start) / 1e6
