@@ -27,7 +27,8 @@ reads that state; run it once per state.
 
 The motion tests home the stage first. Rows 2 and 7 move only well inside
 the travel an LS720 is known to have; rows 5 and 6 drive onto the limit
-switches, and the far-corner home and row 6 need the plate off the stage.
+switches, and the far-corner home and row 6 raise Z to its top end, so they need
+the objective out and the plate off the stage.
 """
 
 import datetime
@@ -454,7 +455,8 @@ def test_row5_ten_homes_timed_and_the_index_repeat(board):
 
 
 def test_row6_each_axis_driven_to_both_ends(board):
-    """The plate must be off the stage: Z is driven up to its top end."""
+    """The objective must be out and the plate off the stage: Z is driven up to
+    its top end."""
     assert board.home() is None
     ends = {}
     try:
@@ -472,7 +474,7 @@ def test_row6_each_axis_driven_to_both_ends(board):
 
 def test_row5_a_home_from_the_far_corner(board):
     """The longest home: X and Y at their travel limits, Z near its top.
-    The plate must be off the stage."""
+    The objective must be out and the plate off the stage."""
     assert board.home() is None
     for axis, fraction in (('Z', 0.95), ('X', 1.0), ('Y', 1.0)):
         # The far limit is the one away from the index position: X's

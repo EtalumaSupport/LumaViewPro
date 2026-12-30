@@ -13,15 +13,23 @@ illumination API.
 
     python tests/capability/autofocus_p01_ends_with_the_light_it_found.py --hardware --at-bookmark  # start at the saved bookmark
 
-On hardware the stage homes at bring-up, Z moves to the middle of its
-travel (or X, Y and Z to the bookmark), and Z sweeps twice; the layer's LED is lit throughout.
+On hardware the stage homes at bring-up, Z moves to Z_CLEAR_UM (or X, Y and
+Z to the bookmark), and Z sweeps twice; the layer's LED is lit throughout.
 """
 
 import sys
 import time
 import traceback
 
-from harness import HARDWARE, check, figure, hardware_session, make_session, report
+from harness import (
+    HARDWARE,
+    Z_CLEAR_UM,
+    check,
+    figure,
+    hardware_session,
+    make_session,
+    report,
+)
 from _lumascope.modules.scope_parts import Board
 from tests.scope_fakes import channel_reading
 
@@ -94,16 +102,15 @@ def main():
     with session_cm as (session, runner):
         # Bring-up leaves Z where the board's home ends it, placed for no
         # window: one reaching past either end of travel is refused before
-        # it sweeps. The middle of travel has room for any
-        # objective's window. `--at-bookmark` starts both runs at the bookmark
+        # it sweeps. Z_CLEAR_UM has room for the widest window, the 1.25x's
+        # 3 mm either side. `--at-bookmark` starts both runs at the bookmark
         # saved in LumaViewPro instead, a field in focus, so the finished run
         # finds a peak.
         motion = session.scope.motion
         if AT_BOOKMARK:
             session.go_to_bookmark(('X', 'Y', 'Z'))
         else:
-            z_limits = motion.axis_limits('Z')
-            motion.move_z((z_limits.min_um + z_limits.max_um) / 2)
+            motion.move_z(Z_CLEAR_UM)
         figure('Z start um', motion.get_current_position('Z'))
         current_ma = float(session.settings[LAYER]['illumination_ma'])
         figure(f'{LAYER} saved current mA', current_ma)

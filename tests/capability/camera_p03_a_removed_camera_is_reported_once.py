@@ -35,7 +35,7 @@ On the simulator `simulation.remove_camera()` stands in for the hand: at a
 random moment among the stills, and partway into an autofocus run's sweep,
 since a hand that lands between two runs tests nothing. A still that is refused at its entry, before it reached the
 camera, is recorded as such: the question is what a capture under way does.
-An autofocus moves only Z, at the stage's home position.
+An autofocus moves only Z, from Z_CLEAR_UM, at the stage's home position.
 """
 
 import contextlib
@@ -46,7 +46,15 @@ import threading
 import time
 import traceback
 
-from harness import HARDWARE, check, figure, hardware_session, make_session, report
+from harness import (
+    HARDWARE,
+    Z_CLEAR_UM,
+    check,
+    figure,
+    hardware_session,
+    make_session,
+    report,
+)
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 
@@ -209,11 +217,9 @@ def _watch_the_latch(session, asked):
 
 
 def _autofocus(session, runner):
-    # The home leaves Z at the end of its travel, where an autofocus refuses
-    # to search; from the middle each run sweeps, capturing as it goes.
-    motion = session.scope.motion
-    z = motion.axis_limits('Z')
-    motion.start_move_z((z.min_um + z.max_um) / 2).result(timeout=60)
+    # A home can leave Z at the end of its travel, where an autofocus refuses
+    # to search; from Z_CLEAR_UM each run sweeps, capturing as it goes.
+    session.scope.motion.start_move_z(Z_CLEAR_UM).result(timeout=60)
     _arm(session)
     runs = 0
     outcome, met = None, 'no removal in the window'

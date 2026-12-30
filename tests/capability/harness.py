@@ -77,6 +77,13 @@ TILING_JSON = REPO / 'data' / 'tiling.json'
 HARDWARE = '--hardware' in sys.argv[1:]
 PROBE = pathlib.Path(sys.argv[0]).stem
 
+# The highest a probe sends Z, um: below the stage floor's focus on the EL-0940
+# scopes (4 mm), so clear of the stage with any objective fitted. The LS720's
+# floor is at 2 mm, where a 60x or 100x, 0.2 mm of working distance, is not
+# clear of it at this height. An autofocus started here sweeps above it by the
+# objective's half-range.
+Z_CLEAR_UM = 3500.0
+
 
 class _Tee:
     """A console stream that also writes every line to the run's console file."""

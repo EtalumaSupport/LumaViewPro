@@ -1,16 +1,16 @@
-"""Motion P15: whether each axis reaches its far limit clear of its far switch.
+"""Motion P15: whether X and Y each reach their far limit clear of their far switch.
 
 The travel margin plan (``EL0940_TRAVEL_MARGIN_PLAN_2026-11-02.md``). On a
 homed scope with no plate and Z at 0, each of X and Y is jogged toward its
 far limit as ``axis_limits`` reports it: 1 mm steps from 10 mm short of
 it, then 0.1 mm steps over its last 2 mm. After each step the probe reads the
-axis's far (right) limit switch and the board's position. Z is then driven to
-its far limit, with X and Y at their middles.
+axis's far (right) limit switch and the board's position. Z stays at 0: its far
+end is where a fitted objective would meet the stage.
 
 Run at Stage A, when the limit was the stated travel (120 / 80 mm), this
 found the far switches (Firmware
 ``docs/reference/bench/el0940/2026-11-11_far_end_positions.md``). With the
-limit a margin inside the travel, every axis should end ``none_by_the_limit``.
+limit a margin inside the travel, both should end ``none_by_the_limit``.
 
 An axis's sweep ends at the first of:
 
@@ -126,7 +126,7 @@ def _sweep(m, axis):
 
 def _measure(session):
     m = session.scope.motion
-    limits = {axis: m.axis_limits(axis) for axis in ('X', 'Y', 'Z')}
+    limits = {axis: m.axis_limits(axis) for axis in ('X', 'Y')}
     figure('limits (um)', {a: (lim.min_um, lim.max_um) for a, lim in limits.items()})
     if HARDWARE:
         input(
@@ -148,18 +148,6 @@ def _measure(session):
             axis not in m.axes_without_position,
         )
         check(f'{axis}: reached its far limit clear', record['ended_by'] == 'none_by_the_limit')
-    z_far = limits['Z'].max_um
-    _move(m, 'Z', z_far)
-    z_record = figure(
-        'Z far end',
-        {
-            'far_limit_um': z_far,
-            'board_um': m.read_actual_position('Z'),
-            'switches': m.read_limit_switches('Z'),
-        },
-    )
-    _move(m, 'Z', 0.0)
-    check('Z: reached its far limit clear', z_record['switches'][1] == 0)
 
 
 def main():

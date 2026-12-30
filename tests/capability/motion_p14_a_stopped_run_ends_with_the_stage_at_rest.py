@@ -31,9 +31,9 @@ it.
 On hardware the stage homes at bring-up. The scan leg moves Z to 0, its
 lowest, then runs one BF step SPAN_MM to one side of where the home left the
 stage and one SPAN_MM to the other, at that Z, as a scan started from the
-GUI does; the Stop lands on the first move. The autofocus leg moves Z to the middle of its travel, as
-autofocus_p01 does, and is stopped inside its sweep. The BF LED is lit by
-each run.
+GUI does; the Stop lands on the first move. The autofocus leg starts from
+Z_CLEAR_UM, as autofocus_p01 does, and is stopped inside its sweep. The BF LED
+is lit by each run.
 """
 
 import contextlib
@@ -42,7 +42,16 @@ import threading
 import time
 import traceback
 
-from harness import HARDWARE, SCRATCH, check, figure, hardware_session, make_session, report
+from harness import (
+    HARDWARE,
+    SCRATCH,
+    Z_CLEAR_UM,
+    check,
+    figure,
+    hardware_session,
+    make_session,
+    report,
+)
 from _lumascope.modules.scope_parts import Board
 from motion_p11_stop_halts_and_progress_reads import (
     _actual_reads,
@@ -200,8 +209,7 @@ def _scan_leg(session, runner):
 def _autofocus_leg(session, runner):
     """A standalone autofocus, stopped inside its sweep."""
     motion = session.scope.motion
-    z_limits = motion.axis_limits('Z')
-    _arrive(motion, motion.start_move_z((z_limits.min_um + z_limits.max_um) / 2), timeout_s=30.0)
+    _arrive(motion, motion.start_move_z(Z_CLEAR_UM), timeout_s=30.0)
     figure('autofocus: Z start um', motion.get_current_position('Z'))
     handle = runner.start_autofocus(channel=LAYER)
     imaging = session.scope.imaging

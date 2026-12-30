@@ -2,9 +2,9 @@
 
 The arrival plan's bench row. Through the motion API, on a homed scope:
 
-1. The overshoot leg at its longest: Z from the top of its travel down to
-   the lowest target that still takes the leg (just above the bottom by the
-   board's backlash), overshoot on. The leg is bounded by the motion
+1. A long downward move with the overshoot leg: Z from ``Z_CLEAR_UM`` down
+   to the lowest target that still takes the leg (just above the bottom by
+   the board's backlash), overshoot on. The leg is bounded by the motion
    monitor's stall and lost-board bounds, as every move is; this measures the
    move whole, and the leg itself is read off ``serial.log`` (the time
    between the leg's ``TARGET_WZ`` and the target's).
@@ -18,7 +18,8 @@ The arrival plan's bench row. Through the motion API, on a homed scope:
     python tests/capability/motion_p13_arrival.py             # a simulated LS850T
     python tests/capability/motion_p13_arrival.py --hardware  # the connected scope
 
-Z travels its whole configured range; nothing is lit and nothing is saved.
+Z stays at or below ``Z_CLEAR_UM``, X travels to its far limit; nothing is lit
+and nothing is saved.
 On the simulator the probe runs on the realistic tier, whose moves take time.
 """
 
@@ -26,13 +27,21 @@ import sys
 import time
 import traceback
 
-from harness import HARDWARE, check, figure, hardware_session, make_session, report
+from harness import (
+    HARDWARE,
+    Z_CLEAR_UM,
+    check,
+    figure,
+    hardware_session,
+    make_session,
+    report,
+)
 
 from _lumascope.modules.exceptions import MoveSupersededError
 from tests.motion_moves import axis_move, start_axis_move
 
-# How far below the top, and above the lowest leg target, the full-travel
-# move starts and ends, um: inside the travel, so no limit refuses it.
+# How far inside a limit a move to an end of travel stops, um, so no limit
+# refuses it.
 _MARGIN_UM = 50.0
 
 
@@ -75,12 +84,12 @@ def _measure(session):
     figure('Z limits (um)', (z.min_um, z.max_um))
     figure('Z backlash (um)', backlash)
 
-    top = z.max_um - _MARGIN_UM
+    z_mid = (z.min_um + Z_CLEAR_UM) / 2
     lowest_with_leg = backlash + 50 + _MARGIN_UM
-    figure('full-travel move (um)', (top, lowest_with_leg))
-    figure('move to the top, s', _timed_move(m, 'Z', top))
+    figure('long Z move (um)', (Z_CLEAR_UM, lowest_with_leg))
+    figure('move up to its start, s', _timed_move(m, 'Z', Z_CLEAR_UM))
     figure(
-        'full-travel downward move with overshoot, s',
+        'long downward move with overshoot, s',
         _timed_move(m, 'Z', lowest_with_leg, approach_from_below=True),
     )
     check(
@@ -89,14 +98,14 @@ def _measure(session):
 
     x, y = m.axis_limits('X'), m.axis_limits('Y')
     x_mid, y_mid = (x.min_um + x.max_um) / 2, (y.min_um + y.max_um) / 2
-    for axis, position in (('X', x_mid), ('Y', y_mid), ('Z', (z.min_um + z.max_um) / 2)):
+    for axis, position in (('X', x_mid), ('Y', y_mid), ('Z', z_mid)):
         axis_move(m, axis, position)
         _held_against_the_board(m, axis)
 
     _retarget(m, 'X', x.max_um - _MARGIN_UM, x_mid + 2000.0)
     # Up first, so the retarget's first move is a downward one with a leg.
-    m.move_z(top)
-    _retarget(m, 'Z', lowest_with_leg, (z.min_um + z.max_um) / 2, approach_from_below=True)
+    m.move_z(Z_CLEAR_UM)
+    _retarget(m, 'Z', lowest_with_leg, z_mid, approach_from_below=True)
 
 
 def main():
