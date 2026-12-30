@@ -325,7 +325,7 @@ What each step does:
    the window for as long as `live_work` lists anything, which is why a window
    sends it as a request.
 
-LumaViewPro and the REST server (`python -m lumascope.rest`) run the startup
+LumaViewPro and the REST server with no window ([Serving it](rest.md#serving-it)) run the startup
 motion before a client's first call, and still serve after a failed home, so a
 client can home again.
 

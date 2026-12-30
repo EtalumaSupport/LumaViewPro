@@ -21,6 +21,10 @@ if _plugin_folder:
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 
 app_name = 'lumaviewpro'
+# The REST server with no window, in a folder of its own so nobody starts it
+# in place of the window.
+server_name = 'lumaviewpro_server'
+server_folder = 'rest_server'
 datas = [
     ('data', 'data'),
     # The Python itself ships in the frozen archive. Of the source folders,
@@ -146,8 +150,15 @@ for _ids_pkg in ('ids_peak', 'ids_peak_ipl'):
     binaries += _ids_binaries
     hiddenimports += _ids_hidden
 
+# One Analysis for the window and the REST server: they share nearly every
+# module, so what is collected and checked here covers both.
 a = Analysis(
-    ['lumaviewpro_qt.py'],
+    [
+        'lumaviewpro_qt.py',
+        _os.path.join(
+            'scripts', 'appBuild', 'build_exe', server_folder, server_name + '.py'
+        ),
+    ],
     pathex=['.', 'src', *([_plugin_folder] if _plugin_folder else [])],
     binaries=binaries,
     datas=datas,
@@ -238,10 +249,19 @@ splash = Splash(
     text_default='',
 )
 
+# The frozen app runs every script its EXE is given, in order, so each program
+# is given all but the other's: PyInstaller's hooks stay with both, and the
+# server loads nothing of Qt.
+_window_scripts = {
+    'lumaviewpro_qt',
+    _window_build.QT_RUNTIME_HOOK,
+    _window_build.PYSIDE6_RUNTIME_HOOK,
+}
+
 exe = EXE(
     pyz,
     splash,
-    a.scripts,
+    [_script for _script in a.scripts if _script[0] != server_name],
     [],
     exclude_binaries=True,
     name=app_name,
@@ -273,6 +293,31 @@ exe = EXE(
     entitlements_file=None,
     icon=['data\\icons\\icon.ico'],
     version=exe_version_info('.', app_name, '{product}'),
+)
+
+# On the window's libraries, not with a second copy of them (about 500 MB):
+# the loader reads the folder they are in, relative to the program, from this
+# option. EXE's own contents_directory argument refuses '..', and must stay
+# '.', or the '_internal' it adds by default is the one the loader takes.
+server_exe = EXE(
+    pyz,
+    [_script for _script in a.scripts if _script[0] not in _window_scripts],
+    [('pyi-contents-directory ..', '', 'OPTION')],
+    exclude_binaries=True,
+    name=server_name,
+    contents_directory='.',
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    # A terminal program: its address, its refusals and Ctrl-C are there.
+    console=True,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=['data\\icons\\icon.ico'],
+    version=exe_version_info('.', server_name, '{product} REST server'),
 )
 
 # The FX2 driver step (src/_lumascope/modules/fx2_driver_step.py), which Repair and the
@@ -317,6 +362,14 @@ coll = COLLECT(
     a.binaries,
     a.zipfiles,
     a.datas,
+    # As an entry, not as the EXE, which COLLECT would put at the app root.
+    [
+        (
+            _os.path.join(server_folder, _os.path.basename(server_exe.name)),
+            server_exe.name,
+            'EXECUTABLE',
+        )
+    ],
     driver_step_exe,
     driver_step.binaries,
     driver_step.datas,

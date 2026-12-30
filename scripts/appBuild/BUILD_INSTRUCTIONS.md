@@ -257,7 +257,8 @@ and the Windows SDK's Signing Tools (`signtool.exe`). The certificate
 must be issued to `Etaluma, Inc.`: a signed build stops on any other
 before it signs a file (`-SignClassicDriver` asks instead, so a test pair
 can be signed on purpose). A signed build signs
-`LumaViewPro.exe`, `lvp_fx2_driver_step.exe`, the MSI, and the bundle's
+`LumaViewPro.exe`, `rest_server\lumaviewpro_server.exe`,
+`lvp_fx2_driver_step.exe`, the MSI, and the bundle's
 engine and the bundle, each with a timestamp, reads each signature back as Windows does
 (a trusted chain, the configured certificate, the timestamp), logs each
 file as `Signed and verified:`, and stops if any file fails to sign or to
@@ -447,6 +448,15 @@ C:\LVP\appbuild\exe_artifacts\LumaViewPro-4.0.0-beta6_20261115_143012\
 
 Every earlier build's folder is kept in `exe_artifacts\`; no build writes into
 another's.
+
+## The REST Server
+
+Both installers carry a second program, `rest_server\lumaviewpro_server.exe`:
+the REST API with no window, for an integrator's client. It uses the libraries
+in the folder above it and has no shortcut. The build starts it once,
+simulated, on a copy of `data` with ports of its own, and stops with what the
+server printed when it does not answer; the build log's line is
+`REST server: answered, <version>`.
 
 ## The Engineering Build
 

@@ -49,7 +49,7 @@ Choose your way in by what it needs:
 |---|---|---|
 | A Python program | LumaViewPro's source and the Python its install script set up ([Where it runs](guide/python.md#where-it-runs)) | No, on a real scope: one program opens a scope at a time; a second is refused `ScopeInUseError` ([One session per scope](guide/concepts.md#one-session-per-scope)). A simulated one runs beside it. |
 | A REST client of LumaViewPro's own server | An installed or source LumaViewPro with `rest_api.enabled` on ([Serving it](guide/rest.md#serving-it)) | Yes: the server runs beside the window |
-| A REST client of a server with no window | LumaViewPro's source, `python -m lumascope.rest` ([Serving it](guide/rest.md#serving-it)) | No: it is the one program on the scope |
+| A REST client of a server with no window | An installed LumaViewPro, `rest_server\lumaviewpro_server.exe`, or its source, `python -m lumascope.rest` ([Serving it](guide/rest.md#serving-it)) | No: it is the one program on the scope |
 | A plugin | LumaViewPro run from source: an installed LumaViewPro loads its built-in plugins alone ([plugin-tutorial.md](plugin-tutorial.md)) | It runs inside the window |
 
 A REST client itself needs only HTTP, from any language. To start, bring a session up on the simulator, which needs no microscope
@@ -159,7 +159,7 @@ for MATLAB; its [README](api_examples/README.md) says how to run them.
 
 | Task | Start from | Example | Read |
 |---|---|---|---|
-| Install from source and check it; serve a simulated scope or a real one, and run a client against it | the install script; `python -m lumascope.rest` | `first_still` | [getting-started.md](guide/getting-started.md) |
+| Install from source and check it; serve a simulated scope or a real one, and run a client against it | the install script; `python -m lumascope.rest`, or installed `rest_server\lumaviewpro_server.exe` | `first_still` | [getting-started.md](guide/getting-started.md) |
 | Bring a session up; read and write its settings | `ScopeSession.create` (`simulate=True` for the simulator), `session.startup_motion()`, `session.set_setting` | `first_still` | [concepts.md](guide/concepts.md), [python.md](guide/python.md), [rest.md](guide/rest.md) |
 | Move the stage, the focus or the turret, by stage position or on the plate | `scope.motion`'s `home`, `move_z`, `move_xy`, `move_to_well`, `move_turret`, which wait, in-process; over REST their `start_` forms (`start_home`, `start_move_z`, `start_move_xy`, `start_move_to_well`, `start_move_turret`), read as jobs; `scope.motion.axis_limits` bounds every move | `motion` | [motion.md](guide/motion.md) |
 | Light a channel; set the camera | `session.show_channel`, the channel a capture is named for; `scope.illumination.led_on`, `leds_off`; `session.set_channel_settings`; `scope.camera.set_exposure_ms`, `set_gain_db` | `channel_settings` | [light-and-camera.md](guide/light-and-camera.md) |

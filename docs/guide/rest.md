@@ -2,8 +2,8 @@
 
 The API over HTTP: serving it, routes, handles, jobs, limits, the control session, problems, events, the live view and files, a walkthrough with `curl`, and serving a client on another computer.
 
-A server is LumaViewPro's, beside its window, or `python -m lumascope.rest`
-from its source ([Serving it](#serving-it)). `GET /api` answers
+A server is LumaViewPro's, beside its window, or one with no window
+([Serving it](#serving-it)). `GET /api` answers
 the versions served, and `GET /api/v1/app_version` the LumaViewPro version
 behind them. The OpenAPI 3.1 description of every route is at
 `/api/v1/openapi.json`, with an interactive reference at `/docs`, served
@@ -18,20 +18,27 @@ route honors them, so a client generated from it can send them.
 Two hosts serve the API, the same API from either:
 
 - **LumaViewPro**, beside its window, when `rest_api.enabled` is `true` in its
-  settings (shipped `false`). An installed LumaViewPro serves this way.
-- **`python -m lumascope.rest`**, with no window, run from LumaViewPro's
-  source by the Python its install script installed into ([Where it
-  runs](python.md#where-it-runs)). An installed LumaViewPro has no
-  such command. It serves even when `enabled` is `false`, but `enabled` must
-  still be `true` or `false`.
+  settings (shipped `false`).
+- **The server with no window**, a program run in a terminal. Installed on
+  Windows it is `rest_server\lumaviewpro_server.exe` in the install folder,
+  which needs no Python and has no shortcut. From source it is
+  `python -m lumascope.rest`, run by the Python the install script installed
+  into ([Where it runs](python.md#where-it-runs)). Both take the same flags
+  and do the same. It serves even when `enabled` is `false`, but `enabled`
+  must still be `true` or `false`.
 
 ```bash
 venv/bin/python -m lumascope.rest --simulate      # a simulated scope; leave out --simulate for the hardware
 ```
 
 (`venv\Scripts\python` on Windows; another Python cannot import `lumascope`.)
+Installed, in Command Prompt:
 
-It brings the scope up as LumaViewPro does -- the user's settings, the startup
+```text
+"C:\Program Files\LumaViewPro\rest_server\lumaviewpro_server.exe"
+```
+
+The server with no window brings the scope up as LumaViewPro does -- the user's settings, the startup
 motion, the plugins -- and serves where `rest_api` says (shipped
 `127.0.0.1:8000`, this computer only). It takes the single-instance lock, so
 it will not start while LumaViewPro or another server runs on this computer,
@@ -41,19 +48,22 @@ bring-up found -- each part, why one is not up, and the remedy it offers -- is
 `GET /api/v1/bring_up_record`, for a client that connects after it was told. Ctrl-C or
 SIGTERM closes it: new calls are refused (`'session_closing'`), the session
 shuts down with the event stream open, and the stream's last event is
-`closing`. It exits `0`, or `1` when it could not take the lock or serve
+`closing`. Stop it with Ctrl-C, never by closing its terminal's window: on
+Windows that may end it before it has turned the LEDs off. It exits `0`, or `1` when it could not take the lock or serve
 (printing why), stopped before it served, or the session did not close cleanly
-(the log says why). The log is `logs/LVP_Log/` under the source folder:
-`lumaviewpro.log` and `lumaviewpro_errors.log`. Captures go to the live
-folder, `capture/` under the source folder as shipped (`live_folder`
-`./capture`, a relative path being the source folder's).
+(the log says why). The log is `logs/LVP_Log/`, `lumaviewpro.log` and
+`lumaviewpro_errors.log`, and captures go to the live folder, `capture/` as
+shipped (`live_folder` `./capture`): both under the source folder or, installed,
+under `Documents\LumaViewPro <version>\`, where the window's are too.
 
 `--installation FOLDER` runs it on another folder's `data/` instead: its
 settings, its catalogs, and the live folder they name. A simulated server
 on a copy of `data/` leaves your own settings and captures untouched. The
 copy carries the same single-instance lock, so one server still runs at a
 time. A folder with no `data/settings.json` in it is refused, and the
-server exits `1`. The log stays under the source folder, not the copy.
+server exits `1`. The log stays where it was, not in the copy. Installed,
+copy the install folder's `data`, which is whole; the one in Documents holds
+no `settings.json`.
 A simulated server runs as the model its settings' `microscope` names
 (`LS850` shipped); a copy whose `data/settings.json` names another, with no
 `current.json` beside it, comes up as that model (`"LS850T"` for a turret).
@@ -118,7 +128,7 @@ one's port is changed in its `current.json`.
 A `rest_api` the server cannot use, or
 an address and port it cannot take, is refused `RestServerNotStartedError`
 before anything is served, from every host: LumaViewPro shows it and runs on
-without a server, and `python -m lumascope.rest` prints it and exits `1`. A
+without a server, and the server with no window prints it and exits `1`. A
 `current.json` the server cannot use -- an edit that left it short of a key or
 holding a block of the wrong kind -- is `SettingsFileError`, printed the same
 way, naming the file and what is wrong. The file is not changed. So is a
@@ -126,7 +136,7 @@ way, naming the file and what is wrong. The file is not changed. So is a
 whose motor board reports no model: `CatalogNameRefusedError` (reason
 `model_unknown`), naming the setting and the models it does know. (A board that
 reports a model, an OEM name included, says what the scope is.) While it
-serves, `server.reach` says where and to whom (`python -m lumascope.rest`
+serves, `server.reach` says where and to whom (the server with no window
 prints it, and LumaViewPro shows it in Advanced Settings).
 
 ### Testing a client without a server
@@ -699,7 +709,7 @@ On the scope PC:
 - **Connect the network before LumaViewPro starts.** An unplugged cable takes
   its address with it, so a server started before the cable is in cannot take
   the address. LumaViewPro says so and runs with REST off until it restarts,
-  and `python -m lumascope.rest` prints it and exits `1`.
+  and the server with no window prints it and exits `1`.
 - **The firewall.** The installer adds no firewall rule: only REST on a
   network address needs one. Windows asks, the first time LumaViewPro serves
   on a network, whether to allow it, and answering needs an administrator.
@@ -719,6 +729,9 @@ On the scope PC:
 
   `netsh advfirewall firewall delete rule name="LumaViewPro REST"` removes
   it. A site whose policy ignores local rules needs its IT to add the rule.
+  A rule is for one program: for the installed server with no window, name
+  `C:\Program Files\LumaViewPro\rest_server\lumaviewpro_server.exe`
+  in both lines.
   A server run from source serves through its `python.exe`, and Windows asks
   for that program instead. On Linux, a firewall that is on (firewalld on Fedora and RHEL, ufw when enabled
   on Ubuntu) drops the connection with no prompt and no message: open the port,

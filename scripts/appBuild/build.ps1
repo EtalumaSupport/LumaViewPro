@@ -178,7 +178,13 @@ $ErrorActionPreference = "Stop"
 # copy still builds this branch's customer installer correctly and refuses
 # -Engineering as a parameter it does not know, so MIN_BUILD_SCRIPT_VERSION is
 # unchanged.
-$script_version = 21
+#
+# v22: a second program, the REST server with no window, ships in
+# rest_server\. The script checks its version resource, signs it in a signed
+# build, and starts it once (check_rest_server.py), refusing a build where it
+# does not answer. A v21 copy ships it unsigned in a signed build and never
+# started, so MIN_BUILD_SCRIPT_VERSION is 22.
+$script_version = 22
 
 $repo_url = "https://github.com/EtalumaSupport/LumaViewPro.git"
 $plugin_repo_url = "https://github.com/EtalumaSupport/Firmware.git"
@@ -1161,7 +1167,7 @@ if ($pyi_exit -ne 0) { Write-Host "ERROR: PyInstaller failed"; Set-Location $bui
 
 # Refuse a build whose exes do not carry the version resource handed to the
 # spec: a blank resource ships a blank Details tab and no publisher's name.
-foreach ($exe_name in @("lumaviewpro.exe", "lvp_fx2_driver_step.exe")) {
+foreach ($exe_name in @("lumaviewpro.exe", "rest_server\lumaviewpro_server.exe", "lvp_fx2_driver_step.exe")) {
     $resource = (Get-Item (Join-Path ".\dist\lumaviewpro" $exe_name)).VersionInfo
     if ($resource.CompanyName -ne $publisher_name -or $resource.ProductName -ne $product_installed -or $resource.ProductVersion -ne $version -or $resource.FileVersion -ne $wix_ver) {
         Write-Host "ERROR: $exe_name's version resource reads company '$($resource.CompanyName)', product '$($resource.ProductName)', product version '$($resource.ProductVersion)', file version '$($resource.FileVersion)'; the build handed over '$publisher_name', '$product_installed', '$version', '$wix_ver'."
@@ -1331,7 +1337,19 @@ Copy-Item ".\dist\lumaviewpro\*" -Destination $install -Recurse
 $install = (Resolve-Path $install).Path
 if ($signing_thumbprint) {
     Invoke-Sign (Join-Path $install "LumaViewPro.exe")
+    Invoke-Sign (Join-Path $install "rest_server\lumaviewpro_server.exe")
     Invoke-Sign (Join-Path $install "lvp_fx2_driver_step.exe")
+}
+
+# The REST server is started once, on PyInstaller's output and only after the
+# installer's copy of it is made above: the logs it writes must not ship.
+Write-Host "--- REST server start (.\dist\lumaviewpro) ---"
+$server_exe = (Resolve-Path ".\dist\lumaviewpro\rest_server\lumaviewpro_server.exe").Path
+& $venv_python (Join-Path $src "scripts\appBuild\config\check_rest_server.py") $server_exe (Join-Path $src "data")
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "ERROR: the REST server in this build does not serve (the reason is above)"
+    Set-Location $build_dir
+    Exit 1
 }
 
 # PyInstaller 6 may keep bundled resources under _internal even when the

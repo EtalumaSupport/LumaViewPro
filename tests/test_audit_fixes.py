@@ -6566,18 +6566,35 @@ class TestWindowsBuildIsWindowed_559:
         return '\n'.join(line for line in raw.splitlines() if not line.lstrip().startswith('#'))
 
     def test_windows_spec_is_windowed_build(self):
-        """Spec must declare `console=False` so PyInstaller produces
-        a windowed .exe (no bootloader terminal window). Issue #559."""
-        spec = self._spec_src()
-        assert 'console=False' in spec, (
-            'Windows PyInstaller spec must use console=False so the '
-            'frozen .exe does not spawn a bootloader console window '
-            'alongside the app. Pre-fix console=True left an '
-            'orphan terminal on the lock-loser path. Issue #559.'
-        )
-        assert 'console=True' not in spec, (
-            'Windows PyInstaller spec must NOT contain console=True '
-            '(any stray occurrence regresses #559).'
+        """Every program the spec builds is windowed (no bootloader terminal
+        window, issue #559), but for the REST server, which a person runs in
+        a terminal and stops there with Ctrl-C."""
+        import ast
+
+        tree = ast.parse(self._spec_src())
+        named = {
+            node.targets[0].id: node.value.value
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and isinstance(node.targets[0], ast.Name)
+            and isinstance(node.value, ast.Constant)
+        }
+        console = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, 'id', None) == 'EXE':
+                given = {keyword.arg: keyword.value for keyword in node.keywords}
+                name = given['name']
+                name = named[name.id] if isinstance(name, ast.Name) else name.value
+                # Left out, PyInstaller builds a console program.
+                console[name] = given['console'].value if 'console' in given else True
+
+        assert console == {
+            'lumaviewpro': False,
+            'lvp_fx2_driver_step': False,
+            'lumaviewpro_server': True,
+        }, (
+            'A windowed program built with a console opens a terminal beside the '
+            'app, left orphaned on the lock-loser path. Issue #559.'
         )
 
     def test_build_script_has_no_wix_extension_feed_fetch(self):

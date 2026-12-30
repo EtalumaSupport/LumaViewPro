@@ -175,9 +175,9 @@ MATLAB R2016b or later; it uses MATLAB's own `matlab.net.http`, and
 
 1. Have a server running. From source, start the simulated server on a copy
    of `data/`, as step 1 of [Running a REST example](#running-a-rest-example)
-   says. An installed LumaViewPro has no simulated server: it serves its
-   scope from its window, once REST is turned on ([Getting
-   started](../guide/getting-started.md#5-a-real-scope)), and on a scope run
+   says. An installed LumaViewPro has a simulated server too ([Getting
+   started](../guide/getting-started.md#3-a-simulated-scope)). On a real
+   scope ([Getting started](../guide/getting-started.md#5-a-real-scope)) run
    `first_still.m` alone (the others write the settings they use into
    yours).
 2. Make the examples' folder MATLAB's current folder: choose it in the

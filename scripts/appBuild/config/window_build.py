@@ -25,7 +25,7 @@ WINDOW_BUILD_FILE = 'window_build.json'
 
 # Run before any of PyInstaller's own runtime hooks; its file says why.
 QT_RUNTIME_HOOK = 'rthook_qt_window'
-_PYSIDE6_RUNTIME_HOOK = 'pyi_rth_pyside6'
+PYSIDE6_RUNTIME_HOOK = 'pyi_rth_pyside6'
 
 # The packages whose own Python files ship as files, not in the archive, so
 # a person can replace every part of them, as their LGPL-3.0 asks.
@@ -76,10 +76,10 @@ def check_analysis(archived: Collection[str], run_order: Sequence[str]) -> None:
         )
     # No log of the installed app can show this one: the launcher sets the
     # same switch again, after PySide6 has already read it.
-    order = [name for name in run_order if name in (QT_RUNTIME_HOOK, _PYSIDE6_RUNTIME_HOOK)]
-    if order != [QT_RUNTIME_HOOK, _PYSIDE6_RUNTIME_HOOK]:
+    order = [name for name in run_order if name in (QT_RUNTIME_HOOK, PYSIDE6_RUNTIME_HOOK)]
+    if order != [QT_RUNTIME_HOOK, PYSIDE6_RUNTIME_HOOK]:
         raise SystemExit(
-            f'FATAL: window gate: {QT_RUNTIME_HOOK} must run before {_PYSIDE6_RUNTIME_HOOK}, '
+            f'FATAL: window gate: {QT_RUNTIME_HOOK} must run before {PYSIDE6_RUNTIME_HOOK}, '
             f'which loads Qt; the frozen app runs {list(run_order)}.'
         )
 

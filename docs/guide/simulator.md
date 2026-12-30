@@ -227,9 +227,9 @@ Its fields, each with its reference entry:
   whose board is not an EL-0940, and with a `unit_config` or `motor_fan`
   beside the motor board, which only its firmware reads.
 
-`python -m lumascope.rest --simulate` takes no `SimulatedScope`, so a REST
+The REST server with no window, started with `--simulate`, takes no `SimulatedScope`, so a REST
 client has none of them; the server reads the tier from its installation's
-settings (`--installation`, else the source folder's; [Serving
+settings (`--installation`, else its own; [Serving
 it](rest.md#serving-it)). Over REST the faults are at
 `/api/v1/scope/simulation/<member>`.
 

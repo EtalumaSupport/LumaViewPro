@@ -149,6 +149,16 @@ del "%TEMP%\lvp-sim\data\current.json" 2>nul
 venv\Scripts\python -m lumascope.rest --simulate --installation "%TEMP%\lvp-sim"
 ```
 
+An installed LumaViewPro on Windows serves one too, with no Python, on a copy
+of the install folder's `data` (the `data` in Documents is not a whole one). In
+Command Prompt:
+
+```text
+rmdir /S /Q "%TEMP%\lvp-sim" 2>nul
+xcopy "C:\Program Files\LumaViewPro\data" "%TEMP%\lvp-sim\data\" /E /I /Q
+"C:\Program Files\LumaViewPro\rest_server\lumaviewpro_server.exe" --simulate --installation "%TEMP%\lvp-sim"
+```
+
 The copy has no `current.json`, so the simulated scope comes up as a new
 install. It homes as it starts, printing nothing for about 15 seconds, and
 once it has, the server prints:
@@ -240,15 +250,22 @@ closes.
    objective's.
 6. Run your client as in step 4, against `http://127.0.0.1:8000`.
 
-**No window.** From source, `python -m lumascope.rest` with no `--simulate`
-serves the scope on the LumaViewPro folder's own settings, with no window
-and whatever `rest_api.enabled` says. In the LumaViewPro folder:
+**No window.** The server with no window, with no `--simulate`, serves the
+scope on LumaViewPro's own settings, whatever `rest_api.enabled` says. From
+source, in the LumaViewPro folder:
 
 ```text
 venv/bin/python -m lumascope.rest
 ```
 
-(`venv\Scripts\python -m lumascope.rest` on Windows.) Set the mounted
+(`venv\Scripts\python -m lumascope.rest` on Windows.) Installed, in Command
+Prompt:
+
+```text
+"C:\Program Files\LumaViewPro\rest_server\lumaviewpro_server.exe"
+```
+
+Stop it with Ctrl-C, never by closing its terminal's window. Set the mounted
 objective in LumaViewPro's window first, and close it; the server then
 proposes that one. How the server runs and stops, its port, and serving a
 client on another computer: [Serving it](rest.md#serving-it) and
