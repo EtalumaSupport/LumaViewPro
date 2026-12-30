@@ -555,6 +555,7 @@ class CellCountPanel(Panel):
             self.session.setting('live_folder'),
             'Method (*.json)',
             context='saveas_cell_count_method',
+            suffix='json',
         )
         if chosen is None:
             return

@@ -250,6 +250,7 @@ class GraphingPanel(QWidget):
             self._session.setting('live_folder'),
             'PNG (*.png)',
             context='save_graph',
+            suffix='png',
         )
         if chosen is None:
             return

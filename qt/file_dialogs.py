@@ -95,18 +95,24 @@ def choose_save_file(
     kinds: str,
     *,
     context: str,
-    suffix: str | None = None,
+    suffix: str,
 ) -> str | None:
-    """Ask for the file to save as, of ``kinds``; ``suffix`` is added to a name typed without one."""
+    """Ask for the file to save as, of ``kinds``; ``suffix`` is added to a name typed without one.
+
+    The dialog adds it, so its question about replacing a file is about the
+    name that will be written.
+    """
 
     def ask() -> str:
-        if suffix is None:
-            return QFileDialog.getSaveFileName(parent, title, str(start), kinds)[0]
         # Qt's one-call save question takes no suffix.
         dialog = QFileDialog(parent, title, str(start), kinds)
         dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
         dialog.setDefaultSuffix(suffix)
-        return dialog.selectedFiles()[0] if dialog.exec() and dialog.selectedFiles() else ''
+        try:
+            return dialog.selectedFiles()[0] if dialog.exec() and dialog.selectedFiles() else ''
+        finally:
+            # Its parent would keep it, hidden, with the keyboard's focus still in it.
+            dialog.deleteLater()
 
     return _choose('FILE_SAVE', context, ask)
 

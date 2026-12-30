@@ -28,9 +28,11 @@ sys.path.insert(0, str(ROOT))
 
 from qt.testing import Installation, isolated_session  # noqa: E402
 
+from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
     QCheckBox,
+    QFileDialog,
     QLabel,
     QPushButton,
     QToolBox,
@@ -140,11 +142,29 @@ class _FolderAnswers:
 
 
 class _FileAnswers:
-    """Stands in for the native open and save dialogs, which no drive can press: records each question, answers the next."""
+    """Answers the open and save dialogs and records each question, in the order asked.
+
+    Called in place of the native open dialog, which no drive can press; a
+    save is typed into the window's own dialog, so what that dialog does to
+    the name is seen.
+    """
 
     def __init__(self) -> None:
         self.asked: list[list[str]] = []
         self.next: list[str] = []
+
+    def type_into_save(self, page, typed: str) -> None:
+        """Have the save dialog the next press on ``page`` opens be answered with ``typed``."""
+
+        def answer() -> None:
+            (dialog,) = [d for d in page.findChildren(QFileDialog) if d.isVisible()]
+            self.asked.append(
+                [dialog.windowTitle(), dialog.directory().path(), ';;'.join(dialog.nameFilters())]
+            )
+            dialog.selectFile(typed)
+            dialog.accept()
+
+        QTimer.singleShot(0, answer)
 
     def __call__(self, parent, title: str, start: str, kinds: str) -> tuple[str, str]:
         self.asked.append([title, start, kinds])
@@ -153,15 +173,13 @@ class _FileAnswers:
 
 def main() -> None:
     app = QApplication(['post_processing_drive', '-platform', 'offscreen'])
-    from PySide6.QtWidgets import QFileDialog
 
     folders = _FolderAnswers()
     # a stand-in by design: the native folder dialog, which no drive can press.
     QFileDialog.getExistingDirectory = folders
     files = _FileAnswers()
-    # a stand-in by design: the native open and save dialogs, which no drive can press.
+    # a stand-in by design: the native open dialog, which no drive can press.
     QFileDialog.getOpenFileName = files
-    QFileDialog.getSaveFileName = files
     installation = Installation(ROOT)
     with isolated_session(installation) as session:
         from qt.dispatch import QtScheduler, install_ui_dispatcher
@@ -298,7 +316,7 @@ def main() -> None:
         counting._threshold.setValue(35)
         counting._threshold.set_by_hand.emit()  # as a person lets go of it
         method_file = ROOT / 'method_35.json'
-        files.next.append(str(method_file))
+        files.type_into_save(counting, str(method_file.with_suffix('')))
         _press(counting, 'Save Method As...')
         _wait_for(app, method_file.exists, 30)
         counting._threshold.setValue(10)
@@ -484,7 +502,7 @@ def main() -> None:
         session.end_control(client.control_session_id)
         unlocked = _wait_for(app, plotting._controls.isEnabled, 10)
         graph_file = ROOT / 'graph.png'
-        files.next.append(str(graph_file))
+        files.type_into_save(plotting, str(graph_file.with_suffix('')))
         _press(plotting, 'Save Graph as PNG')
         graph_saved = _wait_for(app, graph_file.exists, 30)
         _wait_for(app, lambda: False, 0.3)
