@@ -155,8 +155,8 @@ def _scenario(host, report: dict):
     shot('post_processing', 'Post Processing')
 
     # ---- Object Analysis ----
-    counting = panels['Post Processing'].object_analysis
-    window.select_panel('Post Processing')
+    counting = post.object_analysis
+    analysis = post.open_cell_count()
     # Set as a person lets go of it: the slider's write signal.
     counting._threshold.setValue(35)
     counting._threshold.set_by_hand.emit()
@@ -164,6 +164,7 @@ def _scenario(host, report: dict):
     yield (popup.sample, 120)
     note('count', popup=popup.seen())
     shot('object_analysis')
+    analysis.close()
 
     # ---- Protocol: two steps, one scan ----
     protocol = panels['Protocol']
