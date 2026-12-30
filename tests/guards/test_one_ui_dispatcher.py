@@ -24,9 +24,13 @@ _STORE_MODULE = 'src/_lumascope/modules/ui_queue.py'
 _DOOR_MODULE = 'src/_lumascope/modules/scope_session.py'
 _DOOR_DEF = 'ScopeSession.set_ui_dispatcher'
 _WRITER = '_set_ui_dispatcher'
-# The door's own name is how every caller reaches the store; the writer's
+# The door's own name is how every caller reaches the store, and
+# ``install_ui_dispatcher`` is the Qt window's one call of it; the writer's
 # name is policed by the second test.
-_ALLOWED = MemberNames((_DOOR_MODULE, _STORE_MODULE), {'set_ui_dispatcher', _WRITER})
+_ALLOWED = MemberNames(
+    (_DOOR_MODULE, _STORE_MODULE, 'qt/dispatch.py'),
+    {'set_ui_dispatcher', _WRITER, 'install_ui_dispatcher'},
+)
 # A name that holds one, not one that merely contains the letters (``gui_dispatcher``).
 _HOLDER = re.compile(r'(?<![a-z])ui_dispatch')
 

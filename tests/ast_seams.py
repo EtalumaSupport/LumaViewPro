@@ -28,14 +28,14 @@ _DEF_TYPES = (ast.FunctionDef, ast.AsyncFunctionDef)
 @lru_cache(maxsize=16)
 def parse_module(rel_path: str) -> ast.Module:
     """Parse a production module, keeping the last few parsed."""
-    return ast.parse((REPO_ROOT / rel_path).read_text())
+    return ast.parse((REPO_ROOT / rel_path).read_text(encoding='utf-8'))
 
 
 def iter_package_modules(packages):
     """Yield ``(rel_path, ast.Module)`` for every ``.py`` under ``packages``.
 
     The one walker for whole-package AST scans, so guards that sweep
-    `src/_lumascope/modules/` + `ui/` share it instead of each hand-rolling a
+    `src/_lumascope/modules/` share it instead of each hand-rolling a
     `rglob` + `ast.parse` loop. Paths are POSIX-relative to the repo
     root and sorted, so failure messages are stable across platforms.
     A package git tracks nothing under is refused (``tracked_files``).
@@ -140,15 +140,32 @@ def module_name(rel_path: str) -> str:
     return '.'.join(parts[:-1] if parts[-1] == '__init__' else parts)
 
 
-def production_modules():
-    """Yield ``(rel_path, ast.Module)`` for every production module.
+# In qt/ and not the window: its tests, its bench, and what they build an installation with.
+_NOT_THE_WINDOW = ('qt/tests/', 'qt/bench/', 'qt/testing.py')
 
-    ``iter_package_modules`` walks packages only, and the startup path
-    lives in the top-level ``lumaviewpro.py`` -- the one module a
-    package-only sweep would miss.
+
+def gui_files() -> list[str]:
+    """The GUI's own ``.py`` files, repo-relative, sorted: each window's folder and its entry script.
+
+    The one answer to which files are the GUI, for every guard that holds a
+    rule over its code: the Qt window (``qt/`` without its tests, its bench
+    and ``testing.py``, with ``lumaviewpro_qt.py``) and the Kivy window
+    (``ui/``, with ``lumaviewpro.py``) while the tree holds it.
     """
-    yield from iter_package_modules(('src/_lumascope/modules', 'ui'))
-    yield 'lumaviewpro.py', parse_module('lumaviewpro.py')
+    qt = [path for path in tracked_files(('qt',)) if not path.startswith(_NOT_THE_WINDOW)]
+    return sorted([*qt, 'lumaviewpro_qt.py', *tracked_files(('ui',)), 'lumaviewpro.py'])
+
+
+def gui_modules():
+    """Yield ``(rel_path, ast.Module)`` for every file of the GUI (``gui_files``)."""
+    for rel_path in gui_files():
+        yield rel_path, parse_module(rel_path)
+
+
+def production_modules():
+    """Yield ``(rel_path, ast.Module)`` for the API's modules and the GUI (``gui_modules``)."""
+    yield from iter_package_modules(('src/_lumascope/modules',))
+    yield from gui_modules()
 
 
 def walk_defs(body, prefix=''):
