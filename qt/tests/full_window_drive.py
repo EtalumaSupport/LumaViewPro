@@ -146,6 +146,7 @@ def _scenario(host, report: dict):
     # each build's question is answered with the folder the z-stack landed in.
     QFileDialog.getExistingDirectory = lambda parent, title, start: str(session.last_save_folder)
     folder = str(session.last_save_folder)
+    from qt.tests.in_process import requests_answered
     from qt.tests.progress_popup_watch import PopupWatch
 
     popup = PopupWatch(lambda: press(post, 'Z-Project Folder...'))
@@ -167,16 +168,17 @@ def _scenario(host, report: dict):
     # ---- Protocol: two steps, one scan ----
     protocol = panels['Protocol']
     window.select_panel('Protocol')
+    answered = requests_answered()
     for _ in range(2):
         protocol.add_button.click()
-        yield (lambda: protocol._in_flight == 0 and idle(), 30)
+        yield (lambda: answered() and idle(), 30)
         yield 1.0
     note('steps_added', steps=protocol.protocol.num_steps)
     protocol.runs._buttons['scan'].click()
     yield 2.0
     note('scan_running', button=protocol.runs._buttons['scan'].text())
     shot('protocol_running', 'Protocol')
-    yield (lambda: idle() and protocol._in_flight == 0, 180)
+    yield (lambda: idle() and answered(), 180)
     yield 1.0
     note('scan_done', button=protocol.runs._buttons['scan'].text())
     shot('protocol', 'Protocol')

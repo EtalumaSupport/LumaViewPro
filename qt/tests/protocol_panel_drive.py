@@ -91,7 +91,7 @@ def main() -> None:
         from _lumascope.rest.served import ServedBeside
         from qt.panels import PanelContext
         from qt.objective_question import ObjectiveAsker
-        from qt.tests.in_process import box_window
+        from qt.tests.in_process import box_window, requests_answered
         from qt.panels.motion_stage_map import StageMap
         from qt.panels.protocol import ProtocolPanel
 
@@ -193,8 +193,7 @@ def main() -> None:
             headings['Execute Protocol'] == headings['Time Settings'] != ''
         )
 
-        def settled() -> bool:
-            return panel._in_flight == 0
+        settled = requests_answered()
 
         def stage_still() -> bool:
             return not session.scope.motion.is_any_axis_moving()

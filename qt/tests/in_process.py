@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 
 class LiveViewStandIn:
@@ -182,6 +182,32 @@ def advanced_settings(installation, settings: dict, **create) -> Iterator[tuple]
         shiboken6.delete(parent)
         session.shutdown()
         ScopeSession.set_ui_dispatcher(None)
+
+
+def requests_answered() -> Callable[[], bool]:
+    """A question for a wait: True while every request the window has sent a worker since this call is answered.
+
+    Counted where every panel sends one (``gui_request.submit_reported``), for
+    the rest of the process: from its send until its redraw begins, so a
+    request that redraw sends in turn is waited for too.
+    """
+    from _lumascope.modules import gui_request
+
+    submit = gui_request.submit_reported
+    waiting = [0]
+
+    def counted(call, redraw, *args, **kwargs):
+        waiting[0] += 1
+
+        def answered() -> None:
+            waiting[0] -= 1
+            if redraw is not None:
+                redraw()
+
+        return submit(call, answered, *args, **kwargs)
+
+    gui_request.submit_reported = counted
+    return lambda: waiting[0] == 0
 
 
 def pump_for(app, seconds: float) -> None:

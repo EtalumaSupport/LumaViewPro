@@ -18,9 +18,9 @@ state. A person's navigation moves it only once ``start_go_to_step`` has
 returned without a refusal; a run's ``step_started`` moves it to the step
 the run is executing, without moving anything.
 
-While one of the panel's edits is on its way, the protocol is the worker's:
-the panel draws nothing of it until that edit's redraw, so it never reads a
-protocol part-way through a change.
+A redraw never waits for an open or a go-to on its way: neither changes the
+shown protocol part-way (an open puts a finished one in its place), so an
+edit's steps are shown while the stage is still going to one of them.
 """
 
 from __future__ import annotations
@@ -119,8 +119,6 @@ class ProtocolPanel(Panel):
         # The name of a remembered protocol the start-up open refused, kept on
         # screen over the empty protocol so the person knows which to reload.
         self._kept_name = ''
-        # The panel's edits still on their way to the worker.
-        self._in_flight = 0
         # The steps table is read again only when a change may have touched it.
         self._steps_dirty = True
         # Whether the protocol has unsaved changes, as last read with its steps.
@@ -464,10 +462,8 @@ class ProtocolPanel(Panel):
         self, label: str, call: Callable[[], object], then: Callable[[], None] | None = None
     ) -> None:
         """Send a request that waits on the lanes (an open, a go-to) to the worker; ``then`` and a redraw once it has run."""
-        self._in_flight += 1
 
         def _done() -> None:
-            self._in_flight -= 1
             self._steps_dirty = True
             if self._closed:
                 return
@@ -945,8 +941,6 @@ class ProtocolPanel(Panel):
         self.next_button.setEnabled(not lock.controls_locked and 0 <= self.curr_step < last)
         self.runs.redraw()
         self._draw_labware()
-        if self._in_flight:
-            return
         protocol = self.protocol
         self.capture_root.show_text(protocol.file_name_prefix)
         for key, boxes, held_s in (

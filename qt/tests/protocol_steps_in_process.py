@@ -249,3 +249,28 @@ def test_a_go_to_overtaken_by_a_delete_does_not_name_its_step_when_it_lands(pane
         drain_redraws(app)
         panel.delete_button.click()
         assert _step_xs(panel) == [50.0, 60.0], 'the second Delete took a step it did not name'
+
+
+def test_a_delete_is_shown_before_its_go_to_answers(panel):
+    """The step that is gone leaves the table and the number box at once, so a second Delete takes
+    the step they name and not one the person cannot see."""
+    app, session, panel = panel
+    _open_at_step(app, session, panel, 2)
+    with _held(session.io_executor):
+        panel.delete_button.click()
+        app.processEvents()
+        assert _step_xs(panel) == [30.0, 50.0, 60.0]
+        assert panel.steps_model.rowCount() == 3
+        assert panel.step_number.text() == '1'
+
+
+def test_an_added_step_is_shown_before_its_go_to_answers(panel):
+    """The table takes the new step at once; the number box keeps the step the stage is at until it has gone."""
+    app, session, panel = panel
+    _open_at_step(app, session, panel, 2)
+    with _held(session.io_executor):
+        panel.add_button.click()
+        app.processEvents()
+        assert _step_xs(panel) == [30.0, 40.0, 40.0, 50.0, 60.0]
+        assert panel.steps_model.rowCount() == 5
+        assert panel.step_number.text() == '2'
