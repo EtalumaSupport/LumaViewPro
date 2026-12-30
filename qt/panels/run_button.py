@@ -1,6 +1,11 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """A button that starts one run and is that run's Stop: the window's one routine for it.
 
+``RequestButton`` is the half every such button shares, disabled from a
+press until its answer and taking a double-click as one press; the camera
+row's Record, whose Stop ends whatever recording is open rather than one it
+started, is one on its own.
+
 Every run button in the window (the protocol footer's three, Autofocus and
 Find Focus, the z-stack's Acquire, the capture row's Composite) is one of
 these. Whether a press means Stop is the API's answer, is the run this
@@ -20,8 +25,11 @@ idle, and an owner whose words change with time (a countdown) ticks itself.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
+
+from PySide6.QtCore import QEvent, QObject
 
 from _lumascope.modules import gui_logger, gui_request
 
@@ -32,11 +40,76 @@ if TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
     from _lumascope.modules.sequenced_capture_runner import RunProgress
 
+logger = logging.getLogger('LVP.qt.panels.run_button')
+
 # What a press did, for the owner's record of it.
 Press = Literal['stop', 'refused', 'start']
 
 
-class RunButton:
+class _DoubleClickIsOnePress(QObject):
+    """Drops the second press of a double-click on a button, as the person's system times one.
+
+    A start is often answered within a few milliseconds, so the button is
+    already its run's Stop when that press comes: it would end the run the
+    first one started, or start another after a Stop.
+    """
+
+    def __init__(self, button: QAbstractButton, label: str) -> None:
+        super().__init__(button)
+        self._label = label
+        button.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() != QEvent.Type.MouseButtonDblClick:
+            return False
+        logger.info(f'[LVP Main  ] {self._label}: the second press of a double-click does nothing')
+        return True
+
+
+class RequestButton:
+    """A button whose press sends one request to the worker pool, ``pending`` until it is answered."""
+
+    def __init__(
+        self,
+        button: QAbstractButton,
+        session: ScopeSession,
+        *,
+        label: str,
+        redraw: Callable[[], None],
+    ) -> None:
+        """Take over ``button``'s requests.
+
+        Args:
+            label: The request's label: its executor task and outcome category.
+            redraw: The owner's redraw, run as a request is sent and at its
+                end; it disables the button while ``pending``.
+        """
+        button.setCheckable(True)
+        self.button = button
+        self._session = session
+        self._label = label
+        self._redraw = redraw
+        self.pending = False
+        _DoubleClickIsOnePress(button, label)
+
+    def send(self, call: Callable[[], object], *, ahead_of_queue: bool) -> None:
+        """Send ``call`` to the worker pool; ``ahead_of_queue`` for a Stop."""
+        self.pending = True
+        self._redraw()
+        gui_request.submit_reported(
+            call,
+            self._done,
+            self._label,
+            lane=self._session.executor_bundle.worker_pool,
+            ahead_of_queue=ahead_of_queue,
+        )
+
+    def _done(self) -> None:
+        self.pending = False
+        self._redraw()
+
+
+class RunButton(RequestButton):
     """One button's run: the handle its last start returned, its press, and its look."""
 
     def __init__(
@@ -59,17 +132,12 @@ class RunButton:
             redraw: The owner's redraw, run at each request's end.
             draws_text: False for an icon button: its words are only recorded.
         """
-        button.setCheckable(True)
-        self.button = button
-        self._session = session
-        self._label = label
+        super().__init__(button, session, label=label, redraw=redraw)
         self._starter = starter
         self._display = display
-        self._redraw = redraw
         self._draws_text = draws_text
         # The handle the last start returned: what a Stop names.
         self.run: Operation | None = None
-        self._pending = False
 
     @property
     def progress(self) -> RunProgress | None:
@@ -99,7 +167,7 @@ class RunButton:
         run = self.run
         if self.live:
             record('stop')
-            self._send(run.stop, ahead_of_queue=True)
+            self.send(run.stop, ahead_of_queue=True)
             return
         if gui_request.start_pressed_off_a_refused_edit(self._starter, self._redraw):
             record('refused')
@@ -110,22 +178,7 @@ class RunButton:
         def started() -> None:
             self.run = start()
 
-        self._send(started, ahead_of_queue=False)
-
-    def _send(self, call: Callable[[], object], *, ahead_of_queue: bool) -> None:
-        self._pending = True
-        self._redraw()
-        gui_request.submit_reported(
-            call,
-            self._done,
-            self._label,
-            lane=self._session.executor_bundle.worker_pool,
-            ahead_of_queue=ahead_of_queue,
-        )
-
-    def _done(self) -> None:
-        self._pending = False
-        self._redraw()
+        self.send(started, ahead_of_queue=False)
 
     def draw(self, text: str, *, stage: str | None = None) -> None:
         """Draw the button: checked while its run is live, ``text`` its words; on the UI thread.
@@ -140,7 +193,7 @@ class RunButton:
         button.setChecked(self.live)
         if self._draws_text and button.text() != text:
             button.setText(text)
-        button.setEnabled(not held and not self._pending)
+        button.setEnabled(not held and not self.pending)
         gui_logger.display(
             self._display,
             f'{text} held={held}',

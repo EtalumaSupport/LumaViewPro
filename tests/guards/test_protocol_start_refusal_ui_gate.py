@@ -78,7 +78,7 @@ BOUNDARY_PRESSES = (
 SUBMIT_HELPERS = (
     ('ui/protocol_settings.py', 'ProtocolSettings', '_submit_panel_request'),
     ('ui/vertical_control.py', 'VerticalControl', '_submit_focus_request'),
-    ('qt/panels/run_button.py', 'RunButton', '_send'),
+    ('qt/panels/run_button.py', 'RequestButton', 'send'),
 )
 _SUBMITTERS = {'submit_reported'} | {name for _, _, name in SUBMIT_HELPERS}
 
@@ -404,7 +404,7 @@ def test_the_autofocus_redraw_never_aborts_autofocus():
 
     draw_focus_button runs after each of a button's own requests (the
     done callback inside _submit_focus_request), and so does the Qt
-    window's FocusButton.redraw (RunButton._done),
+    window's FocusButton.redraw (RequestButton._done),
     whatever the outcome -- including a Stop the engine REFUSED -- and on
     every run-state edge. An abort in there would kill the autofocus of a
     run the caller had just been told it did not own, as the old reset
@@ -418,7 +418,7 @@ def test_the_autofocus_redraw_never_aborts_autofocus():
             'ui/vertical_control.py',
             ('draw_focus_buttons', 'draw_focus_button', '_submit_focus_request'),
         ),
-        ('qt/panels/run_button.py', ('_send', '_done', 'draw')),
+        ('qt/panels/run_button.py', ('send', '_done', 'draw')),
         ('qt/panels/motion_autofocus.py', ('redraw',)),
     ):
         found = [

@@ -37,8 +37,8 @@ the image's top center while a client holds the control session.
 Whether a press means Stop is the API's answer (is this button's run still
 live, is a recording open), never the button's checked state, which Qt
 flips on the click: every button is drawn again from the API afterwards.
-Composite is disabled from its press until its own request's redraw, so a
-second press cannot race the first to the worker.
+Composite and Record are each disabled from a press until its own request's
+redraw, so a second press cannot race the first to the worker.
 
 The row is Kivy's ``toolbar_id`` (``ui/lumaviewpro.kv``): its order, its
 40 dp icons from ``data/icons`` (each with its pressed image, a toggle's
@@ -74,7 +74,7 @@ from qt.control_names import name_control
 from qt.icon_button import ICON_SIZE, icon_button
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.held_frames import hold, hold_brief
-from qt.panels.run_button import RunButton
+from qt.panels.run_button import RequestButton, RunButton
 from qt.style import kivy_font, kivy_padded
 
 if TYPE_CHECKING:
@@ -200,6 +200,9 @@ class CapturePanel(Panel):
             'RECORD',
             toggle=True,
             down='stop',
+        )
+        self._record_requests = RequestButton(
+            self._record, self.session, label='RECORD', redraw=self.redraw
         )
         self._record.clicked.connect(self._record_pressed)
         self._fit = icon_button('fit', 'Fit live image to window', 'FIT_IMAGE')
@@ -420,16 +423,9 @@ class CapturePanel(Panel):
 
     def _record_pressed(self) -> None:
         gui_logger.button('RECORD')
-        session = self.session
-        recording = session.manual_recording
+        recording = self.session.manual_recording
         if recording.is_recording:
-            gui_request.submit_reported(
-                recording.stop,
-                self.redraw,
-                'RECORD',
-                lane=session.executor_bundle.worker_pool,
-                ahead_of_queue=True,
-            )
+            self._record_requests.send(recording.stop, ahead_of_queue=True)
             return
         if gui_request.start_pressed_off_a_refused_edit('Recording', self.redraw):
             return
@@ -441,9 +437,7 @@ class CapturePanel(Panel):
             )
 
         # On the worker pool: the start opens the encoder and probes the disk.
-        gui_request.submit_reported(
-            start, self.redraw, 'RECORD', lane=session.executor_bundle.worker_pool
-        )
+        self._record_requests.send(start, ahead_of_queue=False)
 
     def _freeze_pressed(self) -> None:
         live_view = self.context.live_view
@@ -515,7 +509,7 @@ class CapturePanel(Panel):
         recording = session.manual_recording
         recording_now = recording.is_recording
         self._record.setChecked(recording_now)
-        self._record.setEnabled(not lock.run_lockout)
+        self._record.setEnabled(not lock.run_lockout and not self._record_requests.pending)
         gui_logger.display(
             'RECORD_BUTTON', f'{"Stop" if recording_now else "Record"} held={lock.named}'
         )

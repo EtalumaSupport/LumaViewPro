@@ -119,6 +119,24 @@ def _worker_held(session):
         let_go.set()
 
 
+def _mouse_press(app, button, *, second_of_a_double_click: bool = False) -> None:
+    """One press and release of the mouse on ``button``, as Qt delivers it."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    kind = QEvent.Type
+    at = QPointF(button.rect().center())
+    pressed = kind.MouseButtonDblClick if second_of_a_double_click else kind.MouseButtonPress
+    left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+    for event, held in ((pressed, left), (kind.MouseButtonRelease, none)):
+        app.sendEvent(
+            button,
+            QMouseEvent(
+                event, at, button.mapToGlobal(at), left, held, Qt.KeyboardModifier.NoModifier
+            ),
+        )
+
+
 def _said(told) -> list[tuple[str, str]]:
     return [(outcome.category, outcome.title) for outcome in told]
 
@@ -147,6 +165,45 @@ def test_a_run_button_pressed_again_before_its_answer_starts_one_run_and_does_no
     pump_until(app, lambda: acquire.isEnabled() and not session.live_work.work, 60)
     assert run.result().status is RunStatus.COMPLETED
     assert session.last_run() is run, 'a second run was started'
+    assert _said(told) == []
+
+
+def test_a_double_click_on_a_run_button_starts_one_run_and_the_next_press_stops_it(
+    session, acquire, told
+):
+    app, session = session
+    from _lumascope.modules.run_outcome import RunStatus
+
+    _stack_of(session, 500)
+    before = session.last_run()
+    _mouse_press(app, acquire)
+    pump_until(app, lambda: session.last_run() is not before and acquire.isEnabled())
+    run = session.last_run()
+
+    _mouse_press(app, acquire, second_of_a_double_click=True)
+    assert acquire.isEnabled(), 'the second press sent a request'
+    assert not run.progress().is_stopping
+
+    _mouse_press(app, acquire)
+    pump_until(app, run.done, 60)
+    assert run.result().status is RunStatus.ABORTED
+    assert _said(told) == []
+
+
+def test_a_double_click_on_record_starts_one_recording_and_the_next_press_stops_it(
+    session, record, told
+):
+    app, session = session
+    recording = session.manual_recording
+    _mouse_press(app, record)
+    pump_until(app, lambda: record.isChecked() and record.isEnabled())
+
+    _mouse_press(app, record, second_of_a_double_click=True)
+    assert record.isEnabled(), 'the second press sent a request'
+    assert recording.is_recording
+
+    _mouse_press(app, record)
+    pump_until(app, lambda: not recording.is_recording)
     assert _said(told) == []
 
 
@@ -205,6 +262,28 @@ def test_a_stop_that_finds_its_run_ended_shows_nothing_and_leaves_the_button_idl
     assert _said(told) == []
 
 
+def test_record_pressed_again_before_its_answer_starts_one_recording_and_is_told_nothing(
+    session, record, told
+):
+    app, session = session
+    recording = session.manual_recording
+    with _worker_held(session):
+        record.click()
+        enabled_before_the_answer = record.isEnabled()
+        record.click()
+    # The recording goes live while the window has not yet drawn the answer: a press now would be its Stop.
+    deadline = time.monotonic() + 20
+    while not recording.is_recording:
+        assert time.monotonic() < deadline, 'the press started no recording'
+        time.sleep(0.005)
+    record.click()
+    pump_until(app, lambda: record.isChecked() and record.isEnabled())
+
+    assert not enabled_before_the_answer
+    assert recording.is_recording, 'the extra press stopped the recording'
+    assert _said(told) == []
+
+
 def test_a_refused_record_is_told_once_draws_idle_and_the_next_press_records(
     session, record, told, tmp_path
 ):
@@ -245,7 +324,7 @@ def test_records_stop_goes_ahead_of_requests_already_waiting(session, record, to
 
     recording = session.manual_recording
     record.click()
-    pump_until(app, lambda: recording.is_recording and record.isChecked())
+    pump_until(app, lambda: recording.is_recording and record.isChecked() and record.isEnabled())
 
     recording_when_it_ran: list[bool] = []
     with _worker_held(session):
@@ -269,7 +348,7 @@ def test_records_stop_that_finds_its_recording_ended_shows_nothing_and_leaves_it
     app, session = session
     recording = session.manual_recording
     record.click()
-    pump_until(app, lambda: recording.is_recording and record.isChecked())
+    pump_until(app, lambda: recording.is_recording and record.isChecked() and record.isEnabled())
 
     from _lumascope.modules import gui_request
 
