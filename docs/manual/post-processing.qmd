@@ -121,7 +121,7 @@ and keeps the tiles' own pixels and colors.
   tile's position by matching the overlap, with a small local search.
 - [Fast Preview Stitch]{.guilabel}: a faster match, for a quick look.
 
-Tiles taken with no overlap ([Tiling Overlap]{.guilabel} 0 in Advanced
+Tiles taken with no overlap ([Tiling overlap]{.guilabel} 0 in Advanced
 Settings, @sec-advanced-protocol) are placed by stage position alone in
 both modes.
 

@@ -68,7 +68,7 @@ down, away from it:
   step at a time, or hold Ctrl and Shift for coarse steps.
 
 [Home]{.guilabel} lowers the focus all the way, to position 0. With
-[Restore Focus and Objective After Home]{.guilabel} on in Advanced Settings
+[Restore focus and objective after home]{.guilabel} on in Advanced Settings
 (@sec-advanced-general), the focus then returns to where it was.
 
 [Set Z]{.guilabel} stores the current focus position, and
@@ -126,7 +126,7 @@ installed there. [Cancel]{.guilabel} leaves the position empty; click
 
 When LumaViewPro starts, and when you click [Home Stage]{.guilabel}, the
 turret turns to position 1. With
-[Restore Focus and Objective After Home]{.guilabel} on, homing then turns
+[Restore focus and objective after home]{.guilabel} on, homing then turns
 the turret back to the objective it was on; at startup it stays at
 position 1. For installing objectives on the turret, see
 @sec-turret-objectives.
@@ -156,7 +156,7 @@ it's running, the button shows the slice being taken, as `Z 3/6`; click it
 again to stop the stack. When the stack ends, the focus goes back to where
 it was.
 
-The slices are saved in the [Sequenced Image Format]{.guilabel}
+The slices are saved in the [Sequenced image]{.guilabel} format
 (@sec-sequenced-format), in a new folder for each stack:
 `Manual/Z-Stacks/<date>_<time>/` in the destination folder, one file per
 slice, with the channel and slice number in its name, for example
@@ -181,7 +181,7 @@ The [XY Stage Control]{.guilabel} drawer moves the stage
   on that axis; [Go to X]{.guilabel} and [Go to Y]{.guilabel} return to it.
 
 How quickly the stage accelerates is set by
-[Acceleration Max (%)]{.guilabel} in Advanced Settings
+[Acceleration max (%)]{.guilabel} in Advanced Settings
 (@sec-advanced-general).
 
 [Home Stage]{.guilabel} homes every axis of the microscope: the focus is
@@ -189,7 +189,7 @@ lowered all the way, the turret, if there is one, turns to position 1, and
 the stage moves to its home position. The stage then moves to the middle of
 its travel, and the focus rises to just above its lowest point. Refocus on
 the sample afterwards, or turn on
-[Restore Focus and Objective After Home]{.guilabel} in Advanced Settings
+[Restore focus and objective after home]{.guilabel} in Advanced Settings
 (@sec-advanced-general): the turret then turns back to the objective it
 was on and the focus returns to where it was. The stage stays at the
 middle of its travel either way.

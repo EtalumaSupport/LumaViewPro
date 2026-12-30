@@ -32,6 +32,6 @@ LumaViewPro Manual shortcut on the desktop
 - `style/`: the look (`etaluma.typ`), the partial that applies it, and `guilabel.lua`, which prints a marked control or channel in bold and a setting in code type.
 - `fonts/`: TeX Gyre Heros, under the GUST Font License (`fonts/GUST-FONT-LICENSE.txt`).
 
-Mark a control `[Image Mode]{.guilabel}`, a channel drawer `[488 nm Excitation]{.channel}`
+Mark a control `[Image mode]{.guilabel}`, a channel drawer `[488 nm Excitation]{.channel}`
 and a setting `[auto_gain.max_gain_db]{.setting}`.
 `tests/guards/test_the_manual_names_what_the_code_has.py` checks each against the code.

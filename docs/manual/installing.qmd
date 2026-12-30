@@ -240,7 +240,7 @@ you install a new version of Python, run the install script again.
 ### Sending a support report {#sec-support-report}
 
 When you ask Etaluma for help, attach a support report. In the
-[Microscope Settings]{.guilabel} panel, [Generate Support Report]{.guilabel}
+[Microscope Settings]{.guilabel} panel, [Generate Support Report...]{.guilabel}
 tests the microscope and saves a zip of the results and LumaViewPro's logs
 to your desktop. On a Lumascope with motors, it homes every axis, as
 [Home Stage]{.guilabel} does (@sec-xy-stage), and leaves them there: the focus

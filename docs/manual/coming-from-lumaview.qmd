@@ -27,7 +27,7 @@ LumaViewPro; make your protocols again in the [Protocol]{.guilabel} drawer
 | Live Image Window | The main window, with drawers at the sides (@sec-window) |
 | Instrument Setup: the model | [Advanced Settings]{.guilabel} (@sec-model-line) |
 | Instrument Setup: Objective | Asked for at the first start (@sec-objective) |
-| Instrument Setup: Frame Size | [Frame Size]{.guilabel} (@sec-frame-size) |
+| Instrument Setup: Frame Size | [Frame size]{.guilabel} (@sec-frame-size) |
 | Instrument Setup: Root | A protocol's [Root]{.guilabel} (@sec-protocol-steps) |
 | Instrument Setup: file format | @sec-live-format |
 | Time-lapse folder | Destination folder on the toolbar (@sec-image-files) |

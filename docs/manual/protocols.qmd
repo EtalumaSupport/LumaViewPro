@@ -40,13 +40,14 @@ the window; scroll to see all of it.
 Under [Time Settings]{.guilabel}:
 
 - [Interval]{.guilabel}: the time from the start of one scan to the start
-  of the next, in minutes. Default: [20]{.default setting="protocol.period_minutes"} minutes.
-- [Duration]{.guilabel}: the length of the whole protocol, in hours.
+  of the next, in hours, minutes and seconds. Default: [20]{.default setting="protocol.period_minutes"} minutes.
+- [Duration]{.guilabel}: the length of the whole protocol, in hours, minutes and
+  seconds.
   Default: [48]{.default setting="protocol.duration_hours"} hours.
 
 A full run takes Duration divided by Interval scans, rounded down: 48 hours
 at 20 minutes is 144 scans. A run always takes at least one scan: a
-Duration shorter than the Interval, or 0 in either box, gives one scan. An
+Duration shorter than the Interval, or either one set to 0, gives one scan. An
 Interval other than 0 must be at least one second.
 
 If a scan takes longer than the interval, the next scan starts as soon as
@@ -185,7 +186,7 @@ or of an added step sort together.
 Tile positions are based on the frame size, binning and objective in use
 when the grid is made, and don't change if you change these afterwards
 (@sec-frame-size). The overlap between neighboring tiles is
-[Tiling Overlap]{.guilabel} in Advanced Settings
+[Tiling overlap]{.guilabel} in Advanced Settings
 (@sec-advanced-protocol): overlap moves the tiles closer together, and
 each tile stays the same size.
 
@@ -289,9 +290,9 @@ date and time the run started: `ProtocolData/20261104_221030/`. It holds:
   turret, the name also includes the objective;
 - one recording for each video step of each scan, its name ending in
   `_video`: an MP4 file, or a folder of frames when
-  [Video Recording Format]{.guilabel} is Frames or Hyperstack
+  the [Video recording]{.guilabel} format is Frames or Hyperstack
   (@sec-video-format);
-- with [Sequenced Image Format]{.guilabel} set to Hyperstack, a
+- with the [Sequenced image]{.guilabel} format set to Hyperstack, a
   `Hyperstack` folder of the stacks, one for each well
   (@sec-sequenced-format);
 - a copy of the protocol as it ran, under its file name, or
@@ -299,7 +300,7 @@ date and time the run started: `ProtocolData/20261104_221030/`. It holds:
 - `protocol_record.tsv`, which lists each file saved, with its step, its
   scan and the time it was taken.
 
-Images are saved in the [Sequenced Image Format]{.guilabel}
+Images are saved in the [Sequenced image]{.guilabel} format
 (@sec-sequenced-format). With [Save channels in separate folders]{.guilabel}
 on in Advanced Settings, each channel's images are saved in a folder of
 their own inside the run's folder (@sec-advanced-protocol).

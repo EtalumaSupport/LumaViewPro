@@ -25,10 +25,8 @@ A line the startup resources notice is told past is marked with what it
 measures: ``[4 GB]{.limit of="memory"}``; it is checked by asking the
 notice's judge at the line and just past it.
 
-A control is looked for in both windows, the Qt one and the Kivy one. A
-control only the Kivy window shows is a page to correct before that window
-goes; ``_KIVY_ALONE`` lists them, and a Qt label that stops matching the
-manual fails there now.
+A control must be one the Qt window shows, since that is the window that
+ships; a label only the Kivy window shows is a page to correct.
 
 Not checked: a label the UI builds by f-string (other than the drawers', and
 a Qt label built from a literal the loop around it names),
@@ -536,44 +534,12 @@ def test_every_marked_control_is_a_label_a_window_shows():
     assert not unknown, f'controls the manual names that no window shows: {unknown}'
 
 
-# The controls the manual names as the Kivy window words them, which the Qt
-# window does not show under those words. Each is wrong in the manual once the
-# Kivy window goes; an entry leaves when its pages say what the Qt window shows.
-_KIVY_ALONE = Words(
-    {
-        'Acceleration Max (%)',
-        'Enable Crosshairs',
-        'Enable Scale Bar',
-        'Field of View',
-        'Frame Size',
-        'Generate Support Report',
-        'High Conversion Gain',
-        'Image Mode',
-        'JPG Quality',
-        'Line Noise Reduction',
-        'Live Image Contrast Stretching',
-        'Live Image Format',
-        'Lumascope Model',
-        'Restore Focus and Objective After Home',
-        'Sequenced Image Format',
-        'Show Tooltips',
-        'Tiling Overlap',
-        'Video Recording Format',
-        'Video Time Limit (s)',
-        'Video Timestamp Overlay',
-    }
-)
-
-
-def test_the_qt_window_shows_every_other_control_the_manual_marks():
+def test_the_qt_window_shows_every_control_the_manual_marks():
     """A control renamed or removed in the Qt window fails here, though the
     Kivy window still shows it."""
     labels = _qt_labels()
-    missing = {(page, text) for page, text in _marks('guilabel') if text not in labels}
-    unlisted = sorted((page, text) for page, text in missing if text not in _KIVY_ALONE)
-    assert not unlisted, f'controls the manual names that the Qt window does not show: {unlisted}'
-    listed = sorted(_KIVY_ALONE - {text for _page, text in missing})
-    assert not listed, f'the Qt window shows these, or no page marks them; drop them: {listed}'
+    missing = sorted((page, text) for page, text in _marks('guilabel') if text not in labels)
+    assert not missing, f'controls the manual names that the Qt window does not show: {missing}'
 
 
 def test_the_qt_label_reader_sees_each_form():

@@ -37,7 +37,7 @@ panel by clicking the blue arrow on its inner edge; click the arrow again
 to reopen it.
 
 Every control has a tooltip, a short line saying what it does. To see them,
-turn on [Show Tooltips]{.guilabel} in Microscope Settings, then hover the
+turn on [Show tooltips]{.guilabel} in Microscope Settings, then hover the
 mouse pointer over a control.
 
 ## The left panel: settings, focus, the stage, protocols {#sec-left-panel}
@@ -97,7 +97,7 @@ The toolbar buttons are icons (@fig-tour-toolbar). From left to right:
 | Freeze | Freezes and unfreezes the live image. Only the display stops; the LEDs, captures, recordings and protocols carry on. |
 | Capture | Saves an image of the channel shown, with the channel in its name. |
 | Composite | Captures each channel set to acquire an image and combines them into one composite image. Needs at least two such channels. |
-| Record | Records the live image as a video until you press it again or the time limit is reached ([Video Time Limit (s)]{.guilabel} in [Advanced Settings]{.guilabel}, 300 seconds unless you change it). |
+| Record | Records the live image as a video until you press it again or the time limit is reached ([Video time limit (s)]{.guilabel} in [Advanced Settings]{.guilabel}, 300 seconds unless you change it). |
 | Fit | Fits the whole live image to the window. |
 | 1:1 | Shows the live image at one camera pixel to one screen pixel. |
 | [STOP]{.guilabel} | Stops every motor at once and ends a running protocol or recording. Greyed out when nothing is moving or running. |

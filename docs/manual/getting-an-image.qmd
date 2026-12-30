@@ -20,8 +20,8 @@ automatically, at many positions or over time, use a protocol
 - Choose a destination folder with the toolbar's Destination folder
   button. Every image and video you take is saved inside it
   (@sec-image-files).
-- Choose the file format in [Live Image Format]{.guilabel} (@sec-live-format)
-  and the bit depth in [Image Mode]{.guilabel}
+- Choose the [Live image]{.guilabel} format (@sec-live-format)
+  and the bit depth in [Image mode]{.guilabel}
   (@sec-image-mode), both in [Microscope Settings]{.guilabel}.
 
 ## A still image {#sec-image-still}
@@ -86,7 +86,7 @@ focus in a transmitted-light channel first:
 4. If the live image still shows nothing, set [Sum]{.guilabel} to add
    several frames into each image, for example 4 (@sec-sum). The extra
    range from summing is kept only in a full-depth
-   [Image Mode]{.guilabel}.
+   [Image mode]{.guilabel}.
 5. Click Capture in the toolbar. The image you took shows for a few
    seconds; check that the luminescence shows.
 
@@ -117,21 +117,21 @@ inside your destination folder. It holds one image per channel, such as
 `Composite_BF_0000.tiff`, and the combined image in a `Composite`
 subfolder. Composites are saved as TIFF or OME-TIFF
 (@sec-sequenced-format). The per-channel images keep the bit depth set in
-[Image Mode]{.guilabel} (@sec-image-mode); the combined image is 8-bit
+[Image mode]{.guilabel} (@sec-image-mode); the combined image is 8-bit
 color.
 
 ## A video {#sec-image-video}
 
 1. Set up and focus the channel as for a still image.
 2. Click Record in the toolbar, and click it again to stop. If you don't,
-   recording stops at [Video Time Limit (s)]{.guilabel}: 300 seconds
+   recording stops at [Video time limit (s)]{.guilabel}: 300 seconds
    unless you change it in [Advanced Settings]{.guilabel}
    (@sec-advanced-camera).
 
 The video is saved in the `Manual` folder, named with the date and time it
 started, such as `Video_2026-11-04_21.28.29.mp4`. The name doesn't include
 the channel; a file next to it ending in `_manifest.json` records the
-channel and the frames written. With [Video Recording Format]{.guilabel}
+channel and the frames written. With the [Video recording]{.guilabel} format
 set to [Frames]{.guilabel} or [Hyperstack]{.guilabel}, the frames are saved
 as separate images in a folder with that name instead (@sec-video-format).
 
