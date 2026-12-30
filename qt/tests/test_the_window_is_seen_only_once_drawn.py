@@ -59,3 +59,4 @@ def test_a_window_the_system_shows_late_is_unseen_until_its_splash_is_drawn():
         app.removeEventFilter(system)
         window.hide()
         window.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
