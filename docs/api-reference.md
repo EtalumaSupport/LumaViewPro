@@ -2012,7 +2012,8 @@ motion monitor, which reports it. Only the axes this scope has
 are moved: a manual scope moves nothing, does the rest and returns
 an operation already done.
 
-A repeat of the step this session last went to does everything but
+A repeat of the step this session last went to, in a step list
+unchanged since (`step_list_revision`), does everything but
 the preview: a channel the person lit or put out in between stays as
 they left it, and when
 another channel was shown meanwhile the step's channel is shown again,

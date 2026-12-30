@@ -1128,9 +1128,11 @@ class ScopeSession:
         # True only while a hold of settings_lock stores channel fields: the
         # one channel write, or bring-up placing whole channel blocks.
         self._channel_store_open = False
-        # The step the last go_to_step previewed, as (protocol, index): a
-        # repeat of it is a re-click, whose preview would put out a channel
-        # the person lit in between. Forgotten at every run transition, so
+        # The step the last go_to_step previewed, as (protocol, index, the
+        # step list's revision the index was read at): a repeat of it is a
+        # re-click, whose preview would put out a channel the person lit in
+        # between. Once the list has changed the index may name another step,
+        # so a visit to it is a first one. Forgotten at every run transition, so
         # the first click after a run previews whatever the run left.
         self._last_step_gone_to: tuple | None = None
         # The scope was taken, let go or changed by its holder since the
@@ -5708,7 +5710,8 @@ class ScopeSession:
         are moved: a manual scope moves nothing, does the rest and returns
         an operation already done.
 
-        A repeat of the step this session last went to does everything but
+        A repeat of the step this session last went to, in a step list
+        unchanged since (``step_list_revision``), does everything but
         the preview: a channel the person lit or put out in between stays as
         they left it, and when
         another channel was shown meanwhile the step's channel is shown again,
@@ -5830,18 +5833,35 @@ class ScopeSession:
         with self._going_to_a_step, self._a_channel_change(channel, member):
             try:
                 with self.scope.motion.starting_together() as started:
-                    self._go_to_step_on_the_lanes(protocol, step_index, step, started)
+                    self._go_to_step_on_the_lanes(
+                        protocol, step_index, step_list_revision, step, started
+                    )
                     self.apply_channel_camera(channel)
             except BaseException:
                 # The record the lane wrote names a step the stage did not reach.
-                last = self._last_step_gone_to
-                if last is not None and last[0] is protocol and last[1] == step_index:
+                if self._is_last_step_gone_to(protocol, step_index, step_list_revision):
                     self._last_step_gone_to = None
                 raise
         return started[0]
 
+    def _is_last_step_gone_to(
+        self, protocol: 'Protocol', step_index: int, step_list_revision: int
+    ) -> bool:
+        """Whether this is the step last gone to, in a step list unchanged since."""
+        last = self._last_step_gone_to
+        return (
+            last is not None
+            and last[0] is protocol
+            and last[1:] == (step_index, step_list_revision)
+        )
+
     def _go_to_step_on_the_lanes(
-        self, protocol: 'Protocol', step_index: int, step, started: list[Operation]
+        self,
+        protocol: 'Protocol',
+        step_index: int,
+        step_list_revision: int,
+        step,
+        started: list[Operation],
     ) -> None:
         """Go to a step: its refusals, its moves on the motion lane, its channel and preview on the LED board's.
 
@@ -5866,7 +5886,7 @@ class ScopeSession:
             step_channel_values_refused(step),
             f'Step {step_index + 1}',
         )
-        shows, asked = self._refuse_going_to_step(protocol, step_index, step)
+        shows, asked = self._refuse_going_to_step(protocol, step_index, step_list_revision, step)
         # Every member inside bounds its own wait, so neither task has a bound
         # of its own to add.
         moves = self.motion_executor.call(
@@ -5876,13 +5896,16 @@ class ScopeSession:
         )
         started.append(Operation.all_of(moves))
         self.io_executor.call(
-            IOTask(action=self._go_to_step_light, args=(protocol, step_index, step, shows, asked)),
+            IOTask(
+                action=self._go_to_step_light,
+                args=(protocol, step_index, step_list_revision, step, shows, asked),
+            ),
             'go_to_step',
             timeout_s=None,
         )
 
     def _refuse_going_to_step(
-        self, protocol: 'Protocol', step_index: int, step
+        self, protocol: 'Protocol', step_index: int, step_list_revision: int, step
     ) -> tuple[bool, '_AskedChannelWrite']:
         """Every refusal of going to a step that is asked of the scope, before anything moves.
 
@@ -5910,8 +5933,7 @@ class ScopeSession:
         # The step's channel goes onto the camera after the moves; with no
         # camera the step would be moved to and stored with nothing to see.
         self.scope.camera.refuse_camera_not_connected('go_to_step')
-        last = self._last_step_gone_to
-        shows = last is None or last[0] is not protocol or last[1] != step_index
+        shows = not self._is_last_step_gone_to(protocol, step_index, step_list_revision)
         was_lit = self._channel_lit(self._shown_channel)
         moves_light = shows or self._shown_channel != step['channel']
         lit = self._settings['protocol_led_on'] if shows else was_lit
@@ -5975,6 +5997,7 @@ class ScopeSession:
         self,
         protocol: 'Protocol',
         step_index: int,
+        step_list_revision: int,
         step,
         shows: bool,
         asked: '_AskedChannelWrite',
@@ -5987,7 +6010,7 @@ class ScopeSession:
         preview replaces and what a repeat visit keeps.
         """
         self._load_step_into_channel(asked)
-        self._last_step_gone_to = (protocol, step_index)
+        self._last_step_gone_to = (protocol, step_index, step_list_revision)
         # A first visit is the step's preview. A repeat leaves the LEDs as the
         # person left them while the step's channel is shown, and moves the shown
         # channel, lit or dark as its LED reads, back to it when another was shown.

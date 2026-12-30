@@ -619,6 +619,31 @@ class TestTheLedPreview:
 
         assert self._lit(session) == {'BF'}
 
+    @pytest.mark.parametrize(
+        ('preview', 'lit_by_hand', 'expected'),
+        [(False, True, set()), (True, False, {'BF'})],
+        ids=['preview off', 'preview on'],
+    )
+    def test_the_step_in_a_deleted_steps_place_is_a_first_visit(
+        self, session, preview, lit_by_hand, expected
+    ):
+        """The index is the same and the step is not: its light is the preview's, not the one left on."""
+        session.set_setting('protocol_led_on', preview)
+        objective = _objective_of(session)
+        protocol = _protocol(
+            _PLATE, _step(60.0, 40.0, 5000.0, objective), _step(61.0, 40.0, 5000.0, objective)
+        )
+        session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
+        if lit_by_hand:
+            session.scope.illumination.led_on('BF', 50.0)
+        else:
+            session.scope.illumination.led_off('BF')
+        session.delete_step(protocol, 0)
+
+        session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
+
+        assert self._lit(session) == expected
+
     def test_a_still_leaves_the_last_step_remembered(self, session, tmp_path):
         """A still takes nothing from the scope: the step's LED, put out by hand, stays out."""
         session.set_live_folder(str(tmp_path))
