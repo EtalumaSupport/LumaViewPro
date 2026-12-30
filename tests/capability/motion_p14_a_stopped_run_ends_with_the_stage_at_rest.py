@@ -11,9 +11,9 @@ Z inside an autofocus sweep.
 Three times are read from the Stop, which is the run's own `stop()`, the
 call the GUI's Stop button makes:
 
-1. The motor at rest: the last change of the axis's actual position (the
-   board's ACTUAL_R, read by the motion monitor itself, so the probe adds
-   no traffic to the board). On field firmware, which has no STOP command,
+1. The motor at rest: the last change of the axis's actual position (read
+   by the motion monitor itself, so the probe adds no traffic to the
+   board). On field firmware, which has no STOP command,
    the stage decelerates past where it was and drives back, so this is
    later than the STOP itself.
 2. The API reading the stage stopped: the first time after the Stop that
@@ -155,7 +155,7 @@ def _stop_and_read(session, handle, axis, leg, ready, into_the_move_s):
     figure(f'{leg}: Stop to the run end s', round(ended_at - stopped_at, 3))
     figure(f'{leg}: {axis} reads after the Stop', len(axis_reads))
     if axis_reads:
-        # ACTUAL_R is in microsteps; the driver's own conversion gives um.
+        # The reads are in microsteps; the driver's own conversion gives um.
         figure(
             f'{leg}: {axis} at rest um', round(driver.steps_to_position(axis, axis_reads[-1][1]), 1)
         )

@@ -17,8 +17,9 @@ section 9) gates its pushes on:
    are short.
 
 The readings are the motion monitor's own: each read the monitor makes of an
-axis's actual position (the board's ACTUAL_R register) is recorded with its
-time, so the probe adds no traffic to the board while it measures.
+axis's actual position (the driver's ``current_pos_steps``, which every motor
+board's driver answers) is recorded with its time, so the probe adds no
+traffic to the board while it measures.
 
     python tests/capability/motion_p11_stop_halts_and_progress_reads.py             # a simulated LS850T
     python tests/capability/motion_p11_stop_halts_and_progress_reads.py --hardware  # the connected scope
@@ -50,23 +51,22 @@ SETTLE_READ_S = 2.0
 
 @contextlib.contextmanager
 def _actual_reads(driver):
-    """Every ACTUAL_R read the driver makes, as (monotonic time, axis, microsteps)."""
+    """Every read of an axis's actual position the monitor makes, as (monotonic time, axis, microsteps)."""
     reads = []
     lock = threading.Lock()
-    real = driver._read_register
+    real = driver.current_pos_steps
 
-    def recorded(register, axis, *args, **kwargs):
-        value = real(register, axis, *args, **kwargs)
-        if register == 'ACTUAL_R':
-            with lock:
-                reads.append((time.monotonic(), axis, value))
+    def recorded(axis):
+        value = real(axis)
+        with lock:
+            reads.append((time.monotonic(), axis, value))
         return value
 
-    driver._read_register = recorded
+    driver.current_pos_steps = recorded
     try:
         yield reads
     finally:
-        driver._read_register = real
+        driver.current_pos_steps = real
 
 
 def _longest_hold_s(samples):
