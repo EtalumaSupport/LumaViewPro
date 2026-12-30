@@ -7,7 +7,7 @@ host's wiring is what its class declares with ``@host_wiring``
 callable from Python, and 4.0 freezes none of it, so a client reaching it
 reaches round the surface. This guard walks every client of the API in
 LumaViewPro -- ``ui/`` and its ``.kv`` rules, ``lumaviewpro.py``, the Qt
-window's ``qt/``, ``tools/``, ``scripts/``, ``docs/api_examples/`` -- and
+window's ``qt/`` and ``lumaviewpro_qt.py``, ``tools/``, ``scripts/``, ``docs/api_examples/`` -- and
 counts each such read by its receiver: a name marked on one class and not
 on another counts by the class it is read from.
 
@@ -17,8 +17,10 @@ raises ``NameError`` there): ``app_context.ctx``'s, ``AppContext``'s
 fields and its forwarders (a read of ``ctx.settings`` is a read of what
 the forwarder reads, ``ScopeSession.settings``), each API object's own
 fields, properties and return annotations, a parameter's annotation, a
-local function's return annotation, and a name or a ``self`` attribute
-assigned within the file. It cannot follow a ``getattr`` with a string,
+local function's return annotation, a name or a ``self`` attribute
+assigned within the file, and a class a client file defines: its annotated
+fields and what it inherits, its base read from the client file that
+defines it (a Qt panel's ``self.session`` is ``qt.panels.Panel``'s). It cannot follow a ``getattr`` with a string,
 a widget field (``AppContext``'s widgets are ``object``: their classes
 live in ``ui/``, which ``src/_lumascope/modules/`` may not import), or anything typed
 ``object`` or not at all; what it cannot type it does not count.
@@ -45,13 +47,15 @@ from collections import Counter
 import pytest
 
 from tests import ratchets as _ratchets
-from tests.ast_seams import REPO_ROOT, Packages, tracked_files
+from tests.ast_seams import REPO_ROOT, Packages, gui_files, tracked_files
 
 from _lumascope.modules import app_context
 from _lumascope.modules.api_surface import HOST_WIRING_ATTRIBUTE, fields_of, host_wiring_of, mark_of
 
 # The clients walked: each a directory of them, or one module.
-_CLIENTS = Packages({'ui', 'qt', 'tools', 'scripts', 'docs/api_examples', 'lumaviewpro'})
+_CLIENTS = Packages(
+    {'ui', 'qt', 'tools', 'scripts', 'docs/api_examples', 'lumaviewpro', 'lumaviewpro_qt'}
+)
 # The packages an annotation or an import is resolved in, by the head of the
 # module's name: the API's and its public face, which the examples import
 # from; a client's own modules (ui, qt, tools) are never imported here.
@@ -69,13 +73,15 @@ _FORWARDERS = (app_context.AppContext,)
 _PINNED: dict[str, int] = {
     'ImagingAPI.buffered_image': 1,
     'PostProcessingAPI.composite': 1,
+    'PostProcessingAPI.projection_methods': 1,
     'PostProcessingAPI.stitch': 1,
+    'PostProcessingAPI.stitch_modes': 1,
     'PostProcessingAPI.video': 1,
     'PostProcessingAPI.zproject': 1,
     'Protocol.step_row': 6,
     'ScopeCapabilities.has_firmware_stim': 4,
     'ScopeSession.acceleration_limit_pct': 2,
-    'ScopeSession.clear_current_turret_objective': 1,
+    'ScopeSession.clear_current_turret_objective': 2,
     'ScopeSession.set_acceleration_limit_pct': 2,
     'ScopeSession.set_channel_stimulation': 6,
 }
@@ -97,10 +103,24 @@ class Method:
 
 
 @dataclasses.dataclass(frozen=True)
-class SelfOf:
-    """``self`` inside a class defined in the walked file."""
+class ClientClass:
+    """A class the client file at ``label`` defines, read from its source and never imported."""
 
+    label: str
     class_name: str
+
+
+@dataclasses.dataclass(frozen=True)
+class SelfOf:
+    """A value of the class ``class_name`` the client file at ``label`` defines: ``self`` inside it, or one held."""
+
+    label: str
+    class_name: str
+
+
+def _held(cls: type | ClientClass) -> Instance | SelfOf:
+    """A value of ``cls``."""
+    return SelfOf(cls.label, cls.class_name) if isinstance(cls, ClientClass) else Instance(cls)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -155,10 +175,24 @@ def _imports(statements: list[ast.stmt], package: str | None) -> dict[str, tuple
     return out
 
 
-def _bound(module: str, attribute: str | None) -> object | None:
-    """What ``from module import attribute`` binds, for a project module; None otherwise."""
-    if module.split('.')[0] not in _PROJECT:
+def _client_class(module: str, name: str | None) -> ClientClass | None:
+    """The class ``from module import name`` binds when a client file defines it; None otherwise."""
+    stem = module.replace('.', '/')
+    if name is None or not any(stem == c or stem.startswith(f'{c}/') for c in _CLIENTS):
         return None
+    for label in (f'{stem}.py', f'{stem}/__init__.py'):
+        path = REPO_ROOT / label
+        if path.is_file() and any(
+            isinstance(s, ast.ClassDef) and s.name == name for s in _tree_of(str(path)).body
+        ):
+            return ClientClass(label, name)
+    return None
+
+
+def _bound(module: str, attribute: str | None) -> object | None:
+    """What ``from module import attribute`` binds, for a project module or a client's class; None otherwise."""
+    if module.split('.')[0] not in _PROJECT:
+        return _client_class(module, attribute)
     try:
         value = importlib.import_module(module)
     except ImportError:
@@ -193,11 +227,13 @@ def _value_of(module: types.ModuleType, node: ast.expr) -> object | None:
 
 
 def _is_project_class(value: object) -> bool:
-    return isinstance(value, type) and value.__module__.split('.')[0] in _PROJECT
+    return isinstance(value, ClientClass) or (
+        isinstance(value, type) and value.__module__.split('.')[0] in _PROJECT
+    )
 
 
-def class_named(module: types.ModuleType, annotation: object) -> type | None:
-    """The one project class ``annotation`` names, less ``None``; None when it names none."""
+def class_named(module: types.ModuleType, annotation: object) -> type | ClientClass | None:
+    """The one project or client class ``annotation`` names, less ``None``; None when it names none."""
     if annotation is None:
         return None
     if isinstance(annotation, str):
@@ -223,7 +259,7 @@ def class_named(module: types.ModuleType, annotation: object) -> type | None:
     return value if _is_project_class(value) else None
 
 
-def _returns(function: object, module: types.ModuleType | None = None) -> type | None:
+def _returns(function: object, module: types.ModuleType | None = None) -> type | ClientClass | None:
     function = inspect.unwrap(function)
     node = function if isinstance(function, ast.AST) else _parse_def(function)
     if module is None:
@@ -324,7 +360,11 @@ class Walk:
         self.label = label
         self.module = module
         self.reaches: list[Reach] = []
+        # The reads made of an API object, whatever they read: none in a file
+        # that reads the session means the walk could not type it.
+        self.typed_reads = 0
         self.self_members: dict[str, dict[str, object]] = {}
+        self.bases: dict[str, list[ClientClass]] = {}
         self.global_names: set[str] = set()
         self.global_values: dict[str, object] = {}
 
@@ -339,11 +379,11 @@ class Walk:
             called = self.value(node.func, env)
             for argument in [*node.args, *(k.value for k in node.keywords)]:
                 self.expression(argument, env)
-            if isinstance(called, type):
-                return Instance(called)
+            if isinstance(called, (type, ClientClass)):
+                return _held(called)
             if isinstance(called, Method):
                 returned = _returns(called.function, called.module)
-                return Instance(returned) if returned else None
+                return _held(returned) if returned else None
             return None
         self.expression(node, env)
         return None
@@ -351,12 +391,27 @@ class Walk:
     def record(self, line: int, cls: type, name: str) -> None:
         self.reaches.append(Reach(self.label, line, cls.__name__, name, cls))
 
+    def member(self, class_name: str, name: str) -> object | None:
+        """What ``name`` holds on a value of this file's class ``class_name``: its own, else its bases'."""
+        own = self.self_members.get(class_name, {}).get(name)
+        if own is not None:
+            return own
+        for base in self.bases.get(class_name, ()):
+            inherited = self.walk_of(base.label).member(base.class_name, name)
+            if inherited is not None:
+                return inherited
+        return None
+
+    def walk_of(self, label: str) -> Walk:
+        """The walk of the client file at ``label``: this one, or that file's own."""
+        return self if label == self.label else client_walk(label)
+
     def attribute(self, base: object, node: ast.Attribute) -> object | None:
         name = node.attr
         if name.startswith('__'):
             return None
         if isinstance(base, SelfOf):
-            return self.self_members.get(base.class_name, {}).get(name)
+            return self.walk_of(base.label).member(base.class_name, name)
         if isinstance(base, types.ModuleType):
             member = getattr(base, name, None)
             if isinstance(member, (type, types.ModuleType)):
@@ -379,6 +434,8 @@ class Walk:
             cls = base.cls
         else:
             return None
+        if is_api_object(cls):
+            self.typed_reads += 1
         if cls in _FORWARDERS:
             for owner, member in forwarded(cls, name):
                 self.record(node.lineno, owner, member)
@@ -418,16 +475,29 @@ class Walk:
             for a in parameters:
                 annotated = class_named(self.module, a.annotation)
                 if annotated:
-                    inner[a.arg] = Instance(annotated)
+                    inner[a.arg] = _held(annotated)
                 else:
                     inner.pop(a.arg, None)
             if class_name and parameters:
-                inner[parameters[0].arg] = SelfOf(class_name)
+                inner[parameters[0].arg] = SelfOf(self.label, class_name)
             env[s.name] = Method(s, self.module)
             self.body(s.body, inner)
         elif isinstance(s, ast.ClassDef):
             for base in s.bases:
                 self.expression(base, env)
+            self.bases[s.name] = [
+                base
+                for base in (_value_of(self.module, b) for b in s.bases)
+                if isinstance(base, ClientClass) and base != ClientClass(self.label, s.name)
+            ]
+            # An annotated field is what ``self.<name>`` holds, as a dataclass's.
+            for member in s.body:
+                if (
+                    isinstance(member, ast.AnnAssign)
+                    and isinstance(member.target, ast.Name)
+                    and (annotated := class_named(self.module, member.annotation))
+                ):
+                    self.self_members.setdefault(s.name, {})[member.target.id] = _held(annotated)
             # A property's return annotation is what ``self.<name>`` holds, in
             # every method of the class, before or after the property's line.
             for member in s.body:
@@ -439,7 +509,7 @@ class Walk:
                     )
                     and (returned := class_named(self.module, member.returns))
                 ):
-                    self.self_members.setdefault(s.name, {})[member.name] = Instance(returned)
+                    self.self_members.setdefault(s.name, {})[member.name] = _held(returned)
             self.body(s.body, dict(env), s.name)
         elif isinstance(s, (ast.Import, ast.ImportFrom)):
             for name, found in _imports([s], self.module.__package__).items():
@@ -453,7 +523,7 @@ class Walk:
         elif isinstance(s, ast.AnnAssign):
             held = self.value(s.value, env) if s.value is not None else None
             annotated = class_named(self.module, s.annotation)
-            self.bind(s.target, Instance(annotated) if annotated else held, env)
+            self.bind(s.target, _held(annotated) if annotated else held, env)
         elif isinstance(s, ast.Global):
             self.global_names.update(s.names)
         else:
@@ -481,7 +551,11 @@ class Walk:
                 env[target.id] = held
         elif isinstance(target, ast.Attribute) and isinstance(env.get(_root_name(target)), SelfOf):
             owner = env[_root_name(target)]
-            if held is not None and isinstance(target.value, ast.Name):
+            if (
+                held is not None
+                and isinstance(target.value, ast.Name)
+                and owner.label == self.label
+            ):
                 self.self_members.setdefault(owner.class_name, {})[target.attr] = held
         else:
             self.expression(target, env)
@@ -507,7 +581,7 @@ def forwarded(cls: type, name: str) -> tuple[tuple[type, str], ...]:
 
 
 def _client_module(label: str, tree: ast.Module) -> types.ModuleType:
-    """A stand-in for a client module: its imports from the project bound, nothing of its own run."""
+    """A stand-in for a client module: its imports and its own classes bound, nothing of its own run."""
     parts = pathlib.PurePosixPath(label).with_suffix('').parts
     module = types.ModuleType('.'.join(parts))
     module.__package__ = '.'.join(parts[:-1]) or None
@@ -515,32 +589,55 @@ def _client_module(label: str, tree: ast.Module) -> types.ModuleType:
         bound = _bound(*found)
         if bound is not None:
             setattr(module, name, bound)
+    for s in tree.body:
+        if isinstance(s, ast.ClassDef):
+            setattr(module, s.name, ClientClass(label, s.name))
     return module
+
+
+# Each client file's own walk, which another file asks what its classes hold.
+_client_walks: dict[str, Walk] = {}
+
+
+def client_walk(label: str) -> Walk:
+    """The walk of the client file at ``label``, made once.
+
+    Kept before it is walked, so two files that hold each other's classes
+    each read what the other has so far.
+    """
+    if label not in _client_walks:
+        source = (REPO_ROOT / label).read_text(encoding='utf-8')
+        walk = _client_walks[label] = Walk(label, _client_module(label, ast.parse(source)))
+        _walk_twice(walk, source)
+    return _client_walks[label]
 
 
 def walk_source(label: str, source: str) -> Walk:
     """Every counted read in ``source``, the file at ``label``."""
-    tree = ast.parse(source)
-    module = _client_module(label, tree)
-    walk = Walk(label, module)
+    walk = Walk(label, _client_module(label, ast.parse(source)))
+    _walk_twice(walk, source)
+    return walk
+
+
+def _walk_twice(walk: Walk, source: str) -> None:
+    tree, module = ast.parse(source), walk.module
     env = {k: v for k, v in vars(module).items() if not k.startswith('__')}
     # Twice: the second walk knows what a global and a ``self`` attribute
     # were assigned anywhere in the file.
     for _ in range(2):
         walk.reaches = []
+        walk.typed_reads = 0
         walk.body(tree.body, {**env, **walk.global_values})
-    return walk
 
 
 # A kv rule's Python: a property's expression or a handler's statements.
 _KV_PYTHON = re.compile(r'^\s*[a-z_][a-z0-9_]*\s*:\s*(?P<python>.*\bapp\..*)$')
 
 
-def walk_kv(label: str, text: str, app: Walk) -> list[Reach]:
-    """Every counted read in a ``.kv`` file's rules, ``app`` being the application the walk ``app`` typed."""
-    walk = Walk(label, app.module)
-    walk.self_members = app.self_members
-    env = {'app': SelfOf('LumaViewProApp')}
+def walk_kv(label: str, text: str) -> list[Reach]:
+    """Every counted read in a ``.kv`` file's rules, whose ``app`` is the application ``lumaviewpro.py`` defines."""
+    walk = Walk(label, client_walk('lumaviewpro.py').module)
+    env = {'app': SelfOf('lumaviewpro.py', 'LumaViewProApp')}
     for number, line in enumerate(text.splitlines(), start=1):
         found = _KV_PYTHON.match(line)
         if found is None or line.lstrip().startswith('#'):
@@ -569,15 +666,14 @@ def _client_paths() -> list[pathlib.Path]:
 @functools.cache
 def every_reach() -> tuple[Reach, ...]:
     reaches: list[Reach] = []
-    app = None
-    for path in _client_paths():
-        label = path.relative_to(REPO_ROOT).as_posix()
-        walk = walk_source(label, path.read_text())
-        reaches += walk.reaches
-        if label == 'lumaviewpro.py':
-            app = walk
+    labels = [path.relative_to(REPO_ROOT).as_posix() for path in _client_paths()]
+    # Every file's classes first: a read is counted once all of them are known.
+    for label in labels:
+        client_walk(label)
+    for label in labels:
+        reaches += walk_source(label, (REPO_ROOT / label).read_text(encoding='utf-8')).reaches
     for kv in [REPO_ROOT / rel for rel in tracked_files(('ui',), '**/*.kv')]:
-        reaches += walk_kv(kv.relative_to(REPO_ROOT).as_posix(), kv.read_text(), app)
+        reaches += walk_kv(kv.relative_to(REPO_ROOT).as_posix(), kv.read_text())
     return tuple(reaches)
 
 
@@ -776,7 +872,48 @@ def test_the_walk_follows_a_property_of_the_clients_own_class():
     ) == ['CameraAPI.active']
 
 
-def test_the_walk_reads_a_kv_rule_s_python():
+def test_the_walk_follows_what_a_class_inherits_from_another_client_file():
+    """A Qt panel's ``self.session`` is assigned by ``qt.panels.Panel``, from the annotated context it is handed."""
+    assert _reads(
+        """
+        from qt.panels import Panel, PanelContext
+
+        class PlantedPanel(Panel):
+            def pressed(self):
+                self.session.scope.camera.active
+
+        class Row:
+            def __init__(self, context: PanelContext):
+                self.context = context
+
+            def pressed(self):
+                self.context.session.scope.camera.active
+        """
+    ) == ['CameraAPI.active', 'CameraAPI.active']
+
+
+def test_the_walk_types_the_session_in_every_file_of_the_window_that_reads_it():
+    """A file that reads a session's member and gives the walk no typed read would count nothing, and pass."""
+    reading = [
+        label
+        for label in gui_files()
+        if label.startswith('qt/')
+        and re.search(r'\bsession\.[a-z]', _code_of(REPO_ROOT / label))
+        and client_walk(label).typed_reads == 0
+    ]
+    assert reading == [], f'the walk types no read of the session in {reading}'
+
+
+def _code_of(path: pathlib.Path) -> str:
+    """The file's code as text, its comments and docstrings aside."""
+    return '\n'.join(
+        ast.unparse(node)
+        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
+        if isinstance(node, ast.Attribute)
+    )
+
+
+def test_the_walk_reads_a_kv_rule_s_python(monkeypatch):
     app = walk_source(
         'lumaviewpro.py',
         textwrap.dedent(
@@ -789,10 +926,10 @@ def test_the_walk_reads_a_kv_rule_s_python():
             """
         ),
     )
+    monkeypatch.setitem(_client_walks, 'lumaviewpro.py', app)
     reaches = walk_kv(
         'ui/planted.kv',
         '<Thing>:\n    disabled: app.session.scope.camera.active\n    # text: app.session.scope.camera.active\n',
-        app,
     )
     assert [(r.line, f'{r.owner}.{r.member}') for r in reaches] == [(2, 'CameraAPI.active')]
 

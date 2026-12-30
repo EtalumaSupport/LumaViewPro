@@ -295,7 +295,7 @@ def main() -> None:
         # A rename, then the schedule: a short period and a refused duration.
         type_into(panel.step_name, 'first_well')
         pump_until(settled, 10)
-        report['label_after_rename'] = panel.protocol.step_row(0)['Label']
+        report['label_after_rename'] = panel.protocol.step_records[0].label
         report['name_box_after_rename'] = panel.step_name.text()
 
         def shown(boxes) -> list[str]:
