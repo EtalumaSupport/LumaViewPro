@@ -1379,7 +1379,7 @@ class LumaViewProApp(TooltipMixin, App):
                 confirm_text='Confirm Exit',
                 cancel_text='Cancel',
                 on_confirm=lambda: self._close_the_session(session),
-                on_cancel=lambda: self._close_stopped('Confirm Exit was cancelled'),
+                on_cancel=lambda: self._close_stopped('Confirm Exit was canceled'),
             )
         )
         return True
