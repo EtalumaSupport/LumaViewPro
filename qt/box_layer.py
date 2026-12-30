@@ -116,7 +116,7 @@ class BoxLayer(QWidget):
 
     ``holding_changed`` is emitted as the layer starts and stops holding the
     window (``holds``): a control the window's input never reaches (the
-    macOS application menu) is greyed by it.
+    macOS application menu) is grayed by it.
     """
 
     holding_changed = Signal()

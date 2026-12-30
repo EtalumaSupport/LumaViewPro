@@ -102,9 +102,9 @@ _PRESSES = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick)
 # its words, at Kivy's disabled 30% when grey.
 _STOP_LIT = QColor.fromRgbF(0.85, 0.1, 0.1)
 _STOP_PRESSED = QColor.fromRgbF(0.6, 0.05, 0.05)
-_STOP_GREY = QColor.fromRgbF(0.45, 0.45, 0.45)
+_STOP_GRAY = QColor.fromRgbF(0.45, 0.45, 0.45)
 _STOP_WORDS = QColor.fromRgbF(1.0, 1.0, 1.0)
-_STOP_WORDS_GREY = QColor.fromRgbF(1.0, 1.0, 1.0, 0.3)
+_STOP_WORDS_GRAY = QColor.fromRgbF(1.0, 1.0, 1.0, 0.3)
 
 
 def _octagon(bounds: QRectF) -> QPolygonF:
@@ -123,7 +123,7 @@ def _octagon(bounds: QRectF) -> QPolygonF:
 class StopSign(QPushButton):
     """The camera row's STOP, drawn as Kivy's: a red octagon, flat side up, a white octagon edge 2 px inside it.
 
-    Darker red while pressed, grey while there is nothing to stop. A press
+    Darker red while pressed, gray while there is nothing to stop. A press
     anywhere in its square is a press, as on Kivy's button. A Qt style
     sheet draws only rounded rectangles, so it paints itself.
     """
@@ -137,7 +137,7 @@ class StopSign(QPushButton):
 
     def paintEvent(self, event: QPaintEvent) -> None:
         if not self.isEnabled():
-            fill = _STOP_GREY
+            fill = _STOP_GRAY
         elif self.isDown():
             fill = _STOP_PRESSED
         else:
@@ -151,7 +151,7 @@ class StopSign(QPushButton):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(_STOP_WORDS, 1.2))
         painter.drawPolygon(_octagon(bounds.adjusted(2, 2, -2, -2)))
-        painter.setPen(_STOP_WORDS if self.isEnabled() else _STOP_WORDS_GREY)
+        painter.setPen(_STOP_WORDS if self.isEnabled() else _STOP_WORDS_GRAY)
         painter.drawText(bounds, Qt.AlignmentFlag.AlignCenter, self.text())
         painter.end()
 

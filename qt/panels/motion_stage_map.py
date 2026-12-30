@@ -62,7 +62,7 @@ _CROSSHAIR_HALF_PX = 10.0
 
 @dataclasses.dataclass(frozen=True)
 class _Fit:
-    """Where the plate sits in the widget: its pixel origin and pixels per millimetre across and down."""
+    """Where the plate sits in the widget: its pixel origin and pixels per millimeter across and down."""
 
     left: float
     top: float

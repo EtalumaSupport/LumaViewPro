@@ -557,7 +557,7 @@ class ProtocolPanel(Panel):
         return f'{name} has unsaved changes.'
 
     def save_then(self, then: Callable[[], None]) -> None:
-        """Save the protocol as Save does (Save As when it has no file), then ``then``; nothing more if the save is cancelled or refused."""
+        """Save the protocol as Save does (Save As when it has no file), then ``then``; nothing more if the save is canceled or refused."""
         protocol = self.protocol
         if protocol.file_path is not None:
             path: str | None = str(protocol.file_path)
@@ -714,7 +714,7 @@ class ProtocolPanel(Panel):
             self._save(protocol, path)
 
     def _choose_save_path(self, protocol: Protocol) -> str | None:
-        """The file the person chose to save ``protocol`` as; None when they cancelled.
+        """The file the person chose to save ``protocol`` as; None when they canceled.
 
         The dialog opens where Load does (``folder_to_load_protocol_from``),
         the name of the protocol's file filled in when it has one, as a

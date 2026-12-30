@@ -237,7 +237,7 @@ class _Schedule:
         self.callback = callback
         self.interval_s = interval_s
         self.once = once
-        self.cancelled = False
+        self.canceled = False
         self.timer: QTimer | None = None
 
 
@@ -271,9 +271,9 @@ class QtScheduler(QObject):
         if not isinstance(handle, _Schedule):
             return
         with self._lock:
-            if handle.cancelled:
+            if handle.canceled:
                 return
-            handle.cancelled = True
+            handle.canceled = True
             self._schedules.discard(handle)
         self._disarm.emit(handle)
 
@@ -282,7 +282,7 @@ class QtScheduler(QObject):
             self._closed = True
             schedules, self._schedules = self._schedules, set()
         for handle in schedules:
-            handle.cancelled = True
+            handle.canceled = True
             self._disarm.emit(handle)
 
     def _add(self, callback: TickCallback, interval_s: float, *, once: bool) -> _Schedule:
@@ -296,7 +296,7 @@ class QtScheduler(QObject):
 
     @Slot(object)
     def _arm_here(self, handle: _Schedule) -> None:
-        if handle.cancelled:
+        if handle.canceled:
             return
         timer = QTimer(self)
         timer.setSingleShot(handle.once)
@@ -313,7 +313,7 @@ class QtScheduler(QObject):
             timer.deleteLater()
 
     def _tick(self, handle: _Schedule) -> None:
-        if handle.cancelled:
+        if handle.canceled:
             return
         if handle.once:
             self.unschedule(handle)

@@ -604,10 +604,10 @@ class MicroscopeSettingsPanel(Panel):
         window.findChild(BoxLayer).holding_changed.connect(self._show_application_menu)
 
     def _show_application_menu(self) -> None:
-        """Grey the application menu's entries while a box holds the window, and Settings... under the controls lock.
+        """Gray the application menu's entries while a box holds the window, and Settings... under the controls lock.
 
         The menu reaches its actions without the window's input, which a held
-        box keeps (``qt.modality``): greyed, as a Mac app greys its menu
+        box keeps (``qt.modality``): grayed, as a Mac app grays its menu
         under an alert, neither opens a window in front of the box.
         """
         if self._app_menu is None:

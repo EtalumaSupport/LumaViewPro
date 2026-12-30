@@ -1,6 +1,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The window's one style: Qt's Fusion, with Kivy's 5 dp between and around what a layout holds,
-Kivy's colours, and Kivy's flat rounded button everywhere.
+Kivy's colors, and Kivy's flat rounded button everywhere.
 
 Kivy's panels space their rows by 5 dp (``ui/lumaviewpro.kv``), and pad a
 box only where it says so: a box's padding is 0 unless stated. The platform
@@ -22,15 +22,15 @@ Kivy draws its words in Roboto, the face it ships; the window draws its own
 in the same face (``kivy_font``), one size larger. A
 section's header is in Inter Medium (``SECTION_HEADERS``).
 
-The window's colours are Kivy's on every platform and in every OS theme
+The window's colors are Kivy's on every platform and in every OS theme
 (``kivy_palette``): the platform's palette is light on Windows and on macOS
-in light mode, and every colour the panels state (white words, Kivy's cyan
+in light mode, and every color the panels state (white words, Kivy's cyan
 headings, a channel's tint) was chosen for Kivy's dark panels. The style is
 Fusion on every platform because the macOS and Windows styles draw some
 controls natively, ignoring the palette: under them a drop-down's words, a
 check box and a radio button were dark on Kivy's dark panel. Fusion draws
 every control from the palette, the same on every platform. A drop-down's
-open list is Kivy's option grey. That and the button's look are the
+open list is Kivy's option gray. That and the button's look are the
 application's one stylesheet (``APPLICATION_SHEET``).
 """
 
@@ -227,7 +227,7 @@ _KIVY_DISABLED_WORDS = (128, 128, 128)
 
 
 def kivy_palette() -> QPalette:
-    """Kivy's colours, for the application to set once before any window is made."""
+    """Kivy's colors, for the application to set once before any window is made."""
     palette = QPalette()
     for role, rgb in _KIVY_ROLES.items():
         palette.setColor(role, QColor(*rgb))

@@ -79,7 +79,7 @@ class ObjectiveAsker:
 
         Args:
             on_settled: The start's step waiting on the objective, run each
-                time the objective settles: the box answered or cancelled, or
+                time the objective settles: the box answered or canceled, or
                 None told while no settings file is set aside. The host
                 latches it, because what the turret carries decides whether
                 the saved protocol can be performed at all.
@@ -167,7 +167,7 @@ class ObjectiveAsker:
 
 
 class _ObjectiveBox(QDialog):
-    """The question on screen: the catalogue under its makers, Cancel and Confirm in the platform's order; it holds the window."""
+    """The question on screen: the catalog under its makers, Cancel and Confirm in the platform's order; it holds the window."""
 
     def __init__(
         self, session: ScopeSession, question: ObjectiveQuestion, parent: QWidget | None

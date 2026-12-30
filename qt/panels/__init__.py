@@ -172,7 +172,7 @@ class Panel(QWidget):
         """
 
     def start_questions_settled(self) -> None:
-        """Called once, on the UI thread, when the start's questions are settled, answered or cancelled.
+        """Called once, on the UI thread, when the start's questions are settled, answered or canceled.
 
         A panel whose first act depends on the scope's configuration (the
         saved protocol, judged against what the turret carries) does it here.

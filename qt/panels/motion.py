@@ -14,7 +14,7 @@ which holds the window's one plate map while it is open (``ui/stage.py``):
   model, Assign Objective, which asks which objective is in the light path
   (on a turret scope about the slot there, assigned or not), named for the
   active objective once one is known on a scope without a turret and
-  labelled plainly on a turret scope, whose buttons name each slot's. The
+  labeled plainly on a turret scope, whose buttons name each slot's. The
   active objective is the pressed slot's name or Assign Objective's, as
   Kivy shows it, and is recorded (``OBJECTIVE``). The objective question
   itself is the window's (``qt.objective_question``), shown when the
@@ -205,7 +205,7 @@ class MotionPanel(Panel):
     # -- building ---------------------------------------------------------
 
     def _build_objective(self, layout: QVBoxLayout, *, has_turret: bool) -> None:
-        """Turret Selection, a button per slot and Reset Turret Objective, with a turret; then Assign Objective, labelled where it names the objective."""
+        """Turret Selection, a button per slot and Reset Turret Objective, with a turret; then Assign Objective, labeled where it names the objective."""
         self._turret_buttons: dict[int, QPushButton] = {}
         # The rows the controls lock grays, as Kivy's turret_btn_box,
         # turret_objective_btn_box and assign_objective_box.

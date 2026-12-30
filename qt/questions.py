@@ -224,7 +224,7 @@ def ask_to_save(
     """Ask Save, Don't Save or Cancel before unsaved work is lost, as a desktop app asks; Cancel runs nothing.
 
     Recorded ``CONFIRM:Save``, ``CONFIRM:Don't Save`` or ``CANCEL:Cancel``.
-    Save is greyed when ``can_save`` is False, as the panel's own Save is
+    Save is grayed when ``can_save`` is False, as the panel's own Save is
     while a run holds the scope, leaving Don't Save and Cancel.
     ``stays_on_top`` is ``modality.hold``'s: the question opens over a notice.
     """

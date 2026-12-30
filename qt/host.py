@@ -445,7 +445,7 @@ class QtHost:
             self._ask_about_rejected_settings(session)
 
     def _start_questions_settled(self) -> None:
-        """The start's questions are settled, answered or cancelled: the panels' first acts that wait on them; once.
+        """The start's questions are settled, answered or canceled: the panels' first acts that wait on them; once.
 
         Latched before the call, so a second settling (each answer, each
         cancel, each time the question goes away) runs nothing twice.
@@ -557,7 +557,7 @@ class QtHost:
         self._exit_question = None
 
     def _save_each_then_close(self, panels: list[Panel], session: ScopeSession) -> None:
-        """Save each panel's unsaved changes in turn, then close; a save cancelled or refused stops the close."""
+        """Save each panel's unsaved changes in turn, then close; a save canceled or refused stops the close."""
         if not panels:
             self._close(session)
             return
