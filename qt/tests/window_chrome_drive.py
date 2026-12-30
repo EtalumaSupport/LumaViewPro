@@ -156,6 +156,12 @@ def _drive(host, arguments) -> None:
 
         def named(shown: bool) -> None:
             _report['hold_named'] = shown
+            caption = canvas.capture_caption
+            _report['hold_named_over_the_image'] = (
+                caption.isVisible()
+                and caption.words.text() in status.text()
+                and caption.y() + caption.height() <= canvas.camera_row.y()
+            )
             from PySide6.QtCore import QEvent, QPointF, Qt
             from PySide6.QtGui import QMouseEvent
 

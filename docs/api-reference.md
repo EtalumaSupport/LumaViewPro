@@ -16413,6 +16413,7 @@ One piece of work the session is still doing.
 - <a id="WorkItem.name"></a>`name`: `str` -- What it is, in words a person reads.
 - <a id="WorkItem.progress_pct"></a>`progress_pct`: `float | None = None` -- How far a build has got, as its own progress last said; None before it has said, or for work that reports none.
 - <a id="WorkItem.stuck_write"></a>`stuck_write`: `str | None = None` -- The write in flight, named for a person, once it is stuck rather than slow: from the moment a new run would be refused `'files_writing_stalled'` for it, never before. Only a run's images (`RUN_FILES`) are ever stuck; None while their writes make progress, and for all other work.
+- <a id="WorkItem.total_count"></a>`total_count`: `int | None = None` -- How many frames a summed still takes in all, while they are taken; None for all other work. `left` is None with `total_count` set once every frame is in.
 - <a id="WorkItem.total_s"></a>`total_s`: `float | None = None` -- How long that recording records, when it has a length (a run's video step); None otherwise.
 
 <a id="WorkItem.at_close"></a>

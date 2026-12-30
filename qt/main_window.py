@@ -7,7 +7,8 @@ closes it, and is fitted over the session once bring-up hands it over.
 
 The status line is the Kivy viewer's, read at 10 Hz: the camera's delivered
 rate, the display's drawn rate, the cursor's sensor pixel and plate
-position, then what the session is doing. The control banner lies over the
+position, then what the session is doing. What it says of a still is said over
+the image too (``qt.capture_caption``). The control banner lies over the
 image's top center while a client holds the scope (``qt.control_banner``).
 The window has no menu bar, as Kivy's has none: the support report, the logs
 zip and Advanced Settings are the Settings panel's buttons. On macOS the
@@ -40,10 +41,11 @@ from PySide6.QtWidgets import (
 )
 
 from _lumascope.lib.build_files import build_file
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, live_work
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.scope_parts import Board
 
+from qt.capture_caption import CaptureCaption
 from qt.control_banner import ControlBanner
 from qt.control_names import name_control
 from qt.homing_banner import HomingBanner
@@ -84,9 +86,31 @@ def work_title(work: tuple[WorkItem, ...], hold: tuple[str, float] | None) -> st
     """What the session is doing, then the named hold with its seconds counting down; empty for nothing."""
     pieces = [item.text for item in work]
     if hold is not None:
-        label, left_s = hold
-        pieces.append(f'Showing {label} ({left_s:.1f}s)')
+        pieces.append(_hold_words(hold))
     return ' | '.join(pieces)
+
+
+def _hold_words(hold: tuple[str, float]) -> str:
+    """A named hold as the window says it, with its seconds left."""
+    label, left_s = hold
+    return f'Showing {label} ({left_s:.1f}s)'
+
+
+def capture_caption(
+    work: tuple[WorkItem, ...], hold: tuple[str, float] | None
+) -> tuple[str, tuple[int, int] | None] | None:
+    """The caption's one line, in the status line's words, and its bar (a sum's frames taken, of how many); None for no caption.
+
+    A sum being taken comes first: an earlier still may be held meanwhile. A
+    hold comes before a still that is only being saved, because its picture
+    is on the screen while the still's marked copy is written.
+    """
+    still = next((item for item in work if item.kind == live_work.WorkKind.STILL), None)
+    if still is not None and still.total_count is not None:
+        return still.text, (still.total_count - (still.left or 0), still.total_count)
+    if hold is not None:
+        return _hold_words(hold), None
+    return None if still is None else (still.text, None)
 
 
 def work_stage(work: tuple[WorkItem, ...], hold: tuple[str, float] | None) -> str | None:
@@ -265,10 +289,11 @@ class Canvas(QWidget):
     """The window's client area: the image filling it, and what Kivy draws over the image.
 
     The side panels over its edges, the camera row over its bottom center,
-    the notice strip across its top between the panels (``qt.notice_strip``)
-    and the banners (control, homing), in that order, each drawn over the
-    ones before it, as Kivy declares them; over them all, the layer the
-    boxes that hold the window are drawn in (``qt.box_layer``). The strip
+    the notice strip across its top between the panels (``qt.notice_strip``),
+    the capture caption above the camera row (``qt.capture_caption``) and the
+    banners (control, homing), in that order, each drawn over the ones
+    before it; over them all, the layer the boxes that hold the window are
+    drawn in (``qt.box_layer``). The strip
     starts under a banner over the image's top edge, so neither hides the
     other.
     """
@@ -279,6 +304,7 @@ class Canvas(QWidget):
         stack.setParent(self)
         self.side_panels: list[SidePanel] = []
         self.camera_row: QWidget | None = None
+        self.capture_caption = CaptureCaption(self)
         self.banners: list[QWidget] = []
         self.notice_strip = NoticeStrip(self)
         self.box_layer = modality.box_layer(self)
@@ -296,6 +322,7 @@ class Canvas(QWidget):
             *self.side_panels,
             self.camera_row,
             self.notice_strip,
+            self.capture_caption,
             *self.banners,
             self.box_layer,
         )
@@ -323,6 +350,12 @@ class Canvas(QWidget):
             row_width = min(hint.width(), width)
             self.camera_row.setGeometry(
                 (width - row_width) // 2, height - hint.height(), row_width, hint.height()
+            )
+            # Above the row's place whether its buttons show or not, so it never moves.
+            caption = self.capture_caption
+            caption.move(
+                (width - caption.width()) // 2,
+                height - hint.height() - caption.height() - KIVY_LAYOUT_PX,
             )
         self._place_strip()
 
@@ -642,6 +675,7 @@ class MainWindow(QMainWindow):
         self._status.setText(text)
         # Recorded once per change of what is being done, not per tick of its figures.
         gui_logger.display('STATUS_WORK', doing or None, stage=work_stage(work, hold))
+        self._canvas.capture_caption.show_line(capture_caption(work, hold))
 
     # ---- closing ----
 

@@ -551,15 +551,17 @@ def test_a_summed_still_counts_its_frames_down_and_is_gone_once_saved(tmp_path):
         ).result(timeout=30)
 
         # Named a sum from the grab's start, with all its frames left.
-        assert [(item.name, item.left) for item in seen] == [
-            ('Capturing a summed still', 4),
-            ('Capturing a summed still', 3),
-            ('Capturing a summed still', 2),
-            ('Capturing a summed still', 1),
-            ('Capturing a summed still', None),
+        assert [(item.name, item.left, item.total_count) for item in seen] == [
+            ('Capturing a summed still', 4, 4),
+            ('Capturing a summed still', 3, 4),
+            ('Capturing a summed still', 2, 4),
+            ('Capturing a summed still', 1, 4),
+            ('Capturing a summed still', None, 4),
         ]
         # Its frames all taken, it is named as any still is while its files are written.
-        assert [(item.name, item.left) for item in shown] == [('Capturing or saving a still', None)]
+        assert [(item.name, item.left, item.total_count) for item in shown] == [
+            ('Capturing or saving a still', None, None)
+        ]
         assert live_work.WorkKind.STILL not in _kinds(session)
         assert session.manual_capture.sum_progress is None
 

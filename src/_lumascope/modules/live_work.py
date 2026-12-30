@@ -171,6 +171,7 @@ class SessionLifecycle(enum.StrEnum):
     'kind',
     'name',
     'left',
+    'total_count',
     'progress_pct',
     'elapsed_s',
     'total_s',
@@ -187,6 +188,9 @@ class WorkItem:
         name: What it is, in words a person reads.
         left: How many frames, images or builds it still has to finish,
             when it counts them; None when it does not.
+        total_count: How many frames a summed still takes in all, while they are
+            taken; None for all other work. ``left`` is None with
+            ``total_count`` set once every frame is in.
         progress_pct: How far a build has got, as its own progress last said;
             None before it has said, or for work that reports none.
         elapsed_s: Seconds a recording has recorded so far, a manual one's or
@@ -216,6 +220,7 @@ class WorkItem:
     discardable: bool = False
     stuck_write: str | None = None
     keeps_captures: bool = False
+    total_count: int | None = None
 
     @api
     @property

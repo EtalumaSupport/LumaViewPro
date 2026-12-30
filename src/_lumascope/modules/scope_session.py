@@ -2056,7 +2056,12 @@ class ScopeSession:
         if progress is None:
             return WorkItem(live_work.WorkKind.STILL, 'Capturing or saving a still')
         left = progress.of - progress.kept
-        return WorkItem(live_work.WorkKind.STILL, 'Capturing a summed still', left=left or None)
+        return WorkItem(
+            live_work.WorkKind.STILL,
+            'Capturing a summed still',
+            left=left or None,
+            total_count=progress.of,
+        )
 
     def _holder_work(self, holder: ActivityHolder) -> WorkItem:
         """What holds the scope as a status, with how long it has recorded when it is recording."""
