@@ -6,8 +6,7 @@ host's wiring is what its class declares with ``@host_wiring``
 (``src/_lumascope/modules/api_surface.py``). Anything else on an API object stays
 callable from Python, and 4.0 freezes none of it, so a client reaching it
 reaches round the surface. This guard walks every client of the API in
-LumaViewPro -- ``ui/`` and its ``.kv`` rules, ``lumaviewpro.py``, the Qt
-window's ``qt/`` and ``lumaviewpro_qt.py``, ``tools/``, ``scripts/``, ``docs/api_examples/`` -- and
+LumaViewPro -- the window's ``qt/`` and ``lumaviewpro_qt.py``, ``tools/``, ``scripts/``, ``docs/api_examples/`` -- and
 counts each such read by its receiver: a name marked on one class and not
 on another counts by the class it is read from.
 
@@ -22,7 +21,7 @@ assigned within the file, and a class a client file defines: its annotated
 fields and what it inherits, its base read from the client file that
 defines it (a Qt panel's ``self.session`` is ``qt.panels.Panel``'s). It cannot follow a ``getattr`` with a string,
 a widget field (``AppContext``'s widgets are ``object``: their classes
-live in ``ui/``, which ``src/_lumascope/modules/`` may not import), or anything typed
+live in the GUI, which ``src/_lumascope/modules/`` may not import), or anything typed
 ``object`` or not at all; what it cannot type it does not count.
 
 The count is an equality ratchet per member: a new read fails, and a read
@@ -53,12 +52,10 @@ from _lumascope.modules import app_context
 from _lumascope.modules.api_surface import HOST_WIRING_ATTRIBUTE, fields_of, host_wiring_of, mark_of
 
 # The clients walked: each a directory of them, or one module.
-_CLIENTS = Packages(
-    {'ui', 'qt', 'tools', 'scripts', 'docs/api_examples', 'lumaviewpro', 'lumaviewpro_qt'}
-)
+_CLIENTS = Packages({'qt', 'tools', 'scripts', 'docs/api_examples', 'lumaviewpro_qt'})
 # The packages an annotation or an import is resolved in, by the head of the
 # module's name: the API's and its public face, which the examples import
-# from; a client's own modules (ui, qt, tools) are never imported here.
+# from; a client's own modules (qt, tools) are never imported here.
 _PROJECT = Packages({'_lumascope', 'lumascope'}, under='src')
 # The classes whose members are read through as forwarders: the GUI's
 # context holds the session and forwards to it.
@@ -67,23 +64,15 @@ _FORWARDERS = (app_context.AppContext,)
 # The reads at the pin, by receiver: each a member a client reaches round
 # the surface for. The four single builds are the GUI's until its builds
 # move onto ``build`` (NEXT_DOCS "A combined post-processing option").
-# Stimulation's two are the Kivy controls', unpublished until its re-add.
-# A count is Kivy's and Qt's together; each member waits on api2's answer
-# (publish it, or name the published read the windows move onto).
+# Each member waits on api2's answer
+# (publish it, or name the published read the window moves onto).
 _PINNED: dict[str, int] = {
-    'ImagingAPI.buffered_image': 1,
-    'PostProcessingAPI.composite': 1,
     'PostProcessingAPI.projection_methods': 1,
-    'PostProcessingAPI.stitch': 1,
     'PostProcessingAPI.stitch_modes': 1,
-    'PostProcessingAPI.video': 1,
-    'PostProcessingAPI.zproject': 1,
-    'Protocol.step_row': 6,
-    'ScopeCapabilities.has_firmware_stim': 4,
+    'ScopeCapabilities.has_firmware_stim': 1,
     'ScopeSession.acceleration_limit_pct': 2,
-    'ScopeSession.clear_current_turret_objective': 2,
-    'ScopeSession.set_acceleration_limit_pct': 2,
-    'ScopeSession.set_channel_stimulation': 6,
+    'ScopeSession.clear_current_turret_objective': 1,
+    'ScopeSession.set_acceleration_limit_pct': 1,
 }
 
 
@@ -630,28 +619,6 @@ def _walk_twice(walk: Walk, source: str) -> None:
         walk.body(tree.body, {**env, **walk.global_values})
 
 
-# A kv rule's Python: a property's expression or a handler's statements.
-_KV_PYTHON = re.compile(r'^\s*[a-z_][a-z0-9_]*\s*:\s*(?P<python>.*\bapp\..*)$')
-
-
-def walk_kv(label: str, text: str) -> list[Reach]:
-    """Every counted read in a ``.kv`` file's rules, whose ``app`` is the application ``lumaviewpro.py`` defines."""
-    walk = Walk(label, client_walk('lumaviewpro.py').module)
-    env = {'app': SelfOf('lumaviewpro.py', 'LumaViewProApp')}
-    for number, line in enumerate(text.splitlines(), start=1):
-        found = _KV_PYTHON.match(line)
-        if found is None or line.lstrip().startswith('#'):
-            continue
-        try:
-            tree = ast.parse(found['python'].strip())
-        except SyntaxError:
-            continue
-        for node in ast.walk(tree):
-            node.lineno = number
-        walk.body(tree.body, dict(env))
-    return walk.reaches
-
-
 def _client_paths() -> list[pathlib.Path]:
     paths = []
     for client in sorted(_CLIENTS):
@@ -672,8 +639,6 @@ def every_reach() -> tuple[Reach, ...]:
         client_walk(label)
     for label in labels:
         reaches += walk_source(label, (REPO_ROOT / label).read_text(encoding='utf-8')).reaches
-    for kv in [REPO_ROOT / rel for rel in tracked_files(('ui',), '**/*.kv')]:
-        reaches += walk_kv(kv.relative_to(REPO_ROOT).as_posix(), kv.read_text())
     return tuple(reaches)
 
 
@@ -751,7 +716,7 @@ def test_the_host_mark_states_its_sentence_and_refuses_an_api_member():
 def _reads(source: str) -> list[str]:
     return [
         f'{r.owner}.{r.member}'
-        for r in walk_source('ui/planted.py', textwrap.dedent(source)).reaches
+        for r in walk_source('qt/planted.py', textwrap.dedent(source)).reaches
     ]
 
 
@@ -911,27 +876,6 @@ def _code_of(path: pathlib.Path) -> str:
         for node in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
         if isinstance(node, ast.Attribute)
     )
-
-
-def test_the_walk_reads_a_kv_rule_s_python(monkeypatch):
-    app = walk_source(
-        'lumaviewpro.py',
-        textwrap.dedent(
-            """
-            from _lumascope.modules.scope_session import ScopeSession
-
-            class LumaViewProApp:
-                def build(self):
-                    self.session = ScopeSession.create({})
-            """
-        ),
-    )
-    monkeypatch.setitem(_client_walks, 'lumaviewpro.py', app)
-    reaches = walk_kv(
-        'ui/planted.kv',
-        '<Thing>:\n    disabled: app.session.scope.camera.active\n    # text: app.session.scope.camera.active\n',
-    )
-    assert [(r.line, f'{r.owner}.{r.member}') for r in reaches] == [(2, 'CameraAPI.active')]
 
 
 def test_the_walk_resolves_every_project_import_of_every_client_file():

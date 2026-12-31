@@ -1,9 +1,8 @@
 """Tests for tools/check_rules.py cv2_channel_false_color.
 
 cv2_channel_false_color blocks ``add_false_color`` callsites outside the display /
-encode boundary. The boundary owners are ``ui/main_display.py``
-(manual record path) and ``src/_lumascope/modules/video_capture.py`` (protocol
-video capture).
+encode boundary. The boundary owner is
+``src/_lumascope/modules/video_capture.py`` (protocol video capture).
 
 The guard prevents regression on the mono-native pipeline: mono
 fluorescence saves carry the layer color as TIFF metadata. Widening
@@ -51,14 +50,14 @@ def save(arr):
         violations = _violations(src, 'src/_lumascope/modules/some_processor.py')
         assert len(violations) == 1
 
-    def test_attribute_call_in_ui_blocks(self):
+    def test_attribute_call_in_the_window_blocks(self):
         src = """
 from _lumascope.modules import image_utils
 
 def render(arr):
     return image_utils.add_false_color(arr, 'Green')
 """
-        violations = _violations(src, 'ui/some_widget.py')
+        violations = _violations(src, 'qt/some_widget.py')
         assert len(violations) == 1
 
 
@@ -73,17 +72,6 @@ def capture(arr, color):
     return image_utils.add_false_color(array=arr, color=color)
 """
         assert _violations(src, 'src/_lumascope/modules/video_capture.py') == []
-
-    def test_main_display_py_is_exempt(self):
-        # Manual record path applies false-color at the encode
-        # boundary -- the canonical use of the helper.
-        src = """
-from _lumascope.modules import image_utils
-
-def record(arr, color):
-    return image_utils.add_false_color(arr, color)
-"""
-        assert _violations(src, 'ui/main_display.py') == []
 
     def test_image_utils_py_is_exempt(self):
         # Sanctioned save-layer exception: maybe_apply_false_color is the

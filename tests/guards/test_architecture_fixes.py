@@ -312,10 +312,9 @@ def _private_reaches_in_source(source, label):
     and the active-objective store among them -- and 177 of the package's
     private members are of that kind.
 
-    A bare `self` receiver is excluded from the name clause because `ui/` owns
-    one `_impl` method of its own, `CompositeCapture._live_capture_impl`, bound
-    as `action=self._live_capture_impl`. Reaching one's own body is not a reach
-    into the API.
+    A bare `self` receiver is excluded from the name clause: a widget may own
+    an `_impl` method, and reaching one's own body is not a reach into the
+    API.
     """
     counts = {}
     for node in _ast.walk(_ast.parse(source)):
@@ -395,11 +394,7 @@ def _ui_except_counts():
 # `ScopeSession` member; never raise one. Unlike the import count this
 # replaced, this pin can only fall by the migration actually happening: a
 # call site disappears when, and only when, the GUI stops answering.
-_UI_ANSWERER_CALL_PIN = {
-    'ui/advanced_settings.py': 1,
-    'ui/microscope_settings.py': 0,
-    'ui/ui_helpers.py': 0,
-}
+_UI_ANSWERER_CALL_PIN = {}
 
 # Every entry is a hardware write the GUI makes through the API's undispatched
 # body, so the dispatcher's refusal, its typed error and its api.log line are
@@ -417,11 +412,7 @@ _UI_ANSWERER_CALL_PIN = {
 # the detector by name and replays it over every past tree, so the whole series
 # is recomputed by whichever rule ships today and gains no discontinuity here.
 # `_private_reaches_in_source` carries the rule.
-_UI_PRIVATE_REACH_PIN = {
-    ('ui/microscope_settings.py', '_set_binning_impl'): 0,
-    ('ui/microscope_settings.py', '_set_frame_size_impl'): 0,
-    ('ui/microscope_settings.py', '_set_pixel_format_impl'): 0,
-}
+_UI_PRIVATE_REACH_PIN = {}
 
 # Every entry is an `except` handler in the GUI: a place the GUI catches an
 # outcome and decides what it means. The API returns or raises a typed
@@ -431,51 +422,22 @@ _UI_PRIVATE_REACH_PIN = {
 # a new decision in the GUI and needs Eric's word, not a pin edit. Pinned
 # at 44f98226 from the tree, 151 handlers in 46 cells.
 _UI_EXCEPT_PIN = {
-    ('ui/advanced_settings.py', 'TypeError, ValueError'): 0,
     # The one reader of a typed number: an entry that is no number is None,
     # and its owner puts the box back.
     ('qt/commit_box.py', 'ValueError'): 1,
-    # The walk driver's own two: its stop, as the Kivy driver's below, and a
-    # defect of the driver's, which ends the walk and is raised again.
+    # The walk driver's own two: its stop (a step it cannot perform, or a
+    # fault it injected refused), not an API outcome, one catch where the
+    # driver runs a step (Eric, 2026-10-04; the refusal folded in,
+    # 2026-10-30); and a defect of the driver's, which ends the walk and is
+    # raised again.
     ('qt/walk.py', 'Refusal, WalkStepError'): 1,
     ('qt/walk.py', 'Exception'): 1,
-    ('ui/file_dialogs.py', 'Exception'): 1,
-    ('ui/histogram.py', 'AttributeError, KeyError'): 0,
-    ('ui/image_settings.py', 'Exception'): 0,
-    ('ui/image_settings.py', 'KeyError'): 0,
-    ('ui/channel_control.py', 'Exception'): 0,
-    ('ui/channel_control.py', 'ProtocolError'): 0,
-    ('ui/channel_control.py', 'TypeError, ValueError'): 0,
-    ('ui/listener_bridge.py', 'Exception'): 0,
-    ('ui/main_display.py', 'Exception'): 0,
-    ('ui/microscope_settings.py', 'Exception'): 0,
-    ('ui/microscope_settings.py', 'ValueError'): 0,
-    ('ui/motion_settings.py', 'Exception'): 0,
-    ('ui/notification_popup.py', 'Exception'): 0,
-    ('ui/post_processing.py', 'Exception'): 0,
-    ('ui/post_processing.py', 'FileNotFoundError, ValueError'): 0,
-    ('ui/protocol_settings.py', 'ConfigError'): 0,
-    ('ui/protocol_settings.py', 'Exception'): 0,
-    ('ui/protocol_settings.py', 'TypeError, ValueError'): 0,
-    ('ui/protocol_settings.py', 'ValueError'): 0,
-    ('ui/scope_display.py', 'Exception'): 0,
-    ('ui/shader.py', 'Exception'): 0,
     # The startup window's own failures before the API exists (no tkinter,
     # no display, the install script not started), each returned as one
     # line for its caller to report; not API outcomes (Eric, 2026-11-18).
     ('startup_window.py', 'ImportError'): 1,
     ('startup_window.py', 'OSError'): 1,
     ('startup_window.py', 'TclError'): 1,
-    ('ui/stage.py', 'Exception'): 0,
-    ('ui/step_navigation.py', 'ProtocolRunRefusedError'): 0,
-    # The walk driver's own stop (a step it cannot perform, or a fault it
-    # injected refused), not an API outcome; one catch where the driver runs
-    # a step (Eric, 2026-10-04; the refusal folded in, 2026-10-30).
-    ('ui/walk.py', 'Refusal, WalkStepError'): 1,
-    ('ui/ui_helpers.py', 'Exception'): 0,
-    ('ui/ui_helpers.py', 'ValueError'): 1,
-    ('ui/vertical_control.py', 'Exception'): 0,
-    ('ui/zstack.py', 'Exception'): 0,
 }
 
 
@@ -573,7 +535,7 @@ def _gui_orchestration_counts():
 
 # Proxy 4: the lower layer reaching UP into the GUI's context. A `src/_lumascope/modules/`
 # file that reads `_app_ctx.ctx` is orchestration code that only works when
-# a Kivy app has been built around it -- the mirror of proxy 3, and the
+# a window has been built around it -- the mirror of proxy 3, and the
 # other half of what a headless caller trips over. Counted per file.
 
 
@@ -599,18 +561,7 @@ def _modules_context_read_counts():
 
 # Pinned at 38f9a81c. Lower a value in the same commit that moves the step
 # into the Session; never raise one.
-_GUI_ORCHESTRATION_PIN = {
-    ('lumaviewpro.py', 'AutofocusRunner'): 0,
-    ('lumaviewpro.py', 'AutofocusThread'): 0,
-    ('lumaviewpro.py', 'ScopeSession'): 0,
-    ('lumaviewpro.py', 'disconnect'): 0,
-    ('ui/main_display.py', 'Lumascope'): 0,
-    ('ui/microscope_settings.py', 'Lumascope'): 0,
-    ('ui/microscope_settings.py', 'disconnect'): 0,
-    ('ui/microscope_settings.py', 'initialize'): 0,
-    ('ui/microscope_settings.py', 'enable_streaming'): 0,
-    ('ui/protocol_settings.py', 'set_labware'): 0,
-}
+_GUI_ORCHESTRATION_PIN = {}
 
 _MODULES_CONTEXT_READ_PIN = {
     'src/_lumascope/modules/executor_registry.py': 0,
@@ -621,7 +572,7 @@ _MODULES_CONTEXT_READ_PIN = {
 
 # Proxy 5: the lower layer reading WIDGETS. A `src/_lumascope/modules/` file that subscripts
 # `.ids[...]` is answering a question about the instrument by looking at a
-# Kivy widget -- the API reading its settings off the GUI. Pin 4 counts the
+# widget -- the API reading its settings off the GUI. Pin 4 counts the
 # context reads that open the door; this counts every widget read behind
 # them, alias or not.
 
@@ -780,7 +731,7 @@ class TestThePrivateReachCensusCountsReachesNotSpellings:
     incident the whole cluster exists because of.
     """
 
-    _LABEL = 'ui/fixture.py'
+    _LABEL = 'qt/fixture.py'
     _DIRECT = 'def f(ctx):\n    ctx.lumaview.scope.camera._set_pixel_format_impl(fmt)\n'
     _ALIASED = (
         'def f(ctx):\n'

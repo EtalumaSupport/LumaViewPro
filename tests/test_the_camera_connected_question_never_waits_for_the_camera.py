@@ -19,18 +19,15 @@ be registered is refused.
 """
 
 import threading
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
 from pypylon import genicam
 
-import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.lumascope_api import Lumascope
 from _lumascope.drivers.exceptions import CameraUsbOpenFailedError
 from tests.camera_fakes import bare_pylon_camera
-from tests.scope_fakes import give_camera_and_imaging, give_camera_capabilities, give_stub_lanes
 
 # Long enough that an answer which waits on the held SDK is plainly late; it
 # only bounds a failing run.
@@ -114,36 +111,6 @@ class TestTheConnectedQuestion:
 
         assert in_time
         assert connected is False
-
-
-class TestTheOneToOneScale:
-    @staticmethod
-    def _press_one_to_one(sdk_and_hold, monkeypatch, frame_size):
-        """Press 1:1, during a held stop, over a camera whose cache holds ``frame_size``."""
-        import ui.main_display as main_display
-
-        cam, hold = sdk_and_hold
-        # a stand-in by design: a held pylon lock is a fault the simulator cannot yet produce (the simulated camera does not go through pylon)
-        scope = Lumascope.__new__(Lumascope)
-        scope._camera_driver = cam
-        give_stub_lanes(scope)
-        give_camera_capabilities(scope, cam)
-        give_camera_and_imaging(scope)
-        scope.camera._camera_cache['frame_size'] = frame_size
-        hold()
-        monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope=scope))
-        viewer = SimpleNamespace(size=(950, 950), scale=1.0, pos=(0, 0))
-        display = SimpleNamespace(scope=scope, ids={'viewer_id': viewer}, status_line_height=22)
-        in_time, _ = _answers_while_held(lambda: main_display.MainDisplay.one2one_image(display))
-        return in_time, viewer
-
-    def test_the_scale_is_set_while_the_sdk_is_held(self, sdk_and_hold, monkeypatch):
-        in_time, viewer = self._press_one_to_one(
-            sdk_and_hold, monkeypatch, {'width': 1900, 'height': 1900}
-        )
-
-        assert in_time, 'the 1:1 button waited on the SDK'
-        assert viewer.scale == 2.0
 
 
 class TestTheRemovalHandlerIsRequired:

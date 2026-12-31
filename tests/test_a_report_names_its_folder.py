@@ -12,11 +12,10 @@ calls pass.
 from __future__ import annotations
 
 import pathlib
-import types
 
 import pytest
 
-from _lumascope.modules import app_context, path_utils
+from _lumascope.modules import path_utils
 
 
 @pytest.fixture
@@ -47,23 +46,3 @@ def test_a_machine_with_no_desktop_folder_gives_the_home_folder(monkeypatch, tmp
 
     monkeypatch.setattr(platformdirs, 'user_desktop_dir', lambda: str(tmp_path / 'absent'))
     assert path_utils.desktop_folder() == pathlib.Path.home()
-
-
-@pytest.mark.parametrize('starts', ['_start_support_report', 'zip_logs_only'])
-def test_the_guis_two_calls_name_the_desktop(monkeypatch, tmp_path, starts):
-    import ui.microscope_settings as panel
-
-    monkeypatch.setattr(path_utils, 'desktop_folder', lambda: tmp_path)
-    asked = {}
-    session = types.SimpleNamespace(
-        make_support_report=lambda **kwargs: asked.update(kwargs),
-        make_logs_zip=lambda **kwargs: asked.update(kwargs),
-    )
-    monkeypatch.setattr(app_context, 'ctx', types.SimpleNamespace(session=session))
-    host = types.SimpleNamespace(
-        _make_zip=lambda title, label, make, budget_of=None: make(lambda *progress: None)
-    )
-
-    getattr(panel.MicroscopeSettings, starts)(host)
-
-    assert asked['output_dir'] == tmp_path

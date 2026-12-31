@@ -16,7 +16,7 @@ to run it.
 To build a window with an AI assistant, give it this section, this page, the
 example and [the API reference](../api-reference.md), where every member's
 arguments, return and refusals are. Do not give it LumaViewPro's own GUI
-(`qt/`, `lumaviewpro_qt.py`, `ui/`, `lumaviewpro.py`): it is written on
+(`qt/`, `lumaviewpro_qt.py`): it is written on
 internal names your program cannot use. To build one yourself, the prompt is the checklist.
 
 ```text

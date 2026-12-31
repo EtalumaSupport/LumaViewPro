@@ -8,7 +8,7 @@ the seam or the behaviour:
 
   * a def / method / signature      -> `tests.ast_seams.assert_def`
   * a name that must NOT appear      -> walk `tests.ast_seams.parse_module`
-  * a Kivy handler's behaviour       -> call it UNBOUND (recipe below)
+  * a panel's behaviour              -> the panel, built in ``qt/tests``
   * a .kv rule, a doc example, a
     comment's wording, a file the
     run wrote                        -> read it, with `# pin-justified:`
@@ -28,16 +28,8 @@ Justifying a `.py` read: put `# pin-justified: <why there is no seam>`
 on the read's line or within the three lines above it. The
 justification lives at the site, self-describing, not in a ledger here.
 
-Kivy handlers are testable without a Window. Call the handler UNBOUND on
-a `types.SimpleNamespace` that carries only the attributes it touches
-(`ModSlider.on_touch_down(fake_self, touch)`); monkeypatch the module's
-`_app_ctx.ctx` to a fake ctx whose panels' `collide_point` returns
-False; set `Window.modifiers` on the conftest's MagicMock `Window` with
-`monkeypatch.setattr(mod.Window, 'modifiers', [...], raising=False)`.
-Widgets cannot be INSTANTIATED under the stubbed base (no
-`register_event_type`); the unbound call sidesteps that entirely, and a
-mutation of the handler's branch turns exactly the test for that branch
-red.
+A panel is testable with no window on the screen: ``qt/tests`` builds the
+real ones offscreen over a simulated session.
 """
 
 from __future__ import annotations
@@ -121,7 +113,7 @@ def _fragile_pin_counts():
 # Pinned at 132d09a9 (beta35). Lower a value in the same commit that moves
 # the assertion to a seam or justifies the read; never raise one.
 _FRAGILE_PIN = {
-    'tests/test_audit_fixes.py': 44,
+    'tests/test_audit_fixes.py': 31,
     # 2 -> 1: the read of lumaviewpro.py's banner call went with the call;
     # the session's bring-up writing the banner is driven in a real process
     # by tests/test_every_session_host_logs_its_environment_once.py.
@@ -130,32 +122,23 @@ _FRAGILE_PIN = {
     # MicroscopeSettings.reconnect handler it pinned, and its assertion
     # read ui/microscope_settings.py as source text. Nothing replaced it;
     # the invariant went with the handler.
-    'tests/guards/test_capability_gating_ssot.py': 2,
+    'tests/guards/test_capability_gating_ssot.py': 1,
     'tests/test_composite_channel_extract_672.py': 2,
-    'tests/guards/test_controls_lockout.py': 4,
+    'tests/guards/test_controls_lockout.py': 1,
     'tests/test_dark_floor_capture_guard.py': 1,
     'tests/test_enhance_file_or_folder.py': 1,
     'tests/test_fatal_abort_led_safety.py': 1,
-    'tests/test_histogram_display_gating.py': 1,
     'tests/test_image_mode.py': 2,
-    'tests/test_issue_684_jpg_quality_row.py': 1,
     'tests/test_issue_691_video_duration.py': 1,
-    'tests/test_issue_697_nav_led_sweep.py': 3,
-    'tests/test_issue_749_led_address_of_contract.py': 1,
     # 7 -> 4: the z-projection picker's shape went with the helper; where a
     # build's folder is asked for is driven through the member by
     # tests/test_a_build_asks_for_its_folder_where_its_captures_are.py.
-    'tests/test_least_astonishment_fixes.py': 4,
+    'tests/test_least_astonishment_fixes.py': 1,
     'tests/test_led_ack_and_tsr_filename.py': 1,
-    'tests/test_manual_recording_controller.py': 1,
-    'tests/test_popup_close_button.py': 2,
     'tests/test_protocol_modules.py': 1,
-    'tests/test_quick_enhance.py': 2,
-    'tests/test_quick_enhance_kv.py': 1,
     'tests/test_record_path_buffer_reuse.py': 1,
     'tests/test_root_logging_capture.py': 1,
     'tests/test_run_encoding_ssot.py': 1,
-    'tests/test_stitcher.py': 2,
     'tests/test_tsr_cluster_fix.py': 1,
 }
 
@@ -163,8 +146,7 @@ _REMEDY = (
     'A test is pinning production source text. Assert the seam or the '
     'behaviour instead: tests.ast_seams.assert_def for a def; walk '
     'tests.ast_seams.parse_module for a name that must be absent; for a '
-    'Kivy handler, call it unbound on a SimpleNamespace (recipe in this '
-    "module's docstring). If the subject truly has no seam, put "
+    'panel, build it as qt/tests does. If the subject truly has no seam, put '
     '"# pin-justified: <why>" within three lines above the read. '
     'This pin is never raised.'
 )

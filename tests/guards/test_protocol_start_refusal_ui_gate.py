@@ -40,59 +40,14 @@ import ast
 import pathlib
 import re
 
-from tests.ast_seams import REPO_ROOT, gui_files, gui_modules, parse_module, tracked_files
+from tests.ast_seams import REPO_ROOT, gui_files, gui_modules, tracked_files
 
-
-# The UI code that kicks off a sequenced run: the protocol panel's one
-# press, the inputs it reads for each of its three runs, the z-stack and the
-# focus buttons' one press; in the Qt window, the one button's press and what
-# each of its owners hands it.
-UI_STARTERS = (
-    ('ui/protocol_settings.py', 'ProtocolSettings', '_press_panel_run'),
-    ('ui/protocol_settings.py', 'ProtocolSettings', '_scan_start'),
-    ('ui/protocol_settings.py', 'ProtocolSettings', '_protocol_start'),
-    ('ui/protocol_settings.py', 'ProtocolSettings', '_autofocus_scan_start'),
-    ('ui/protocol_settings.py', 'ProtocolSettings', '_sequenced_capture_start'),
-    ('ui/zstack.py', 'ZStack', 'run_zstack_acquire_from_ui'),
-    ('ui/vertical_control.py', 'VerticalControl', '_press_focus_button'),
-    ('qt/panels/run_button.py', 'RunButton', 'press'),
-    ('qt/panels/protocol_runs.py', 'ProtocolRuns', '_pressed'),
-    ('qt/panels/protocol_runs.py', 'ProtocolRuns', '_start_call'),
-    ('qt/panels/capture.py', 'CapturePanel', '_composite_pressed'),
-    ('qt/panels/motion_zstack.py', 'ZStack', '_acquire_pressed'),
-    ('qt/panels/motion_autofocus.py', 'FocusButton', '_pressed'),
-)
-
-# The presses that hand a start and a Stop to the boundary.
-BOUNDARY_PRESSES = (
-    ('ui/protocol_settings.py', 'ProtocolSettings', '_press_panel_run'),
-    ('ui/composite_capture.py', 'CompositeCapture', 'composite_capture'),
-    ('ui/zstack.py', 'ZStack', 'run_zstack_acquire_from_ui'),
-    ('ui/vertical_control.py', 'VerticalControl', '_press_focus_button'),
-    ('qt/panels/run_button.py', 'RunButton', 'press'),
-)
 
 # A control's one submit, where it marks its request in flight before
 # handing the call to submit_reported. A press may reach the boundary
 # through its control's own.
-SUBMIT_HELPERS = (
-    ('ui/protocol_settings.py', 'ProtocolSettings', '_submit_panel_request'),
-    ('ui/vertical_control.py', 'VerticalControl', '_submit_focus_request'),
-    ('qt/panels/run_button.py', 'RequestButton', 'send'),
-)
+SUBMIT_HELPERS = (('qt/panels/run_button.py', 'RequestButton', 'send'),)
 _SUBMITTERS = {'submit_reported'} | {name for _, _, name in SUBMIT_HELPERS}
-
-# Statements that would commit "a run is now underway" state in the
-# UI -- all retired: the claim inside start() is the one commit, and
-# a window draws from the session's listener. Any reappearance is a
-# second run-state store.
-FORBIDDEN_COMMIT_MARKERS = (
-    'protocol_running.set()',
-    '_publish_protocol_running(True)',
-    'set_motion_capability(False)',
-    'publish_protocol_running(',
-    'run_committed_start(',
-)
 
 
 def _method_node(source_file: pathlib.Path, class_name: str, method_name: str) -> ast.FunctionDef:
@@ -103,46 +58,6 @@ def _method_node(source_file: pathlib.Path, class_name: str, method_name: str) -
                 if isinstance(child, ast.FunctionDef) and child.name == method_name:
                     return child
     raise AssertionError(f'{class_name}.{method_name} not found in {source_file}')
-
-
-def _calls_named(node: ast.AST, func_name: str) -> list[ast.Call]:
-    return [
-        n
-        for n in ast.walk(node)
-        if isinstance(n, ast.Call)
-        and (
-            (isinstance(n.func, ast.Name) and n.func.id == func_name)
-            or (isinstance(n.func, ast.Attribute) and n.func.attr == func_name)
-        )
-    ]
-
-
-def test_the_panels_start_runs_through_the_api():
-    """The call the panel hands the pool is the runner member a script
-    calls, and the panel holds no second prepare-and-start of its own."""
-    path = REPO_ROOT / 'ui' / 'protocol_settings.py'
-    method = _method_node(path, 'ProtocolSettings', '_sequenced_capture_start')
-    assert _calls_named(method, 'start_run'), (
-        '_sequenced_capture_start must start the run through the runner member it is handed'
-    )
-    for name in ('prepare', 'start', 'run'):
-        assert not _calls_named(method, name), (
-            f"_sequenced_capture_start must not call the engine's {name}() itself: "
-            'ProtocolRunner.start_protocol / start_single_scan are the one way to start a run'
-        )
-
-    for starter, member in (
-        ('_scan_start', 'start_single_scan'),
-        ('_protocol_start', 'start_protocol'),
-    ):
-        handed = _calls_named(
-            _method_node(path, 'ProtocolSettings', starter), '_sequenced_capture_start'
-        )
-        assert [
-            ast.unparse(kw.value) for c in handed for kw in c.keywords if kw.arg == 'start_run'
-        ] == [f'ctx.session.protocol_runner.{member}'], (
-            f'{starter} must hand the panel start ProtocolRunner.{member}'
-        )
 
 
 def test_the_qt_panels_start_runs_through_the_api():
@@ -172,35 +87,10 @@ def test_the_qt_panels_start_runs_through_the_api():
     assert not engine, f"_start_call must not reach the engine's own start: {engine}"
 
 
-def test_every_press_hands_its_start_and_its_stop_to_the_boundary():
-    """A run button's start and Stop both reach submit_reported, the one
-    place a refusal or a fault from the API is reported -- no per-button
-    try/except drift."""
-    for rel_path, class_name, method_name in BOUNDARY_PRESSES:
-        method = _method_node(REPO_ROOT / rel_path, class_name, method_name)
-        called = {
-            n.func.id if isinstance(n.func, ast.Name) else n.func.attr
-            for n in ast.walk(method)
-            if isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute))
-        }
-        assert called & _SUBMITTERS, (
-            f'{class_name}.{method_name} must hand its press to submit_reported'
-        )
-        assert not [n for n in ast.walk(method) if isinstance(n, ast.Try)], (
-            f'{class_name}.{method_name} catches for itself; the boundary reports'
-        )
-
-    for rel_path, class_name, method_name in SUBMIT_HELPERS:
-        helper = _method_node(REPO_ROOT / rel_path, class_name, method_name)
-        assert _calls_named(helper, 'submit_reported'), (
-            f'{class_name}.{method_name} must hand its request to submit_reported'
-        )
-
-
 def _windows(sites) -> dict[str, int]:
     """How many of ``sites`` (each led by its file) each window's folder holds."""
     held = [site[0].split('/')[0] for site in sites]
-    return {folder: held.count(folder) for folder in ('ui', 'qt')}
+    return {folder: held.count(folder) for folder in ('qt',)}
 
 
 def _is_a_stop(call: ast.AST) -> bool:
@@ -238,9 +128,7 @@ def test_every_stop_goes_ahead_of_queued_work():
             stops.append((f'{rel}:{node.lineno}', ast.unparse(node), stop))
 
     held = _windows(stops)
-    assert held['ui'] >= 3 and held['qt'] >= 3, (
-        f'derivation found too few Stops -- the AST shapes drifted: {held}'
-    )
+    assert held['qt'] >= 3, f'derivation found too few Stops -- the AST shapes drifted: {held}'
     slow = [
         (where, src)
         for where, src, stop in stops
@@ -249,22 +137,6 @@ def test_every_stop_goes_ahead_of_queued_work():
     assert not slow, (
         f'a Stop submitted without ahead_of_queue=True waits behind queued work: {slow}'
     )
-
-
-def test_no_starter_writes_running_state():
-    """No UI starter may write running-state: the claim inside start()
-    is the one commit, and a window draws from the session's
-    run-state listener. A starter-side write re-creates the second
-    store whose strand/mis-restore family this migration retired."""
-    for rel_path, class_name, method_name in UI_STARTERS:
-        method = _method_node(REPO_ROOT / rel_path, class_name, method_name)
-        src_text = ast.unparse(method)
-        for marker in FORBIDDEN_COMMIT_MARKERS:
-            assert marker not in src_text, (
-                f'{class_name}.{method_name} contains "{marker}" -- '
-                'run-state truth lives on the session claim; starters '
-                'own button cosmetics only'
-            )
 
 
 # ---------------------------------------------------------------------------
@@ -349,9 +221,7 @@ def test_every_ui_run_teardown_names_its_run():
     stops = list(_ui_run_stops())
     # The Qt window's run buttons are one class, so its one Stop is theirs all.
     held = _windows(stops)
-    assert held['ui'] >= 4 and held['qt'] >= 1, (
-        f'derivation found too few teardowns -- the AST shapes drifted: {held}'
-    )
+    assert held['qt'] >= 1, f'derivation found too few teardowns -- the AST shapes drifted: {held}'
     by_the_engine = [(where, src) for where, src in stops if src != 'run.stop']
     assert not by_the_engine, (
         'a run teardown that asks the engine instead of stopping the handle '
@@ -396,48 +266,4 @@ def test_a_refused_teardown_is_reported_once():
     assert not bare, (
         'a run teardown submitted as a bare IOTask bypasses the one reporter '
         f'submit_reported hands a refusal to: {bare}'
-    )
-
-
-def test_the_autofocus_redraw_never_aborts_autofocus():
-    """The focus buttons' redraw draws the buttons. Nothing else.
-
-    draw_focus_button runs after each of a button's own requests (the
-    done callback inside _submit_focus_request), and so does the Qt
-    window's FocusButton.redraw (RequestButton._done),
-    whatever the outcome -- including a Stop the engine REFUSED -- and on
-    every run-state edge. An abort in there would kill the autofocus of a
-    run the caller had just been told it did not own, as the old reset
-    callback once did. Scoped to the redraw on purpose: the completion
-    handler's own defensive abort is a different path (it runs when a run
-    ENDS, never on a refusal) and has its own ordering test.
-    """
-    redraws = []
-    for rel, names in (
-        (
-            'ui/vertical_control.py',
-            ('draw_focus_buttons', 'draw_focus_button', '_submit_focus_request'),
-        ),
-        ('qt/panels/run_button.py', ('send', '_done', 'draw')),
-        ('qt/panels/motion_autofocus.py', ('redraw',)),
-    ):
-        found = [
-            node
-            for node in ast.walk(parse_module(rel))
-            if isinstance(node, ast.FunctionDef) and node.name in names
-        ]
-        assert len(found) == len(names), f'{rel}: the autofocus redraw path drifted'
-        redraws += found
-
-    aborts = [
-        ast.unparse(node)
-        for redraw in redraws
-        for node in ast.walk(redraw)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == 'abort'
-    ]
-    assert not aborts, (
-        'the autofocus redraw must not abort hardware -- it runs after a '
-        f'refused Stop too: {aborts}'
     )

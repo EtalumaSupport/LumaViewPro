@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Only a window's protocol panel calls the members that replace the person's protocol.
+"""Only the window's protocol panel calls the members that replace the person's protocol.
 
 ``ScopeSession.shown_protocol`` is replaced by ``open_protocol``,
 ``new_shown_protocol`` and ``open_remembered_protocol``, and nothing tells
@@ -17,10 +17,10 @@ _REPLACERS = MemberNames(
     'src/_lumascope/modules/scope_session.py',
     {'open_protocol', 'new_shown_protocol', 'open_remembered_protocol'},
 )
-# Each window's one caller, which draws the answer.
-_PANELS = ('ui/protocol_settings.py', 'qt/panels/protocol.py')
-# The Session itself, and those callers.
-_OWNERS = {'src/_lumascope/modules/scope_session.py', *_PANELS}
+# The window's one caller, which draws the answer.
+_PANEL = 'qt/panels/protocol.py'
+# The Session itself, and that caller.
+_OWNERS = {'src/_lumascope/modules/scope_session.py', _PANEL}
 _SEARCHED = Packages({'src', 'tools', 'scripts'})
 
 
@@ -45,9 +45,8 @@ def test_only_the_window_and_the_session_replace_the_shown_protocol():
     assert callers == {}
 
 
-def test_the_instrument_sees_a_call_and_each_panel_makes_every_one():
+def test_the_instrument_sees_a_call_and_the_panel_makes_every_one():
     assert _calls(ast.parse('session.open_protocol(path)\nsession.load_protocol(path)\n')) == [
         (1, 'open_protocol')
     ]
-    for panel in _PANELS:
-        assert {name for _, name in _calls(parse_module(panel))} == _REPLACERS, panel
+    assert {name for _, name in _calls(parse_module(_PANEL))} == _REPLACERS

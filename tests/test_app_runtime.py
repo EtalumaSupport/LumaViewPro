@@ -212,7 +212,7 @@ def farm(tmp_path):
         (folder / item).symlink_to(REPO / item)
     (folder / 'version.txt').write_text('9.9.9-farm\n2026-11-04 00:00\n', encoding='utf-8')
     decoy = tmp_path / 'decoy'
-    for item in ('ui/lumaviewpro.kv', 'data/new_default_protocol.tsv', 'version.txt'):
+    for item in ('qt/README.md', 'data/new_default_protocol.tsv', 'version.txt'):
         (decoy / item).parent.mkdir(parents=True, exist_ok=True)
         (decoy / item).write_text('decoy\n', encoding='utf-8')
     return folder, decoy
@@ -240,34 +240,6 @@ def test_a_folder_of_links_keeps_its_data_and_runs_the_checkouts_build(farm):
     }
     # The shipped default protocol, a relative path, is the farm's data's.
     assert answers['remembered_protocol'] == str(folder / 'data' / 'new_default_protocol.tsv')
-
-
-_RESOLVE_IN_CHILD = """
-import sys
-from kivy.resources import resource_find
-print(resource_find(sys.argv[1]))
-"""
-
-
-def test_the_gui_runs_the_checkouts_kv_file_whatever_folder_it_starts_in(farm):
-    # The kv file as the app names it, resolved as Kivy resolves it, from a
-    # working folder holding a decoy at the same relative path. The entry is
-    # read here, where the conftest's Kivy stand-ins let it import: a child
-    # importing it would open a window.
-    _folder, decoy = farm
-    from lumaviewpro import LumaViewProApp
-
-    child = subprocess.run(
-        [sys.executable, '-c', _RESOLVE_IN_CHILD, LumaViewProApp.kv_file],
-        cwd=str(decoy),
-        env={**os.environ, 'KIVY_NO_ARGS': '1', 'KIVY_NO_CONSOLELOG': '1'},
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=60,
-    )
-
-    assert child.stdout.splitlines()[-1] == str(REPO / 'ui' / 'lumaviewpro.kv')
 
 
 _INSTALLED_START_IN_CHILD = """

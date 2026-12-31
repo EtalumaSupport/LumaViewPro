@@ -2,7 +2,7 @@
 """src/_lumascope/lib/ and src/_lumascope/drivers/ import nothing from the layers above them.
 
 The layering is that each layer calls only the one below it: src/_lumascope/lib/ is the
-floor, the drivers sit on it, and src/_lumascope/modules/, ui/, src/_lumascope/rest/ and the files at the
+floor, the drivers sit on it, and src/_lumascope/modules/, qt/, src/_lumascope/rest/ and the files at the
 repository root sit above both. A lower layer that imports upward cannot
 run without the layer above it, and decides something that layer's host
 knows.
@@ -111,8 +111,8 @@ def test_the_upper_layers_are_first_party():
         '_lumascope.modules',
         '_lumascope.rest',
         '_lumascope.lvp_logger',
-        'ui',
+        'qt',
         'tests',
         'tools',
-        'lumaviewpro',
+        'lumaviewpro_qt',
     } <= _first_party_names()

@@ -5,36 +5,31 @@
 
 from the checkout's root. The conditions:
 
-- ``qt``: the Qt window (``lumaviewpro_qt.py``), maximized once started so
-  it draws about the area the Kivy window's full screen does; its live view
-  draws every frame the camera delivers (it reads no display cap).
+- ``qt``: the Qt window (``lumaviewpro_qt.py``), maximized once started; its
+  live view draws every frame the camera delivers (it reads no display cap).
 - ``qtsmall``: the Qt window at the size it opens at.
 - ``qtnoframes``: a diagnosis, not a GUI condition: the maximized Qt window
   with its live view frozen, so the window's cost without the per-frame
   upload and paint shows.
-- ``kivy30``: the Kivy window at the shipped display cap, ``live_view_fps`` 30.
-- ``kivymax``: the Kivy window uncapped, ``live_view_fps`` 0 (Max).
-- ``headless``: the same session with no window, the floor both GUIs add to.
+- ``headless``: the same session with no window, the floor the window adds to.
 - ``bare``: the probe alone, once, the OS's timer slack.
 
-Each run is a fresh installation (``qt.testing.make_installation``, plus the
-Kivy window's files), on the simulated scope the template names, the shown
-channel (BF) lit as the window's LED button lights it (Qt: ``--light``, the
-request the button makes). A run waits up to ten minutes for the whole
-machine's CPU busy to fall under ``--cpu-limit`` (percent, psutil's
-system-wide figure), and one that starts over it is marked so; a run whose
-median during its window was over it, or that measured nothing (no figures
-written, or written incomplete), is run again once. ``plan.json`` records
-each run's state and its redo's, and the table names every run it leaves
-out, redid or started over the limit. Each run's figures, its raw samples
-and any errors log are written under ``qt/bench/results/<stamp>/``, and a
-picture of the window to ``qt/_shots/bench_<label>.png``; ``aggregate``
-reads that folder.
+Each run is a fresh installation (``qt.testing.make_installation``), on the
+simulated scope the template names, the shown channel (BF) lit as the
+window's LED button lights it (``--light``, the request the button makes). A
+run waits up to ten minutes for the whole machine's CPU busy to fall under
+``--cpu-limit`` (percent, psutil's system-wide figure), and one that starts
+over it is marked so; a run whose median during its window was over it, or
+that measured nothing (no figures written, or written incomplete), is run
+again once. ``plan.json`` records each run's state and its redo's, and the
+table names every run it leaves out, redid or started over the limit. Each
+run's figures, its raw samples and any errors log are written under
+``qt/bench/results/<stamp>/``, and a picture of the window to
+``qt/_shots/bench_<label>.png``; ``aggregate`` reads that folder.
 
 ``--real`` measures a real scope instead (no ``--simulate``): the installation
-is this checkout itself, so its ``data/current.json`` names the scope; each
-condition's settings are written into that file for its run, and the file is
-put back as it was when the bench ends (see ``README.md``).
+is this checkout itself, so its ``data/current.json`` names the scope; the
+file is put back as it was when the bench ends (see ``README.md``).
 """
 
 from __future__ import annotations
@@ -60,27 +55,12 @@ from tools.profiling.profile_session import tool_path
 RESULTS = REPO / 'qt' / 'bench' / 'results'
 SHOTS = REPO / 'qt' / '_shots'
 
-# What the Kivy window needs beside what make_installation links: its own
-# package and the files the launch reads, as the simulator recipe links them.
-_KIVY_LINKED = (
-    'ui',
-    'tools',
-    'scripts',
-    'firmware',
-    'docs',
-    'tests',
-    'requirements-dev.txt',
-)
-_KIVY_COPIED = ('lumaviewpro.py',)
-
 CONDITIONS = {
-    'qt': {'target': 'qt', 'settings': {}, 'probe': ['--maximize']},
-    'qtsmall': {'target': 'qt', 'settings': {}},
-    'qtnoframes': {'target': 'qt', 'settings': {}, 'probe': ['--maximize', '--frames-off']},
-    'kivy30': {'target': 'kivy', 'settings': {'live_view_fps': 30}},
-    'kivymax': {'target': 'kivy', 'settings': {'live_view_fps': 0}},
-    'headless': {'target': 'headless', 'settings': {}},
-    'bare': {'target': 'bare', 'settings': {}},
+    'qt': {'target': 'qt', 'probe': ['--maximize']},
+    'qtsmall': {'target': 'qt'},
+    'qtnoframes': {'target': 'qt', 'probe': ['--maximize', '--frames-off']},
+    'headless': {'target': 'headless'},
+    'bare': {'target': 'bare'},
 }
 # Seconds past the window's end before the host closes itself, so the
 # picture and the close are never inside the measured window.
@@ -96,18 +76,8 @@ PY_SPY = 'py-spy'
 
 
 def installation_for(condition: str) -> Installation:
-    """A fresh installation for ``condition``: ``make_installation``'s, with what Kivy's launch needs beside it and the condition's settings."""
-    installation = make_installation(prefix=f'lvp_bench_{condition}_')
-    for name in _KIVY_LINKED:
-        if (REPO / name).exists():
-            (installation.root / name).symlink_to(REPO / name)
-    for name in _KIVY_COPIED:
-        shutil.copy2(REPO / name, installation.root / name)
-    settings_path = installation.root / 'data' / 'settings.json'
-    settings = json.loads(settings_path.read_text(encoding='utf-8'))
-    settings.update(CONDITIONS[condition]['settings'])
-    settings_path.write_text(json.dumps(settings, indent=2), encoding='utf-8')
-    return installation
+    """A fresh installation for one run of ``condition``, its folder named for it."""
+    return make_installation(prefix=f'lvp_bench_{condition}_')
 
 
 def _qt_tree() -> dict:
@@ -134,17 +104,7 @@ def _qt_tree() -> dict:
     return {'sha256': digest.hexdigest()[:12], 'panels': panels}
 
 
-def _set_live_settings(values: dict) -> None:
-    """Put a condition's settings into this checkout's live settings, for a real-scope run."""
-    path = REPO / 'data' / 'current.json'
-    settings = json.loads(path.read_text(encoding='utf-8'))
-    settings.update(values)
-    path.write_text(json.dumps(settings, indent=2), encoding='utf-8')
-
-
-def _host_flags(
-    condition: str, root: pathlib.Path, seconds: float, shot: pathlib.Path, real: bool
-) -> list[str]:
+def _host_flags(condition: str, seconds: float, shot: pathlib.Path, real: bool) -> list[str]:
     target = CONDITIONS[condition]['target']
     simulate = [] if real else ['--simulate']
     close_after = SETTLE_S + seconds + _CLOSE_AFTER_S
@@ -156,24 +116,6 @@ def _host_flags(
             f'--quit-after={close_after:g}',
             f'--screenshot={shot}',
         ]
-    if target == 'kivy':
-        walk = root / 'bench_walk.json'
-        walk.write_text(
-            json.dumps(
-                [
-                    {
-                        'do': 'press',
-                        'path': 'ChannelDrawer[channel=BF]/control/enable_led_btn',
-                        'settle_s': close_after,
-                        'note': 'the shown channel lit, as the Qt window lights it; the window is measured meanwhile',
-                    },
-                    {'do': 'shot', 'name': shot.stem},
-                    {'do': 'quit'},
-                ]
-            ),
-            encoding='utf-8',
-        )
-        return [*simulate, '--no-engineering', f'--walk={walk}']
     return simulate
 
 
@@ -254,17 +196,12 @@ def run_one(
 ) -> dict:
     if real:
         installation = Installation(REPO)
-        _set_live_settings(CONDITIONS[condition]['settings'])
     else:
         installation = installation_for(condition)
     root = installation.root
     out = out_dir / f'{label}.json'
-    shot = (
-        (SHOTS / f'bench_{label}.png')
-        if CONDITIONS[condition]['target'] == 'qt'
-        else (root / f'bench_{label}.png')
-    )
-    flags = _host_flags(condition, root, seconds, shot, real)
+    shot = SHOTS / f'bench_{label}.png'
+    flags = _host_flags(condition, seconds, shot, real)
     command = [
         sys.executable,
         '-m',
@@ -304,16 +241,12 @@ def run_one(
         errors = installation.errors_log(since=errors_from)
         if errors:
             (out_dir / f'{label}.errors.log').write_text(errors, encoding='utf-8')
-        if shot.parent == root and shot.exists():
-            (shutil.move if real else shutil.copy2)(shot, SHOTS / shot.name)
         if not real and installation.log_dir.is_dir():
             shutil.copytree(installation.log_dir, out_dir / f'{label}_logs', dirs_exist_ok=True)
     finally:
         if host is not None:
             _end(host)
-        if real:
-            (root / 'bench_walk.json').unlink(missing_ok=True)
-        else:
+        if not real:
             installation.remove()
         out.with_suffix('.open').unlink(missing_ok=True)
     figures = json.loads(out.read_text(encoding='utf-8')) if out.exists() else {'missing': True}
@@ -336,7 +269,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog='qt.bench.bench', description=__doc__.splitlines()[0])
     parser.add_argument('--rounds', type=int, default=3)
     parser.add_argument('--seconds', type=float, default=60.0)
-    parser.add_argument('--conditions', default='qt,kivy30,qtsmall,kivymax,headless')
+    parser.add_argument('--conditions', default='qt,qtsmall,headless')
     parser.add_argument('--bare', action='store_true', help='also run the probe alone once, first')
     parser.add_argument(
         '--cpu-limit',
@@ -381,8 +314,8 @@ def main(argv: list[str]) -> int:
     try:
         _run_plan(plan, out_dir, record, arguments)
     finally:
-        # A real-scope bench puts each condition's settings into the live
-        # file; the file is as it was before the bench once it ends.
+        # A window saves its own settings into the live file on a real scope;
+        # the file is as it was before the bench once it ends.
         if kept is not None:
             live_settings.write_bytes(kept)
     print(out_dir)

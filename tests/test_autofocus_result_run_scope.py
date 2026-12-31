@@ -13,7 +13,7 @@ valid from one autofocus's start to the NEXT autofocus's start -- not for
 the sequenced-capture run, the well, the layer or the session. Two
 consumers read it across that gap:
 
-* ``ui/vertical_control.py`` did not read it at all. It sampled
+* The GUI did not read it at all. It sampled
   ``get_current_position('Z')`` while the non-blocking pre-autofocus
   restore was still in flight and committed that in-transit coordinate to
   ``settings[layer]['focus_z_um']``, which persists to ``current.json``. The
@@ -34,8 +34,6 @@ from __future__ import annotations
 
 import ast
 import contextlib
-from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -44,7 +42,6 @@ from _lumascope.modules.run_events import RunEvents
 from tests.af_drives import af_runner_on, sweep
 from tests.ast_seams import parse_module
 from tests.protocol_drives import bare_capture_runner, scr_run_kwargs
-from tests.stock_channels import LED1
 
 
 @pytest.fixture
@@ -314,38 +311,13 @@ class TestStartAutofocusSavesTheFocusItChose:
             assert outcome.focus_written is None, outcome
 
 
-@pytest.fixture
-def gui(gui_ctx, monkeypatch):
-    """The Autofocus button's run-ended handler over a simulated session."""
-    import ui.vertical_control as vc
-
-    channel_control = MagicMock()
-    gui_ctx.image_settings = MagicMock()
-    gui_ctx.image_settings.channel_control_lookup.return_value = channel_control
-    monkeypatch.setattr(vc.gui_logger, 'button', lambda *a, **kw: None)
-    button = SimpleNamespace(_autofocus_run=None)
-    return SimpleNamespace(vc=vc, ctx=gui_ctx, channel_control=channel_control, button=button)
-
-
 class TestTheButtonDisplaysTheRunsEnd:
-    def test_the_camera_widget_resync_runs_on_every_terminal_path(self, gui):
-        """The widget re-sync is not about focus: autofocus restores the
-        camera from committed settings on EVERY terminal path, so an
-        uncommitted text edit must be re-pointed at the truth even when
-        no focus was found."""
-        gui.vc.VerticalControl._focus_run_ended(gui.button, LED1)
-
-        gui.channel_control.sync_widgets_from_settings.assert_called_once()
-
     def test_the_completion_handler_never_samples_the_stage(self):
         """An AST lock: what runs at the run's end must not call
         get_current_position -- the whole defect was reading the stage
-        instead of the result. The Kivy window's is a handler; the Qt
-        window's is the focus button, whose end is its redraw."""
-        for path, name in (
-            ('ui/vertical_control.py', '_focus_run_ended'),
-            ('qt/panels/motion_autofocus.py', 'FocusButton'),
-        ):
+        instead of the result. The window's is
+        the focus button, whose end is its redraw."""
+        for path, name in (('qt/panels/motion_autofocus.py', 'FocusButton'),):
             handler = next(
                 (
                     node

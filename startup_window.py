@@ -2,7 +2,7 @@
 """The one window for a refusal that stops LumaViewPro before its GUI exists.
 
 The Python-version refusal, the packages refusal and a second copy already
-running are each shown here, before Kivy or the API can load, so the module
+running are each shown here, before Qt or the API can load, so the module
 is the standard library only and ``tkinter`` is imported where it is used.
 It also runs under the oldest Python the version refusal reaches (Apple's
 3.9), so it uses nothing newer.

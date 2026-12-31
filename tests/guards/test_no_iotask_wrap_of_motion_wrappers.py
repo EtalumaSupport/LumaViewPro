@@ -1,20 +1,20 @@
 """Regression test: do not wrap self-dispatching motion wrappers in IOTask.
 
-The windows' gestures (``ui/ui_helpers.py``'s ``move_z``, ``jog`` and
-``move_home``; ``qt/gestures.py``'s ``jog`` and ``submit_move``) already submit their hardware call to the motion lane
+The window's gestures (``qt/gestures.py``'s ``jog`` and ``submit_move``)
+already submit their hardware call to the motion lane
 through ``submit_reported(..., lane=motion_executor)``. Wrapping
-them in an outer ``IOTask(action=move_z, ...)`` causes TWO
+them in an outer ``IOTask(action=jog, ...)`` causes TWO
 trips through the executor for one hardware move -- redundant queue puts,
 context switches, and callback dispatches.
 
 The correct pattern is to call the wrapper directly from any thread off
 the motion lane (UI thread, session init, REST handler):
 
-    move_z(z_um)   # wrapper internally dispatches
+    jog(session, 'Z', steps, coarse)   # wrapper internally dispatches
 
 Not:
 
-    motion_executor.put(IOTask(action=move_z, args=(z_um,)))
+    motion_executor.put(IOTask(action=jog, args=(session, 'Z', steps, coarse)))
 """
 
 from __future__ import annotations
@@ -26,17 +26,15 @@ from tests.ast_seams import REPO_ROOT, MemberNames, Words, gui_files, tracked_fi
 
 
 SELF_DISPATCHING_WRAPPERS = MemberNames(
-    ('ui/ui_helpers.py', 'qt/gestures.py'),
+    'qt/gestures.py',
     {
-        'move_z',
         'jog',
-        'move_home',
         'submit_move',
     },
 )
 # The modules that hold them, for a wrapper named through its module: the
 # motion API has members of the same names, which an IOTask may hold.
-_WRAPPER_MODULES = Words({'ui_helpers', 'gestures'})
+_WRAPPER_MODULES = Words({'gestures'})
 
 
 def _iter_production_python_files() -> list[pathlib.Path]:

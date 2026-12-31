@@ -11,13 +11,8 @@ the builder's half, the precondition that refusal exists for.
 
 from __future__ import annotations
 
-import pathlib
 from tests.stock_channels import LED0
 from tests.installation_fixtures import shipped_grids
-
-
-REPO = pathlib.Path(__file__).resolve().parent.parent
-PROTOCOL_SETTINGS_SRC = REPO / 'ui' / 'protocol_settings.py'
 
 
 def _from_config_input(acquire_by_layer: dict[str, str]) -> dict:

@@ -21,33 +21,3 @@ def inline_submit_reported(
     from _lumascope.modules.gui_request import run_reported
 
     run_reported(call, redraw, label)
-
-
-# Only a hung call waits this long: the worker's own answer comes first.
-_WORKER_WAIT_S = 120.0
-
-
-def worker_submit_reported(
-    call, redraw, label, *, ahead_of_queue=False, lane=None, budget_of=None
-) -> None:
-    """A ``submit_reported`` stand-in: *call* on a thread of its own, then *redraw* here.
-
-    For a handler whose call waits on a lane, which the inline boundary
-    refuses: the call runs off this thread, as the GUI's worker runs it,
-    reported as the real helper reports it, and the redraw follows once it
-    has. The worker pool itself is not the subject.
-    """
-    import threading
-
-    from _lumascope.modules.caller import Caller, calling
-    from _lumascope.modules.gui_request import _reported
-
-    def off_the_gui_thread():
-        with calling(Caller.GUI):
-            _reported(call, label)
-
-    worker = threading.Thread(target=off_the_gui_thread, name=f'UI:{label}', daemon=True)
-    worker.start()
-    worker.join(_WORKER_WAIT_S)
-    assert not worker.is_alive(), f'{label}: the call did not return'
-    _reported(redraw, label)

@@ -25,7 +25,6 @@ _LINKED_ITEMS = (
     'version.txt',
     'pyproject.toml',
     'tests',
-    'ui',
     'startup_window.py',
     'qt',
 )
@@ -51,7 +50,7 @@ def linked_checkout(parent: pathlib.Path) -> pathlib.Path:
 
     ``data/`` is a copy of the shipped one, without a ``current.json``: a
     child's session writes its settings there, and an installation as it
-    ships carries none. ``lumaviewpro.py`` is a copy too, since Python runs
+    ships carries none. ``lumaviewpro_qt.py`` is a copy too, since Python runs
     a linked script against the clone's folder.
     """
     folder = parent / 'checkout'
@@ -59,7 +58,7 @@ def linked_checkout(parent: pathlib.Path) -> pathlib.Path:
     for item in _LINKED_ITEMS:
         (folder / item).symlink_to(REPO / item)
     shutil.copytree(REPO / 'data', folder / 'data', ignore=shutil.ignore_patterns('current.json'))
-    shutil.copy(REPO / 'lumaviewpro.py', folder / 'lumaviewpro.py')
+    shutil.copy(REPO / 'lumaviewpro_qt.py', folder / 'lumaviewpro_qt.py')
     return folder
 
 

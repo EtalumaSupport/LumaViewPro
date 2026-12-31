@@ -1,8 +1,9 @@
 # The Qt window
 
-LumaViewPro's window from 4.1, in PySide6, over the same Session REST, the
-scripts and the developers' Kivy window use. It displays; the API decides.
-Nothing under `qt/` imports Kivy or `ui/`.
+LumaViewPro's window from 4.1, in PySide6, over the same Session REST and
+scripts use. It displays; the API decides. Where a comment says a control is
+"as Kivy's", it names the behaviour the control was built to match: the Kivy
+window, deleted after the tag `last-kivy-window`.
 
 ```
 python lumaviewpro_qt.py --simulate

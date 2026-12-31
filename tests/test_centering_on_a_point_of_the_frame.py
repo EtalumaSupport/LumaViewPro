@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import logging
 import math
-from types import SimpleNamespace
 
 import pytest
 
@@ -270,30 +269,6 @@ def test_the_plate_position_of_a_point_is_where_centering_on_it_brings_the_stage
     assert (read.x_mm, read.y_mm) == pytest.approx((reached.x_mm, reached.y_mm), abs=1e-6)
 
 
-def test_the_cursor_a_quarter_of_the_way_down_the_shown_image_is_that_far_down_the_frame():
-    """Kivy's y counts up from the bottom and the frame's row 0 is its top:
-    the cursor's fraction is the one ``start_center_on`` takes, and its pixel
-    is that row of the frame."""
-    from ui import shader
-
-    # A stand-in by design: the subject is the widget's own conversion of a
-    # window point; Kivy's widgets do not run in the test process.
-    display = SimpleNamespace(
-        texture=object(),
-        norm_image_size=(100.0, 100.0),
-        center_x=50.0,
-        center_y=50.0,
-        full_resolution_frame_size=lambda: (1000, 500),
-    )
-    viewer = SimpleNamespace(ids={'scope_display_id': display}, to_local=lambda x, y: (x, y))
-
-    # Three quarters of the way up the window is a quarter of the way down.
-    shader.ShaderViewer._on_mouse_pos(viewer, None, (25.0, 75.0))
-
-    assert viewer._mouse_fraction == pytest.approx((0.25, 0.25))
-    assert (viewer._mouse_pixel_x, viewer._mouse_pixel_y) == (250, 125)
-
-
 def test_a_point_reads_a_plate_position_after_a_binning_change_before_a_new_frame_is_shown(
     turret_session,
 ):
@@ -384,71 +359,3 @@ def test_a_fraction_outside_the_frame_is_the_caller_s_error_and_raised(turret_se
         turret_session.scope.runtime_state.frame_point_plate(1.5, 0.5)
 
     assert refused.value.reason == 'out_of_range'
-
-
-def test_a_right_click_hands_the_api_the_point_and_the_api_s_refusal_reaches_the_reporter(
-    turret_session, monkeypatch
-):
-    """The GUI says only where the click was; the call it submits is the
-    member's, and its refusal is what the reporter is handed."""
-    from ui import ui_helpers
-    from ui.scope_display import ScopeDisplay
-    import _lumascope.modules.app_context as _app_ctx
-
-    scope = turret_session.scope
-    scope.motion.move_turret(2)
-    submitted = []
-
-    def submit_move(label, *, axes, call, lane, on_moved=None):
-        # A stand-in by design: the lane task runs here; the reporter it
-        # hands an outcome to is submit_reported's, which needs Kivy.
-        submitted.append((label, axes, call))
-
-    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope=scope, motion_executor=None))
-    monkeypatch.setattr(ui_helpers, 'xy_gestures_offered', lambda: True)
-    monkeypatch.setattr(ui_helpers, 'submit_move', submit_move)
-    display = SimpleNamespace(norm_image_size=(100.0, 100.0), center_x=50.0, center_y=50.0)
-    event = SimpleNamespace(is_touch=True, device='mouse', button='right', pos=(90.0, 75.0))
-
-    ScopeDisplay.touch(display, None, event)
-
-    [(label, axes, call)] = submitted
-    assert (label, axes) == ('SCOPE_CLICK_TO_CENTER', ('X', 'Y'))
-    with pytest.raises(ObjectiveUnknownError) as refused:
-        call()
-    assert refused.value.reason == 'slot_unassigned'
-
-
-def test_a_right_click_past_the_travel_submits_a_center_that_takes_the_stage_to_the_end(
-    turret_session, monkeypatch
-):
-    """The GUI's path, which REST's cannot show: a click near the stage's edge
-    hands the reporter a center that raises nothing, so no dialog is shown."""
-    from ui import ui_helpers
-    from ui.scope_display import ScopeDisplay
-    import _lumascope.modules.app_context as _app_ctx
-
-    scope = turret_session.scope
-    y_max = scope.motion.axis_limits('Y').max_um
-    # Y half the clicked point's distance short of the end it would move past.
-    dy = scope.runtime_state.frame_point_distance(0.5, 0.05).dy_um
-    scope.motion.move_xy(60_000.0, y_max - dy / 2)
-    submitted = []
-
-    def submit_move(label, *, axes, call, lane, on_moved=None):
-        # A stand-in by design: the lane task runs here; the reporter it
-        # hands an outcome to is submit_reported's, which needs Kivy.
-        submitted.append(call)
-
-    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope=scope, motion_executor=None))
-    monkeypatch.setattr(ui_helpers, 'xy_gestures_offered', lambda: True)
-    monkeypatch.setattr(ui_helpers, 'submit_move', submit_move)
-    display = SimpleNamespace(norm_image_size=(100.0, 100.0), center_x=50.0, center_y=50.0)
-    # Near the top of the shown image, centered across it: up the stage, past Y's end.
-    event = SimpleNamespace(is_touch=True, device='mouse', button='right', pos=(50.0, 95.0))
-
-    ScopeDisplay.touch(display, None, event)
-
-    [call] = submitted
-    call().result()
-    assert _xy(scope.motion) == (60_000.0, y_max)

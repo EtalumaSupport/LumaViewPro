@@ -23,7 +23,6 @@ from __future__ import annotations
 import ast
 import pathlib
 
-import pytest
 
 from _lumascope.modules.coord_transformations import PlateLocation
 from tests.stock_channels import LED0
@@ -142,18 +141,12 @@ def test_channel_change_replaces_token_on_custom_step_and_keeps_user_label():
     assert not step2['Auto_Named']
 
 
-@pytest.mark.parametrize(
-    ('path', 'name'),
-    [
-        ('ui/protocol_settings.py', 'modify_step_ex'),
-        ('qt/panels/protocol.py', '_change_pressed'),
-    ],
-)
-def test_the_change_button_passes_resolved_rename_as_label_without_well_gate(path, name):
+def test_the_change_button_passes_resolved_rename_as_label_without_well_gate():
     # The UI's only naming job is to pass the resolved rename (None = keep)
     # as modify_step's label kwarg; the derived-Name re-render inside
     # Protocol.modify_step covers well and custom steps alike (#719), so the
     # UI must not re-introduce Well or Auto_Named branching around it.
+    path, name = 'qt/panels/protocol.py', '_change_pressed'
     node = _func(path, name)
     src = ast.unparse(node)
     assert 'resolve_step_rename' in src, (

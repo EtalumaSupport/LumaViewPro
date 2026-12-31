@@ -15,7 +15,6 @@ settings['frame'] is the authority for every consumer except the apply
 handler itself, which legitimately wants the typed request.
 """
 
-import ast
 from unittest.mock import MagicMock
 
 from tests.ast_seams import REPO_ROOT, tracked_files
@@ -93,11 +92,9 @@ def test_no_modules_file_reads_the_frame_fields():
     """The frame width/height widgets are read only by the widget that owns
     them.
 
-    A src/_lumascope/modules/ file reaching into the Kivy tree for these fields is the
+    A src/_lumascope/modules/ file reaching into a window for these fields is the
     defect this pair of tests exists for: it puts the typed request where
-    callers who wanted the delivered geometry could pick it up. Reading
-    them from ui/microscope_settings.py is legal -- that is the class the
-    fields live on, reading its own tree.
+    callers who wanted the delivered geometry could pick it up.
     """
     offenders = {
         path.relative_to(REPO_ROOT).as_posix()
@@ -106,43 +103,3 @@ def test_no_modules_file_reads_the_frame_fields():
     }
 
     assert offenders == set(), offenders
-
-
-def test_the_apply_handler_reads_the_typed_fields_off_its_own_tree():
-    """frame_size() applies a typed edit, so it -- and only it -- wants the
-    typed value, and it takes it from self.ids rather than reaching for the
-    app context."""
-    from tests.ast_seams import assert_def, find_def
-
-    assert_def(
-        'ui/microscope_settings.py',
-        '_typed_frame_dimensions',
-        class_name='MicroscopeSettings',
-        msg='the typed-field read belongs on the widget that owns the fields',
-    )
-
-    reader = find_def('ui/microscope_settings.py', '_typed_frame_dimensions', 'MicroscopeSettings')
-    reached = [
-        node.id for node in ast.walk(reader) if isinstance(node, ast.Name) and node.id == '_app_ctx'
-    ]
-    assert not reached, 'the typed-field read must not reach for the app context'
-
-    own_tree = [
-        node
-        for node in ast.walk(reader)
-        if isinstance(node, ast.Attribute)
-        and node.attr == 'ids'
-        and isinstance(node.value, ast.Name)
-        and node.value.id == 'self'
-    ]
-    assert own_tree, "the typed-field read must come off the widget's own self.ids"
-
-    applier = find_def('ui/microscope_settings.py', 'frame_size', 'MicroscopeSettings')
-    calls = [
-        node.func.attr
-        for node in ast.walk(applier)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-    ]
-    assert '_typed_frame_dimensions' in calls, (
-        'frame_size applies a typed edit, so it must read the typed fields'
-    )

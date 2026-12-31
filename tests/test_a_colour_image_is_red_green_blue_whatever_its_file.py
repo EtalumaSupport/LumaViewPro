@@ -58,37 +58,3 @@ def test_a_colour_image_is_grey_by_its_red_green_blue_luminance():
     # 0.299 R + 0.587 G + 0.114 B: (200, 50, 0) is 89, (0, 40, 220) is 49.
     assert gray[0, 0] == 89
     assert gray[0, 5] == 49
-
-
-def test_the_display_edge_hands_kivy_the_pictures_own_colours(monkeypatch):
-    from ui import image_utils_kivy
-
-    blitted = []
-
-    # a stand-in by design: Kivy does not run in the test process; the
-    # subject is the bytes the edge hands the texture.
-    class _Texture:
-        size = None
-
-        @classmethod
-        def create(cls, size, colorfmt):
-            texture = cls()
-            texture.size = size
-            texture.colorfmt = colorfmt
-            return texture
-
-        def flip_vertical(self):
-            pass
-
-        def blit_buffer(self, buf, colorfmt, bufferfmt):
-            blitted.append((bytes(buf), colorfmt))
-
-    monkeypatch.setattr(image_utils_kivy, 'Texture', _Texture)
-
-    image_utils_kivy.image_to_texture(_PICTURE)
-
-    ((buf, colorfmt),) = blitted
-    assert colorfmt == 'bgr'
-    assert buf == np.ascontiguousarray(_PICTURE[..., ::-1]).tobytes(), (
-        'the picture was drawn with red and blue swapped'
-    )

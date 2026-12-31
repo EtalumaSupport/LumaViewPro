@@ -2,7 +2,7 @@
 """Guard: no `.tostring()` in production source (removed NumPy API).
 
 numpy.ndarray.tostring() (and PIL Image.tostring()) were removed in NumPy 2.0 /
-Pillow 9; calling them raises AttributeError at runtime. ui/image_utils_kivy's
+Pillow 9; calling them raises AttributeError at runtime. The Kivy window's
 image_to_texture crashed the whole app on a cell-count image load because of one
 such call. The replacement is .tobytes(). This guard scans production source so
 a reintroduction anywhere is caught at test time, not by a field crash.

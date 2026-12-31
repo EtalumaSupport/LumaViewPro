@@ -5,7 +5,6 @@ import datetime
 import json
 import logging
 import pathlib
-import re
 import time
 
 import cv2
@@ -394,30 +393,6 @@ class TestSimplePositionStitcher:
         # Why each fell back, said once, never the log to read for it.
         assert f'{reason} (2: a.tiff, b.tiff)' in summary
         assert 'log' not in summary
-
-    def test_stitch_ui_explains_modes_and_time_estimation(self):
-        root = pathlib.Path(__file__).resolve().parent.parent
-        kv_source = (root / 'ui' / 'lumaviewpro.kv').read_text()
-        ui_source = (root / 'ui' / 'post_processing.py').read_text()
-
-        # Scoped to the StitchControls block so guidance sitting anywhere else in
-        # the kv cannot satisfy this. The explanation is carried by the buttons'
-        # own tooltips; asserting on a free-standing Label instead would break on
-        # any legitimate relocation of the same text.
-        stitch_block = kv_source.split('<StitchControls>:')[1].split('\n<')[0]
-        tooltips = re.findall(r"tooltip_text:\s*'([^']*)'", stitch_block)
-        assert len(tooltips) == 2, 'expected a tooltip on each Stitch button'
-        joined = ' '.join(tooltips)
-        assert 'bounded local registration' in joined
-        assert 'bounded FFT registration' in joined
-        # Both modes behave identically at zero overlap, and the user may hover
-        # either button, so each tooltip has to carry the fact on its own.
-        assert all('0% overlap' in tooltip for tooltip in tooltips)
-        assert (
-            'Estimated remaining time'
-            in (root / 'src/_lumascope/modules' / 'protocol_post_processor.py').read_text()
-        )
-        assert 'stitching_mode' in ui_source
 
     def test_a_bf_quality_stitch_falls_back_from_registration_to_placement(
         self,

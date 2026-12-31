@@ -36,7 +36,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["src/_lumascope/modules", "src/_lumascope/drivers", "ui"]
+source = ["src/_lumascope/modules", "src/_lumascope/drivers", "qt"]
 omit = [
     "*/test_*",
     "*/__pycache__/*",
@@ -77,7 +77,7 @@ extend-exclude = [
 # SIM = flake8-simplify
 #
 # isort (I / I001) is deliberately NOT selected. Import order can carry
-# side-effect dependencies -- Kivy Config/env setup before the kivy import,
+# side-effect dependencies -- environment setup before PySide6's import,
 # matplotlib backend selection, registration-on-import -- so an alphabetical
 # auto-sort risks a test-invisible runtime regression for purely cosmetic
 # gain. Rule 26's stdlib / third-party / first-party grouping stays a
@@ -103,12 +103,10 @@ explicit-preview-rules = true
 
 # Unused-import handling: F401 stays in `select` so ruff still flags genuinely
 # dead imports for human review, but it is REMOVED from autofix. ruff cannot
-# see Kivy `.kv` Factory references, pytest fixture re-exports, conftest
-# side-effect imports, or the public `__all__` re-export pattern, so an
-# automatic F401 strip is not safe. Verified 2026-05-05: a `ruff check --fix`
-# stripped `from ui.shader import ShaderViewer` -- LVP crashed at startup with
-# `kivy.factory.FactoryException: Unknown class <ShaderViewer>`. Manual review
-# is the only safe pruning path; `unfixable` makes that the only path.
+# see pytest fixture re-exports, conftest side-effect imports, or the public
+# `__all__` re-export pattern, so an automatic F401 strip is not safe: one
+# has removed an import the window needed and crashed its startup. Manual
+# review is the only safe pruning path; `unfixable` makes that the only path.
 #
 # RUF100 (unused noqa) + RUF102 (invalid noqa code) are also unfixable.
 # noqa directives are COMMENTS; ruff's job is to improve code, not to
@@ -120,9 +118,9 @@ unfixable = ["F401", "RUF100", "RUF102"]
 ignore = [
     # E501 (line too long) -- ruff format handles wrapping; raw E501 is noisy.
     "E501",
-    # E731 (lambda assignment) -- common Kivy pattern (Clock.schedule_once).
+    # E731 (lambda assignment) -- a one-line callback handed on by name.
     "E731",
-    # B008 (function call in default arg) -- common Kivy idiom.
+    # B008 (function call in default arg) -- Qt's model overrides take `QModelIndex()`.
     "B008",
     # SIM108 (use ternary) -- often hurts readability for non-trivial branches.
     "SIM108",
@@ -133,22 +131,20 @@ ignore = [
     # would relocate or orphan. Comments are preserve-by-default; the
     # try/except form keeps them attached to the statement they explain.
     "SIM105",
-    # N802 (function lowercase) -- Kivy on_X / on_release / on_value handlers and on_*
-    # event names follow Kivy convention; SDK names (Pylon/IDS) use PascalCase too.
+    # N802 (function lowercase) -- Qt's event handlers and overrides carry Qt's
+    # camelCase names; SDK names (Pylon/IDS) use PascalCase too.
     "N802",
     # N803 (argument lowercase) -- some hardware register names are UPPER (HW spec).
     "N803",
-    # N806 (variable lowercase) -- same; HW register names + Kivy conventions.
+    # N806 (variable lowercase) -- same; HW register names.
     "N806",
-    # N815 (mixedCase classvar) -- Kivy property names follow Kivy convention.
+    # N815 (mixedCase classvar) -- Qt signals follow Qt's camelCase.
     "N815",
-    # A001 / A002 / A003 (builtin shadowing) -- A003 min/max are Kivy
-    # NumericProperty names that cannot be renamed; A001/A002 local sum /
-    # range / input / format / dir shadows are low-harm. Same class of
-    # convention exemption as N802 / N803 / N806 above.
+    # A001 / A002 (builtin shadowing) -- local sum / range / input / format /
+    # dir shadows are low-harm. Same class of convention exemption as
+    # N802 / N803 / N806 above.
     "A001",
     "A002",
-    "A003",
     # PTH (pathlib migration) -- enabled but non-blocking during audit waves; the
     # codebase has substantial os.path usage that migrates incrementally.
     # Specific PTH codes can be re-enabled per directory once migrated.
@@ -158,17 +154,6 @@ ignore = [
 # Per-file ignores -- carve out legitimate exceptions to specific rules.
 [tool.ruff.lint.per-file-ignores]
 "!src/_lumascope/drivers/**" = ["BLE"]
-"lumaviewpro.py" = [
-    # Kivy Config.set() must run before kivy import; the entire module
-    # body lives inside `if __name__ == "__main__":` so imports follow
-    # Config calls by design (Rule 36 config-must-run-first exception).
-    "E402",
-    # The Factory-import block exists solely so Kivy's Builder can resolve
-    # class names referenced from .kv files; ruff cannot see .kv consumers,
-    # so every one of those imports reads as unused. The in-file comment at
-    # the import block documents the grep-the-.kv-first removal rule.
-    "F401",
-]
 "src/_lumascope/drivers/sim_wire/mp/*.py" = [
     # These files run inside the simulator's MicroPython, whose oldest
     # runtime (1.19, the field firmware's) has no f-string conversion flags:

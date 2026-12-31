@@ -61,22 +61,3 @@ def test_the_package_s_import_refuses_an_older_python_before_anything_else_of_it
         'Supported versions: 3.12, 3.13',
         "['_lumascope.lib', '_lumascope.lib.python_floor']",
     ]
-
-
-def test_the_gui_entry_shows_the_floor_refusal_and_exits_1(tmp_path):
-    # A stand-in by design: tkinter is made unimportable in the child, as on a
-    # Python built without it, so no window opens on the host running the suite.
-    # The entry's folder goes first on the path, as `python lumaviewpro.py` puts it.
-    done = _child(
-        tmp_path,
-        'import runpy\n'
-        "sys.modules['tkinter'] = None\n"
-        f'sys.path.insert(0, {str(REPO)!r})\n'
-        f'sys.argv = [{str(REPO / "lumaviewpro.py")!r}]\n'
-        f'runpy.run_path({str(REPO / "lumaviewpro.py")!r}, run_name="__main__")\n',
-    )
-
-    assert done.returncode == 1
-    assert done.stderr.startswith('ERROR: LumaViewPro requires Python'), done.stderr
-    assert f'You are running Python {SHOWN_BELOW}.' in done.stderr
-    assert 'Traceback' not in done.stderr

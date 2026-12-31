@@ -7,11 +7,6 @@
 # The build file includes requirements.in and names PyInstaller.
 -r requirements-build.in
 
-# The Kivy window (lumaviewpro.py, ui/), which the developers still start and
-# the suite still tests. No user's install and no installer has it: the
-# product is the Qt window.
-Kivy>=2.3.1
-
 # The lock makes CI run what local verification ran; the development
 # environment is installed from requirements-dev.txt like CI's.
 pytest>=9.0.2
@@ -34,11 +29,9 @@ pytest-xdist>=3.9.0
 ruff==0.17.8
 
 # Static analysis used by tests/test_lumaviewpro_app_smoke.py to catch
-# undefined-name regressions in lumaviewpro.py — pre-2026-05-04 a
-# mechanical refactor (LVP-A-3 partial) deleted module-level globals
-# referenced inside App.build(). All 1713 tests passed but production
-# startup NameError'd. pyflakes catches this class of bug at static-
-# analysis speed (<100ms) without needing a Kivy headless harness.
+# undefined-name regressions in the window's start: a refactor once deleted
+# globals its start read, every test passed, and the shipped start raised
+# NameError. pyflakes finds that in the source, with no window opened.
 pyflakes>=3.4.0
 
 # Property-based testing for the video cadence selector and frame-budget

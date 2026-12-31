@@ -4,8 +4,7 @@
 
     python lumaviewpro_qt.py --simulate
 
-The host's launch duties, as ``lumaviewpro.py`` does them for the Kivy
-window: the checkout's own API first on the path, the camera SDKs preloaded
+The host's launch duties: the checkout's own API first on the path, the camera SDKs preloaded
 while the process is nearly empty, the program's logging started before
 anything can log, the single-instance lock taken before a window opens. The
 window itself is ``qt.host.QtHost``, whose bring-up reads the installation's
@@ -43,7 +42,7 @@ import qt  # noqa: F401
 # empty, before Qt's and numpy's libraries are loaded.
 # The first import of the API refuses a Python older than its floor and a
 # run whose packages are not as pinned; the startup window shows either and
-# exits, as Kivy's does, since PySide6 itself may be what cannot load; and
+# exits, since PySide6 itself may be what cannot load; and
 # anything else from the import goes up unchanged.
 try:
     from _lumascope.modules.app_environment import preload_camera_sdks
@@ -114,7 +113,7 @@ def _arguments(argv: list[str]):
         '--stats',
         help='write the live view figures here as JSON just before --quit-after closes it',
     )
-    # The --sim-* flags are the launch parse Kivy's launcher shares, taken
+    # The --sim-* flags have a launch parse of their own, taken
     # out of argv before the parser reads the rest.
     argv = list(argv)
     try:
@@ -258,8 +257,7 @@ def main(argv: list[str]) -> int:
         logger.warning(f'{unwatched}: not started: another copy is running')
         return 1
     if instance_lock is None:
-        # Kivy's refusal, in its window and words, so a second launch looks
-        # the same whichever window the first copy is.
+        # The startup window's refusal, in the lock's own words.
         from startup_window import show_refusal
 
         not_shown = show_refusal(lvp_lock.ALREADY_RUNNING_TITLE, lvp_lock.ALREADY_RUNNING)

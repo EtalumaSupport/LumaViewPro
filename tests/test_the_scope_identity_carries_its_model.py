@@ -180,24 +180,6 @@ class TestNothingReselectsARunningScope:
             ('src/_lumascope/modules/scope_session.py', 'ScopeSession.select_model'),
         }
 
-    def test_the_model_label_shows_the_running_model_not_the_selection(self):
-        import ast
-
-        from tests.ast_seams import find_def
-
-        fn = find_def(
-            'ui/microscope_settings.py',
-            'set_ui_features_for_scope',
-            class_name='MicroscopeSettings',
-        )
-        assert fn is not None
-        keys = {
-            node.slice.value
-            for node in ast.walk(fn)
-            if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant)
-        }
-        assert 'microscope' not in keys
-
 
 @pytest.mark.parametrize('sim_session', [{'microscope': 'Lumi'}], indirect=True)
 def test_a_lumi_offers_darkfield_and_lights_its_led(sim_session):

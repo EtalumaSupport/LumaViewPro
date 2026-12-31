@@ -13,7 +13,6 @@ The banner binds the Session's live work as of the last edge
 
 from __future__ import annotations
 
-import pathlib
 import threading
 
 import pytest
@@ -74,11 +73,3 @@ def test_no_other_holder_shows_it(session, kind):
         assert _a_home_is_named(session) is False
     finally:
         held.release()
-
-
-def test_the_banner_binds_the_home_in_the_live_work():
-    kv = (pathlib.Path(__file__).resolve().parent.parent / 'ui' / 'lumaviewpro.kv').read_text()
-    banner = kv[kv.index('HomingBanner:') :]
-    banner = banner[: banner.index('pos_hint')]
-    assert 'active: app.live_work.has(live_work.WorkKind.HOME)' in banner
-    assert '#:import live_work _lumascope.modules.live_work' in kv

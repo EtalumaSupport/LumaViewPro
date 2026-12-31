@@ -42,9 +42,6 @@ from tests.protocol_fixtures import protocol_of
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 MOTION_SRC = REPO / 'src/_lumascope/modules' / 'lumascope_api' / 'motion.py'
-VERTCTRL_SRC = REPO / 'ui' / 'vertical_control.py'
-UIHELPERS_SRC = REPO / 'ui' / 'ui_helpers.py'
-STEPNAV_SRC = REPO / 'ui' / 'step_navigation.py'
 
 
 def _module_tree(path: pathlib.Path) -> ast.Module:

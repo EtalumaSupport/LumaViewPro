@@ -34,7 +34,6 @@ _FILE_READERS = {
     ('src/_lumascope/drivers/libusb_windows/__init__.py', 'library_path'),
     # Each entry puts its own checkout's src/ first, before any import could
     # reach an owner, so it reads its own path.
-    ('lumaviewpro.py', '<module>'),
     ('lumaviewpro_qt.py', '<module>'),
 }
 _EXECUTABLE_FOLDER_READERS = {

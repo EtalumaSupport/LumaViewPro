@@ -5,7 +5,7 @@
 hints a window shows: a channel's Sum or the camera's binning in an 8-bit
 mode, whose extra range a save cuts back to 8 bits, and a JPG output in a
 mode that keeps more than 8 bits. Each is read from the store and the
-camera's held binning, so every window, Kivy, Qt or a customer's, shows the
+camera's held binning, so every window, LumaViewPro's or a customer's, shows the
 same hints; none computes its own from what it displays.
 
 Driven through the real setters on the simulated session.

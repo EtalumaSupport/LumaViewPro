@@ -131,7 +131,7 @@ def sample_points(since, until, every_days, branch):
 # built from the folder, so a folder that moves keeps its columns' names and
 # a series spanning the move stays one series.
 SIZE_FOLDERS = (
-    ('ui', 'ui_files', 'ui_lines'),
+    ('qt', 'ui_files', 'ui_lines'),
     ('src/_lumascope/modules', 'modules_files', 'modules_lines'),
     ('tests', 'tests_files', 'tests_lines'),
 )

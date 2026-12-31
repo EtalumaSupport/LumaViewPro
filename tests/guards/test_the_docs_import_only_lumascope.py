@@ -120,7 +120,7 @@ def test_the_docs_import_only_lumascope():
 
 def test_a_planted_private_import_is_reported_and_the_public_one_is_not():
     heads = checkout_heads()
-    assert {'_lumascope', 'lumascope', 'tests', 'ui', 'tools'} <= heads, sorted(heads)
+    assert {'_lumascope', 'lumascope', 'tests', 'qt', 'tools'} <= heads, sorted(heads)
     planted = (
         'from __future__ import annotations\n'
         'import os\n'

@@ -66,7 +66,7 @@ def body(s):
     )
 
     # --- no clock of its own: the GUI's 15 s stuck-AF timer is gone, and
-    #     nothing under src/_lumascope/modules/ or ui/ carries one. Every wait inside a
+    #     nothing under src/_lumascope/modules/ or qt/ carries one. Every wait inside a
     #     sweep is a move the motion monitor judges or a bounded capture.
     #     Source only: a stale __pycache__ entry compiled from the file that
     #     carried the timer still holds its name (a 3.12 .pyc beside the 3.13
@@ -80,13 +80,13 @@ def body(s):
             '--include=*.py',
             'AF_SAFETY_TIMEOUT_S',
             str(REPO / 'src/_lumascope/modules'),
-            str(REPO / 'ui'),
+            str(REPO / 'qt'),
         ],
         capture_output=True,
         text=True,
     ).stdout.split()
     check(
-        'no stuck-AF timer under src/_lumascope/modules/ or ui/: a sweep has no clock of its own',
+        'no stuck-AF timer under src/_lumascope/modules/ or qt/: a sweep has no clock of its own',
         not hits,
         f'hits: {hits}',
     )

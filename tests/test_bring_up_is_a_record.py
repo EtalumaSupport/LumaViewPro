@@ -906,11 +906,6 @@ class TestTheSettingsFileSetAside:
         assert refused.value.reason == 'scope_not_composed'
 
     def test_the_host_s_question_reads_the_reason_from_the_record(self):
-        fn = find_def('lumaviewpro.py', '_ask_about_rejected_settings', class_name='LumaViewProApp')
-        source = ast.unparse(fn)
-        assert 'set_aside = ctx.session.bring_up_record.settings_set_aside' in source
-        assert 'reason = set_aside.message' in source
-
         fn = find_def('qt/host.py', '_ask_about_rejected_settings', class_name='QtHost')
         source = ast.unparse(fn)
         assert 'set_aside = session.bring_up_record.settings_set_aside' in source
@@ -927,8 +922,6 @@ class TestAFailedStartIsRecordedOnce:
             find_def(
                 'src/_lumascope/modules/scope_session.py', 'start_window_bring_up', 'ScopeSession'
             ),
-            find_def('lumaviewpro.py', '_start_bring_up', class_name='LumaViewProApp'),
-            find_def('lumaviewpro.py', '_hand_over', class_name='LumaViewProApp'),
             find_def('qt/host.py', '_start_bring_up', class_name='QtHost'),
             find_def('qt/host.py', '_hand_over', class_name='QtHost'),
         ]
@@ -958,7 +951,6 @@ class TestAFailedStartIsRecordedOnce:
 
     def test_no_hardware_is_the_api_s_notice_not_a_popup_the_host_opens(self):
         for path, class_name, name in (
-            ('lumaviewpro.py', 'LumaViewProApp', '_fit'),
             ('qt/host.py', 'QtHost', '_fit'),
             ('qt/host.py', 'QtHost', '_window_built'),
             ('qt/host.py', 'QtHost', '_startup_motion_settled'),

@@ -8,15 +8,14 @@ the path and its own ``src`` is the API every target imports:
 
 Targets:
 
-- ``kivy``: the installation's ``lumaviewpro.py``, run as ``__main__``.
 - ``qt``: the installation's ``lumaviewpro_qt.py``, run as ``__main__``.
 - ``headless``: a session with no window (simulated when ``--simulate``
   follows ``--``): created, started, the shown channel lit, metrics on, the
   same as a GUI host but nothing drawn.
 - ``bare``: the probe alone, for the OS's own timer slack.
 
-The host's flags follow ``--`` and are the host's own (the Kivy host's walk
-lights the channel and quits; the Qt host's ``--light --quit-after``).
+The host's flags follow ``--`` and are the host's own (the Qt
+host's ``--light --quit-after``).
 """
 
 from __future__ import annotations
@@ -35,7 +34,7 @@ def _arguments(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
         (argv[: argv.index('--')], argv[argv.index('--') + 1 :]) if '--' in argv else (argv, [])
     )
     parser = argparse.ArgumentParser(prog='qt.bench.run_target')
-    parser.add_argument('--target', required=True, choices=('kivy', 'qt', 'headless', 'bare'))
+    parser.add_argument('--target', required=True, choices=('qt', 'headless', 'bare'))
     parser.add_argument('--seconds', type=float, default=60.0)
     parser.add_argument('--out', required=True)
     parser.add_argument(
@@ -95,7 +94,7 @@ def main(argv: list[str]) -> None:
     elif arguments.target == 'headless':
         _headless(probe, arguments.seconds, simulate='--simulate' in host_flags)
     else:
-        script = ROOT / ('lumaviewpro.py' if arguments.target == 'kivy' else 'lumaviewpro_qt.py')
+        script = ROOT / 'lumaviewpro_qt.py'
         sys.argv = [str(script), *host_flags]
         runpy.run_path(str(script), run_name='__main__')
 

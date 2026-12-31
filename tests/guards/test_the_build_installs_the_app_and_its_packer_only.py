@@ -37,12 +37,11 @@ def test_the_build_file_adds_exactly_the_packer_to_the_app():
     assert added == PACKER
 
 
-def test_no_users_install_and_no_build_has_kivy():
+def test_no_install_has_kivy():
     # The locks, so a package that brings Kivy with it is seen too.
-    for name in ('requirements.txt', 'requirements-build.txt'):
+    for name in ('requirements.txt', 'requirements-build.txt', 'requirements-dev.txt'):
         kivy = {pinned for pinned in _requirements(name) if 'kivy' in pinned.name.lower()}
         assert not kivy, f'{name}: {kivy}'
-    assert 'kivy' in {pinned.name.lower() for pinned in _requirements('requirements-dev.txt')}
 
 
 def test_no_other_hand_written_requirements_file_names_the_packer():

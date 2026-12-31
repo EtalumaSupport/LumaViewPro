@@ -13,7 +13,6 @@ thread runs again.
 from __future__ import annotations
 
 import ctypes
-import datetime
 import logging
 import sys
 import threading
@@ -25,7 +24,7 @@ import _lumascope.modules.metrics_logger as metrics_logger_module
 from _lumascope.modules.scheduler import ThreadingTimerScheduler
 from _lumascope.modules.ui_queue import UiDispatcher, ui_backlog
 from _lumascope.modules.scope_session import ScopeSession
-from tests.log_capture import messages, records_of
+from tests.log_capture import records_of
 
 
 def _said(caplog, level) -> list[str]:
@@ -121,68 +120,6 @@ def test_a_failing_queue_snapshot_reaches_the_scheduler(sim_session, monkeypatch
     monkeypatch.setattr(sim_session.executor_bundle, 'snapshot', broken)
     with pytest.raises(RuntimeError, match='snapshot broke'):
         sim_session.metrics_logger.tick_executor_watchdog()
-
-
-@pytest.fixture
-def frame_started_before_the_line(monkeypatch):
-    """The reporter's module, under a Clock whose frame started 0.3 s before the line is written."""
-    import ui.ui_helpers as ui_helpers
-
-    # a stand-in by design: Kivy never runs in the test process
-    # (conftest install_mock_deps); the reporter reads only the Clock's now
-    # and its frame's start, and this one puts them 0.3 s apart.
-    monkeypatch.setattr(
-        ui_helpers, 'Clock', types.SimpleNamespace(time=lambda: 100.0, get_time=lambda: 99.7)
-    )
-    return ui_helpers
-
-
-def test_a_hold_shorter_than_the_watch_sees_is_said_by_the_clock_once_it_runs(
-    frame_started_before_the_line, caplog
-):
-    """The Clock's gap past a second is said once; a gap within its tick says nothing.
-
-    The probe above needs a hold of a tick or more (a minute) to see one; a
-    field bundle's 9-10 s protocol loads froze the GUI and no line said so.
-    """
-    ui_helpers = frame_started_before_the_line
-    caplog.set_level(logging.WARNING)
-    ui_helpers.report_ui_thread_hold(ui_helpers.UI_HOLD_TICK_S)
-    assert messages(records_of(caplog, ui_helpers)) == []
-
-    ui_helpers.report_ui_thread_hold(9.04)
-
-    said = messages(records_of(caplog, ui_helpers))
-    assert len(said) == 1 and said[0].startswith('[UI        ] The UI thread was held 9.0 s, '), (
-        said
-    )
-
-
-def test_a_hold_names_its_window_ending_when_its_frame_started_not_at_the_line(
-    frame_started_before_the_line, caplog
-):
-    """A hold ends at its frame's start, which can be well before the line is written.
-
-    A field bundle's two held windows, read back from their lines' stamps,
-    seemed to overlap: the frame between them ran 1.65 s of other callbacks
-    before the reporter wrote its line. The line states its window, so a
-    reader never derives it from the stamp.
-    """
-    ui_helpers = frame_started_before_the_line
-    caplog.set_level(logging.WARNING)
-
-    ui_helpers.report_ui_thread_hold(9.04)
-
-    (record,) = records_of(caplog, ui_helpers)
-    began, ended = (
-        datetime.datetime.combine(
-            datetime.date.fromtimestamp(record.created), datetime.time.fromisoformat(clock_time)
-        )
-        for clock_time in record.getMessage().rsplit(', ', 1)[1].split(' - ')
-    )
-    stamped = datetime.datetime.fromtimestamp(record.created)
-    assert 0.29 <= (stamped - ended).total_seconds() < 0.35, (ended, stamped)
-    assert abs((ended - began).total_seconds() - 9.04) < 0.002, (began, ended)
 
 
 class _Monotonic:
@@ -289,30 +226,3 @@ def test_a_probe_waiting_through_a_stop_is_not_a_hold_and_one_after_it_is(
     watch.tick_ui_watch()
     holds = [line for line in _said(caplog, logging.WARNING) if 'UI thread has run nothing' in line]
     assert len(holds) == 1 and 'for at least 60 s' in holds[0], holds
-
-
-def test_the_gui_gives_the_ui_thread_only_the_part_of_its_window_the_process_ran(
-    sim_session, monotonic, frame_started_before_the_line, monkeypatch, caplog
-):
-    """A window the process did not run says nothing; a hold beside a stop is the hold alone."""
-    import _lumascope.modules.app_context as app_context
-
-    ui_helpers = frame_started_before_the_line
-    # The reporter's clock is the one the test moves, as the watch's is.
-    monkeypatch.setattr(ui_helpers, 'time', metrics_logger_module.time)
-    monkeypatch.setattr(app_context, 'ctx', app_context.AppContext.over_session(sim_session))
-    caplog.set_level(logging.WARNING)
-    watch = sim_session.metrics_logger
-    _beat(watch, monotonic, 1001.0)
-    monotonic.now += 3448.7
-    _beat(watch, monotonic, monotonic.now + 0.3)
-
-    ui_helpers.report_ui_thread_hold(3448.7 + 0.3)
-    assert messages(records_of(caplog, ui_helpers)) == []
-
-    _beat(watch, monotonic, monotonic.now + 5.0)
-    ui_helpers.report_ui_thread_hold(3448.7 + 5.0 + 0.3)
-    said = messages(records_of(caplog, ui_helpers))
-    assert len(said) == 1, said
-    assert said[0].startswith('[UI        ] The UI thread was held 5.'), said
-    assert said[0].endswith('; for 3448.7 s of it no LVP thread ran'), said

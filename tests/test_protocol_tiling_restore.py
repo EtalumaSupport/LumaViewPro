@@ -23,25 +23,16 @@ Fix
   (tests/test_a_tile_grid_is_the_protocols_to_refuse.py), directing the
   user to reload the untiled base first.
 
-These tests pin (a) the inference workhorse the restore relies on, and
-(b) that the wiring is present in the load method (source-inspection,
-since the Kivy/ctx-bound widget is not live-instantiable here -- the
-same convention as the other test_protocol_settings_*.py files).
+These tests pin the inference workhorse the restore relies on.
 """
 
 from __future__ import annotations
 
-import ast
 import json
-import pathlib
 
 from _lumascope.modules.common_utils import build_step_name, parse_legacy_step_name
 from _lumascope.modules.tiling_config import TilingGrids, _row_label, _split_row_col
 from tests.installation_fixtures import shipped_grids
-
-
-REPO = pathlib.Path(__file__).resolve().parent.parent
-PROTOCOL_SETTINGS_SRC = REPO / 'ui' / 'protocol_settings.py'
 
 
 # --- (a) the inference workhorse the restore relies on ---
@@ -84,41 +75,6 @@ def test_untiled_protocol_falls_back_to_no_tiling():
 
 
 # --- (b) the wiring is present in the load method ---
-
-
-def _method(name: str) -> ast.FunctionDef:
-    tree = ast.parse(PROTOCOL_SETTINGS_SRC.read_text())
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef) and node.name == 'ProtocolSettings':
-            for child in node.body:
-                if isinstance(child, ast.FunctionDef) and child.name == name:
-                    return child
-    raise AssertionError(f'ProtocolSettings.{name} not found')
-
-
-def _calls(method: ast.FunctionDef, attr: str) -> bool:
-    return any(
-        isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == attr
-        for n in ast.walk(method)
-    )
-
-
-def _reads(method: ast.FunctionDef, attr: str) -> bool:
-    return any(isinstance(n, ast.Attribute) and n.attr == attr for n in ast.walk(method))
-
-
-def test_load_protocol_restores_tiling_spinner():
-    # The panel shows the protocol's answer and works nothing out itself.
-    load = _method('_adopt_protocol')
-    assert _reads(load, 'tiling'), (
-        'the adoption must set the spinner from Protocol.tiling so it '
-        'reflects an already-tiled protocol.'
-    )
-    assert not _calls(load, 'determine_tiling_label_from_tiles')
-    src = ast.get_source_segment(PROTOCOL_SETTINGS_SRC.read_text(), load)
-    assert 'tiling_size_spinner' in src, (
-        'the adoption must set the tiling_size_spinner from the inferred label.'
-    )
 
 
 # --- (c) row labels stay alphabetic past 26 rows so large mosaics round-trip ---

@@ -35,31 +35,10 @@ Test approach
 -------------
 resolve_step_rename is a pure support function (raw text; no Kivy /
 ctx), so its behavior is exercised directly at
-runtime. The two call sites stay Kivy-bound, so AST locks assert both
-route through the helper and that modify_step_ex's None-guard still
-precedes the Protocol.modify_step call.
+runtime. The call sites named above were the Kivy window's.
 """
 
 from __future__ import annotations
-
-import ast
-import pathlib
-
-
-REPO = pathlib.Path(__file__).resolve().parent.parent
-PROTOCOL_SETTINGS_SRC = REPO / 'ui' / 'protocol_settings.py'
-
-
-def _method_node(class_name: str, method_name: str) -> ast.FunctionDef:
-    """Return the AST node for ClassName.method_name."""
-    source = PROTOCOL_SETTINGS_SRC.read_text()
-    tree = ast.parse(source)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef) and node.name == class_name:
-            for child in node.body:
-                if isinstance(child, ast.FunctionDef) and child.name == method_name:
-                    return child
-    raise AssertionError(f'{class_name}.{method_name} not found in source')
 
 
 class TestResolveStepRename:
@@ -85,71 +64,3 @@ class TestResolveStepRename:
         # Not blank, so not "keep the name": the protocol refuses it, and
         # the person who typed it is told why.
         assert self._resolve('!!!') == '!!!'
-
-
-class TestRenamePathsRouteThroughHelper:
-    """Source-level lock: both persist paths use resolve_step_rename so the
-    blank-field policy cannot diverge between them."""
-
-    def test_step_name_validation_uses_helper_with_none_guard(self):
-        method = _method_node('ProtocolSettings', 'step_name_validation')
-        body_src = ast.unparse(method)
-        assert 'resolve_step_rename' in body_src, (
-            'step_name_validation must route the field text through '
-            'resolve_step_rename so a blank field does not clobber the '
-            'auto-assigned step name.'
-        )
-        assert 'is None' in body_src, (
-            'step_name_validation must guard the resolve_step_rename result '
-            'against None (blank field = no rename) before renaming.'
-        )
-
-    def test_modify_step_ex_uses_helper_with_none_guard(self):
-        method = _method_node('ProtocolSettings', 'modify_step_ex')
-        body_src = ast.unparse(method)
-        assert 'resolve_step_rename' in body_src, (
-            'modify_step_ex must route the field text through '
-            'resolve_step_rename so its blank-field handling matches '
-            'step_name_validation.'
-        )
-
-    def test_modify_step_ex_resolved_rename_flows_to_label_kwarg(self):
-        """The blank-field policy now lives in Protocol.modify_step itself:
-        label=None means "keep the existing label and auto/user flag". The
-        UI's job is to pass the resolve_step_rename result -- None included
-        -- straight through as the label kwarg, so a blank field can never
-        clobber the step's name."""
-        method = _method_node('ProtocolSettings', 'modify_step_ex')
-        resolved_var = None
-        for node in ast.walk(method):
-            if (
-                isinstance(node, ast.Assign)
-                and isinstance(node.value, ast.Call)
-                and isinstance(node.value.func, ast.Attribute)
-                and node.value.func.attr == 'resolve_step_rename'
-                and isinstance(node.targets[0], ast.Name)
-            ):
-                resolved_var = node.targets[0].id
-        assert resolved_var is not None, (
-            'modify_step_ex must assign the resolve_step_rename result to a variable'
-        )
-
-        label_kwarg = None
-        for node in ast.walk(method):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr == 'update_step'
-                and isinstance(node.func.value, ast.Attribute)
-                and node.func.value.attr == 'session'
-            ):
-                for kw in node.keywords:
-                    if kw.arg == 'label':
-                        label_kwarg = kw.value
-        assert label_kwarg is not None, (
-            'ctx.session.update_step(...) must receive the rename via label='
-        )
-        assert isinstance(label_kwarg, ast.Name) and label_kwarg.id == resolved_var, (
-            'the label kwarg must be the unmodified resolve_step_rename '
-            'result (None = blank field = keep the existing label)'
-        )

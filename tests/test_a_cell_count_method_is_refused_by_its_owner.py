@@ -135,18 +135,3 @@ def test_a_change_is_a_new_method_and_is_refused_the_same():
         dataclasses.replace(method, pixels_per_um=-1.0)
     assert refused.value.reason == 'method_invalid'
     assert method.pixels_per_um is None
-
-
-def test_the_panels_apply_to_preview_is_reported_through_the_boundary(monkeypatch):
-    from types import SimpleNamespace
-
-    import ui.post_processing as panel_module
-
-    calls = []
-    monkeypatch.setattr(
-        panel_module, 'run_reported', lambda call, redraw, label: calls.append((call, label))
-    )
-    regenerate = object()
-    panel = SimpleNamespace(_regenerate_image_preview=regenerate)
-    panel_module.CellCountControls.apply_method_to_preview_image(panel)
-    assert calls == [(regenerate, 'APPLY_METHOD_TO_PREVIEW')]

@@ -14,43 +14,10 @@ is locked by parsing the source. The settings default is checked directly.
 
 from __future__ import annotations
 
-import ast
 import json
 import pathlib
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-SRC_PATH = REPO / 'ui' / 'scope_display.py'
-
-
-def _src() -> str:
-    return SRC_PATH.read_text()
-
-
-def _find_func(name):
-    for node in ast.walk(ast.parse(_src())):
-        if isinstance(node, ast.FunctionDef) and node.name == name:
-            return node
-    return None
-
-
-def test_focus_score_enabled_predicate_exists():
-    assert _find_func('_focus_score_enabled') is not None
-
-
-def test_predicate_indexes_the_live_setting():
-    fn = _find_func('_focus_score_enabled')
-    body = ast.get_source_segment(_src(), fn)
-    # Indexes the live settings dict, which carries every shipped key.
-    assert "ctx.settings['focus_score_enabled']" in body
-
-
-def test_focus_function_gated_by_the_toggle():
-    # The score is asked of the API only while the setting shows it; when off
-    # the label shows 'off'.
-    src = _src()
-    assert 'score_shown = self._focus_score_enabled(ctx)' in src
-    assert 'imaging.frame_measures(focus_score=score_shown)' in src
-    assert "af_score = 'off'" in src
 
 
 def test_setting_seeded_in_defaults():

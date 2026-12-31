@@ -24,8 +24,6 @@ _DRAWER_MODULES = (
     'qt/panels/illumination.py',
     'qt/panels/illumination_histogram.py',
     'qt/panels/illumination_rows.py',
-    'ui/image_settings.py',
-    'ui/shader.py',
 )
 
 
@@ -52,9 +50,6 @@ def _keys_named_in_kv(keys: set[str], kv: str) -> set[str]:
 def _named() -> dict[str, set[str]]:
     keys = _catalogue_keys()
     found = {path: _keys_named_in_python(keys, parse_module(path)) for path in _DRAWER_MODULES}
-    found['ui/lumaviewpro.kv'] = _keys_named_in_kv(
-        keys, (REPO_ROOT / 'ui' / 'lumaviewpro.kv').read_text()
-    )
     return {path: names for path, names in found.items() if names}
 
 

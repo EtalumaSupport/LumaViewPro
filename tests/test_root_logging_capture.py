@@ -66,40 +66,6 @@ class TestConsoleGuardedOnStderr:
         assert 'logging.StreamHandler(sys.__stderr__)' in _SRC
 
 
-# A process that loads Kivy before it starts its logging, as the walk harness does,
-# with debug on: Kivy has replaced sys.stderr by the time the console is made.
-_KIVY_FIRST = r"""
-import os, sys
-os.environ['KIVY_NO_ARGS'] = '1'
-os.environ['KIVY_NO_CONSOLELOG'] = '1'
-import kivy.logger
-import _lumascope.modules.settings_init as settings_init
-settings_init.load_debug_setting = lambda directory: True
-from _lumascope.lvp_logger import logger, start_program_logging
-start_program_logging()
-logger.info('a line logged after Kivy loaded')
-print('LOGGED')
-"""
-
-
-def test_a_debug_console_made_after_kivy_loaded_logs_without_looping(tmp_path):
-    folder = linked_checkout(tmp_path)
-    script = tmp_path / 'kivy_first.py'
-    script.write_text(_KIVY_FIRST)
-
-    ran = subprocess.run(
-        [sys.executable, str(script)],
-        cwd=str(folder),
-        env=launched_from(folder),
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-
-    assert 'LOGGED' in ran.stdout, ran.stderr[-2000:]
-    assert 'a line logged after Kivy loaded' in ran.stderr
-
-
 # The drivers and src/_lumascope/lib/ take their loggers from src/_lumascope/lib/log_helpers, never from
 # lvp_logger; the real lvp_logger's start configures those same objects by name.
 _A_DRIVERS_LINES = r"""

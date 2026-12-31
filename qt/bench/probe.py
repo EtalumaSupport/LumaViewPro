@@ -31,8 +31,7 @@ The figures:
   buffer swap puts a live frame on the screen that was not there at the
   previous swap, the swap is counted and its latency is the session's steady
   clock at the swap's return minus that frame's ``arrived_ns``. The display
-  adapters (``_attach_qt``, ``_attach_kivy``) know which frame each window
-  drew.
+  adapter (``_attach_qt``) knows which frame the window drew.
 - Input latency: a thread posts a callback through ``ui_queue.schedule_ui``
   every ``INPUT_POST_INTERVAL_S``, the path every API event takes to the UI
   thread, and records the time from the post to the callback's start.
@@ -265,7 +264,7 @@ class Probe:
         """
         if motion.exception() is not None:
             return
-        if self.target in ('qt', 'kivy'):
+        if self.target == 'qt':
             sys.modules['_lumascope.modules.ui_queue'].schedule_ui(
                 lambda dt: self._started(session)
             )
@@ -278,14 +277,12 @@ class Probe:
         display = self._display
         if self.target == 'qt':
             self._attach_qt(session, display)
-        elif self.target == 'kivy':
-            self._attach_kivy(session, display)
         self._open_window_after(SETTLE_S)
 
     def _open_window_after(self, delay: float) -> None:
         def run():
             time.sleep(delay)
-            if self.target in ('qt', 'kivy'):
+            if self.target == 'qt':
                 sys.modules['_lumascope.modules.ui_queue'].schedule_ui(
                     lambda dt: self._note_sizes()
                 )
@@ -356,61 +353,21 @@ class Probe:
             display.set_frozen(True)
             self._notes['live_view_frames'] = 'off'
         if self.maximize:
-            # The Kivy window opens full screen; a maximized Qt window draws
-            # a comparable area.
             display.window().showMaximized()
-
-    def _attach_kivy(self, session, display) -> None:
-        """Count the Kivy window's flips that show a new live texture.
-
-        The live texture is set on the UI thread by ``create_and_set_texture``;
-        the frame it shows is the display thread's last pickup, recorded just
-        before the post (``ScopeDisplay._note_pickup``). The window's ``flip``
-        is the SDL buffer swap; the wrapper measures at its return. Read
-        through ``sys.modules``: the Kivy process has loaded these, and this
-        module imports no toolkit.
-        """
-        window = sys.modules['kivy.core.window'].Window
-        pending = [None]
-        set_texture = display.create_and_set_texture
-
-        def create_and_set_texture(image_bytes, shape, generation=0, *, held):
-            shown = display.frames_shown
-            set_texture(image_bytes, shape, generation, held=held)
-            if held is None and display.frames_shown != shown and display._last_pickup is not None:
-                pending[0] = display._last_pickup[0]
-
-        flip = window.flip
-
-        def flipped():
-            flip()
-            arrived, pending[0] = pending[0], None
-            if arrived is not None:
-                self._shown(arrived, session.host_steady_ns())
-
-        display.create_and_set_texture = create_and_set_texture
-        window.flip = flipped
-        self._notes['display'] = 'kivy ScopeDisplay, swap = Window.flip (SDL_GL_SwapWindow)'
-        self._notes['kivy_maxfps'] = sys.modules['kivy.clock'].Clock._max_fps
 
     def _note_sizes(self) -> None:
         """The window's and the live image's size in device pixels; on the UI thread."""
         display = self._display
-        if self.target == 'qt':
-            window = display.window()
-            ratio = display.devicePixelRatioF()
-            self._notes['window_px'] = [
-                round(window.width() * ratio),
-                round(window.height() * ratio),
-            ]
-            self._notes['live_image_px'] = [
-                round(display.width() * ratio),
-                round(display.height() * ratio),
-            ]
-        else:
-            window = sys.modules['kivy.core.window'].Window
-            self._notes['window_px'] = [int(v) for v in window.size]
-            self._notes['live_image_px'] = [int(v) for v in display.size]
+        window = display.window()
+        ratio = display.devicePixelRatioF()
+        self._notes['window_px'] = [
+            round(window.width() * ratio),
+            round(window.height() * ratio),
+        ]
+        self._notes['live_image_px'] = [
+            round(display.width() * ratio),
+            round(display.height() * ratio),
+        ]
 
     # ---- the threads ----
 
@@ -450,11 +407,6 @@ class Probe:
     def _first_frame_drawn(self) -> bool:
         if self.target == 'qt':
             return any(view.stats().frames_drawn > 0 for view in self._live_views)
-        if self.target == 'kivy':
-            context = sys.modules.get('_lumascope.modules.app_context')
-            ctx = getattr(context, 'ctx', None)
-            display = getattr(ctx, 'scope_display', None)
-            return getattr(display, 'frames_shown', 0) > 0
         return False
 
     def _input_loop(self) -> None:
@@ -517,9 +469,7 @@ class Probe:
                 for limit in (1, 2, 5, 10, 20, 50)
             },
             'camera_fps': round(len(self._arrival_ns) / seconds, 2),
-            'display_fps': round(len(swaps) / seconds, 2)
-            if self.target in ('qt', 'kivy')
-            else None,
+            'display_fps': round(len(swaps) / seconds, 2) if self.target == 'qt' else None,
             'frames_heard': len(self._arrival_ns),
             'frames_shown': len(swaps),
             'frame_to_screen_ms': _percentiles(self._latency_ms),

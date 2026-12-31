@@ -3,12 +3,12 @@
 The IDS image-processing DLL initializes reliably only in a near-empty
 process: on-machine loader probes passed in every import order and
 environment variant in bare processes, while every in-app import (after
-pylon/Kivy/numpy/cv2 were resident) failed its DLL initialization routine.
+pylon/numpy/cv2 were resident) failed its DLL initialization routine.
 The defense is structural ordering: the IDS stack is imported at the
 earliest point of startup, before any heavy import, and always
 ipl-package-first (its __init__ registers the DLL directory the other
 pieces resolve against). These scans keep that ordering from silently
-regressing; the app modules import Kivy/hardware SDKs, so source-level
+regressing; the app modules import PySide6 and hardware SDKs, so source-level
 assertions are the testable surface.
 """
 
@@ -20,7 +20,6 @@ import re
 import sys
 import types
 
-import pytest
 
 from _lumascope.modules import app_environment
 
@@ -52,14 +51,14 @@ def test_preload_exists_and_stages_are_ipl_first():
     assert ipl.start() < core.start(), 'preload must import ids_peak_ipl before the core binding'
 
 
-@pytest.mark.parametrize('entry', ['lumaviewpro.py', 'lumaviewpro_qt.py'])
-def test_startup_preloads_before_any_heavy_import(entry):
+def test_startup_preloads_before_any_heavy_import():
+    entry = 'lumaviewpro_qt.py'
     source = _read(entry)
     call = source.find('\npreload_camera_sdks()')
     # A heavy library, or a module of the Qt window, which imports PySide6.
     # The window's package itself loads nothing: it says how PySide6 will.
     heavy = re.search(
-        r'^\s*(?:import|from) (?:matplotlib|numpy|cv2|kivy|PySide6|qt\.\w+)\b', source, re.MULTILINE
+        r'^\s*(?:import|from) (?:matplotlib|numpy|cv2|PySide6|qt\.\w+)\b', source, re.MULTILINE
     )
     assert call != -1, f'{entry} must invoke the camera-SDK preload'
     assert heavy is not None

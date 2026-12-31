@@ -228,7 +228,6 @@ def test_each_lvp_host_asks_for_its_plugins_at_its_bring_up():
     on is the engineering plugin, which no test environment installs.
     """
     hosts = {
-        'lumaviewpro.py': 'ScopeSession.start_window_bring_up',
         'qt/host.py': 'ScopeSession.start_window_bring_up',
         'src/_lumascope/rest/headless.py': 'ScopeSession.create',
     }

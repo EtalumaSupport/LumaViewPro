@@ -15,7 +15,6 @@ way and for the same reason as ``Protocol.from_config`` refuses it.
 
 from __future__ import annotations
 
-import ast
 from unittest.mock import patch
 
 import pandas as pd
@@ -25,7 +24,6 @@ from _lumascope.modules.coord_transformations import AxisLimits, CoordinateTrans
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.objectives_loader import ObjectiveLoader
-from tests.ast_seams import find_def
 from tests.test_step_label_ssot import _build_protocol, _labeled_step
 from tests.test_zstack_group_identity import _WIDE_XY
 
@@ -136,26 +134,3 @@ def test_a_stack_with_no_extent_is_refused(range_um, step_um):
     )
 
     assert refusal.reason == 'zstack_not_configured'
-
-
-def test_the_panel_decides_nothing_about_a_stack():
-    # The button hands the press to the one reporter; neither it nor the body
-    # it runs checks the values, catches what the protocol raises, or writes
-    # its own popup.
-    for name in ('apply_zstacking', '_apply_zstacking'):
-        node = find_def('ui/protocol_settings.py', name, class_name='ProtocolSettings')
-        assert node is not None, name
-        names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
-        assert 'show_notification_popup' not in names, name
-        assert not any(isinstance(n, (ast.Try, ast.If, ast.Compare)) for n in ast.walk(node)), name
-    button = find_def('ui/protocol_settings.py', 'apply_zstacking', class_name='ProtocolSettings')
-    assert any(
-        isinstance(n, ast.Call) and getattr(n.func, 'id', None) == 'run_reported'
-        for n in ast.walk(button)
-    )
-
-
-def test_the_panel_shows_no_count_of_its_own_for_a_grid():
-    node = find_def('ui/protocol_settings.py', '_apply_tiling', class_name='ProtocolSettings')
-    names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
-    assert 'show_notification_popup' not in names

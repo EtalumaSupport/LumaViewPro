@@ -17,7 +17,7 @@ member that waits, such as ``go_to_step``, is submitted off the lane.
 The scan finds every call in the GUI of a waited move member on an
 expression that names the motion API (``motion.move_xy(...)``,
 ``ctx.scope.motion.move_z_by(...)``). The gesture wrappers
-(``ui/ui_helpers.py``, ``qt/gestures.py``) are plain functions, called by
+(``qt/gestures.py``) are plain functions, called by
 their own or their module's name, and are not matched.
 """
 
@@ -81,8 +81,6 @@ def test_the_scan_sees_the_gesture_moves_it_was_written_for():
             ):
                 started.append(rel)
     assert {
-        'ui/scope_display.py',
-        'ui/ui_helpers.py',
         'qt/live_view.py',
         'qt/gestures.py',
         'qt/panels/motion.py',

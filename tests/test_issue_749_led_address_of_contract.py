@@ -16,7 +16,7 @@ named-colour / idempotent-off seam behavior through the real illumination
 API, the dark-floor drivability predicate driven through the real
 ProtocolImageWriter.capture(), the consecutive-failure abort wording, the
 task-failure notification wording, and source pins on the two composite
-capture sites (whose worker is not driveable under the mocked-kivy test
+capture sites (whose worker is not driveable in the test
 environment -- the pins are seam guards, not behavioral tests).
 """
 
@@ -232,14 +232,3 @@ class TestDarkFloorKeysOnLedDrivability:
         # half is pinned behaviourally by TestCaptureAbortWording below.
         kwargs, _, _ = self._run_capture({'channel': LED0, 'Illumination': 50.0})
         assert 'dark_floor_check' not in kwargs
-
-    def test_live_capture_reads_no_settings_predicate(self):
-        # The manual live capture used to derive the dark-floor expectation
-        # from the SETTINGS store; the capture path now judges the frame
-        # against commanded state (a configured-but-unlit layer is a
-        # deliberate dark capture). The old predicate returning would
-        # recreate the settings/commanded divergence.
-        src = ' '.join((REPO / 'ui' / 'composite_capture.py').read_text().split())
-        assert (
-            "layer in common_utils.get_channels_with_led() and channel_configs[layer]['illumination_ma'] > 0"
-        ) not in src, 'the settings-store dark-floor predicate must stay retired'

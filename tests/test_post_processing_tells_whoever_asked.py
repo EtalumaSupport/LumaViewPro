@@ -39,7 +39,6 @@ from _lumascope.modules.protocol_post_processor import ProtocolPostProcessor
 from _lumascope.modules.protocol_post_processing_result import PostProcResult
 from tests.installation_fixtures import shipped_grids
 from _lumascope.modules.channel_record import release_colors
-from _lumascope.modules import gui_request
 
 
 class _Processor(ProtocolPostProcessor):
@@ -320,36 +319,6 @@ def test_report_outcome_hands_a_faults_operation_key_to_the_popup():
 # ---------------------------------------------------------------------------
 # The callers that wait
 # ---------------------------------------------------------------------------
-
-
-def test_a_gui_build_that_raises_is_told_once_as_the_persons_request(monkeypatch):
-    import ui.post_processing as post_processing
-
-    reports = []
-    monkeypatch.setattr(
-        notifications, 'report_outcome', lambda exception, **kw: reports.append((exception, kw))
-    )
-
-    def _run_inline(call, redraw, label, **kw):
-        gui_request._reported(call, label)
-        redraw()
-
-    monkeypatch.setattr(post_processing, 'submit_reported', _run_inline)
-    monkeypatch.setattr(post_processing._app_ctx, 'ctx', MagicMock())
-    refusal = PostProcessingRefusedError(
-        operation=PostProcessingOperation.STITCH, reason='no_data', message='Nothing.'
-    )
-    popup = MagicMock()
-    shown = []
-
-    def _build(progress):
-        raise refusal
-
-    post_processing._run_build(_build, popup, 'RUN_STITCHER', on_done=shown.append)
-
-    assert reports == [(refusal, {'solicited': True, 'category': 'UI:RUN_STITCHER'})]
-    assert shown == [None]
-    popup.dismiss.assert_called_once_with()
 
 
 def test_the_stitcher_plugin_answers_a_typed_failure_in_its_words_with_its_outputs(

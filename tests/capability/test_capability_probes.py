@@ -18,8 +18,8 @@ run:
     probe that catches its own subject's raise and prints it cannot fail on
     that subject, and is not worth its place here.
 
-Why subprocesses: `tests/conftest.py` installs Kivy mocks at import time, and
-a probe's load-bearing assertion is that Kivy is ABSENT from `sys.modules`.
+Why subprocesses: `tests/conftest.py` installs stand-ins at import time, and
+a probe's load-bearing assertion is that no GUI toolkit is in `sys.modules`.
 In-process collection would destroy the contract being probed. It also keeps
 these clear of the module-level mock leakage that makes multi-file targeted
 runs report failures neither file has alone.

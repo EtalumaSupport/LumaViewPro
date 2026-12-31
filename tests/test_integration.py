@@ -25,7 +25,7 @@ import pytest
 from tests.protocol_drives import run_identity
 from tests.stock_channels import LED0, LED1, LED2
 
-# Heavy deps (kivy, pypylon, ids_peak, ...) are mocked by
+# Heavy deps (pypylon, ids_peak, ...) are mocked by
 # tests/conftest.py at module-import time.
 
 

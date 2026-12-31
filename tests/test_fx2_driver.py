@@ -17,7 +17,7 @@ being monkeypatched to return a ``MagicMock``. Tests cover:
 - ``CameraProfile`` lookup for MT9P031 / LS620 / LS560 / LS460 / LS720
 - ``scopes.json`` shape for the two Classic models added in Stage 3
 
-The test file mocks heavy dependencies (kivy, lvp_logger, pyusb, libusb1)
+The test file mocks heavy dependencies (lvp_logger, pyusb, libusb1)
 at module load time so the driver can import cleanly on a dev machine
 without pyusb installed.
 """
@@ -32,7 +32,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-# Heavy deps (kivy, usb, usb1, ...) are mocked by
+# Heavy deps (usb, usb1, ...) are mocked by
 # tests/conftest.py at module-import time. The _FX2Connection.get()
 # monkeypatch in fixtures below ensures tests never touch real USB.
 

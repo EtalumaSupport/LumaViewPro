@@ -11,7 +11,6 @@ a user never reads 'scope_held'.
 import concurrent.futures
 import threading
 import types
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -23,24 +22,6 @@ from _lumascope.modules.gui_request import submit_reported
 from _lumascope.modules.operation import Operation
 
 _WAIT_S = 10.0
-
-
-@pytest.fixture
-def button_ctx():
-    import _lumascope.modules.app_context as _app_ctx
-
-    # a stand-in by design: the subject is the button, which catches what
-    # the still raises or settles with; the session is its collaborator.
-    ctx = MagicMock()
-    ctx.scope_display.use_bullseye = True
-    ctx.scope_display.use_crosshairs = False
-    original = _app_ctx.ctx
-    _app_ctx.ctx = ctx
-    # Headless, no UI dispatcher: a settled still's post runs at once.
-    try:
-        yield ctx
-    finally:
-        _app_ctx.ctx = original
 
 
 def _settled_with(exc):
@@ -129,21 +110,6 @@ def test_anything_else_is_not_shown_raw(press, center_posts):
     press(lambda: _settled_with(KeyError('live_folder')))
 
     assert 'live_folder' not in _one_notice(center_posts).detail
-
-
-def test_the_button_hands_the_member_the_overlays_asked_for_and_the_stills_hold(button_ctx):
-    from ui.composite_capture import CompositeCapture
-    from ui.ui_helpers import show_captured_still
-
-    CompositeCapture.live_capture(object())
-
-    kwargs = button_ctx.session.manual_capture.start_save_still.call_args.kwargs
-    events = kwargs.pop('events')
-    assert kwargs == {
-        'bullseye': True,
-        'crosshairs': False,
-    }
-    assert events.frame_captured is show_captured_still
 
 
 def test_a_saved_still_shows_nothing(press, center_posts, tmp_path):

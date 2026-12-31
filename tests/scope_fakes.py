@@ -812,20 +812,6 @@ def configure_turret_like_bringup(scope, turret_objectives: dict | None = None) 
     home_sim_scope(scope)
 
 
-def answer_auto_gain_like_the_api(camera, *, has_auto_gain: bool = True) -> None:
-    """Give a fake camera surface the API's own ``applied_auto_gain_for``.
-
-    A bare MagicMock answers a MagicMock, which is truthy, so a caller asking
-    whether a step's auto-gain applies would always hear yes. This wires the
-    real member over a camera that does or does not have hardware auto-gain,
-    so the fake gives the API's decision rather than one of its own.
-    """
-    from _lumascope.modules.lumascope_api.camera import CameraAPI
-
-    camera._camera_has_auto_gain = lambda: has_auto_gain
-    camera.applied_auto_gain_for = CameraAPI.applied_auto_gain_for.__get__(camera)
-
-
 def identity_with_layers(keys, *, model=None, filterset=None):
     """A unit carrying the layers ``keys``, resolved by the real resolver.
 

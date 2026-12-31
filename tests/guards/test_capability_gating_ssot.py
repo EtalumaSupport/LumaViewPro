@@ -57,25 +57,6 @@ class TestUiGatesOnTheDriver:
     """The UI reads capabilities; it must not re-derive them from the
     configured scope model."""
 
-    def test_scope_ui_apply_path_reads_no_model_keyed_capability(self):
-        tree = ast.parse((REPO_ROOT / 'ui' / 'microscope_settings.py').read_text())
-        func = next(
-            n
-            for n in ast.walk(tree)
-            if isinstance(n, ast.FunctionDef) and n.name == 'set_ui_features_for_scope'
-        )
-        src = ast.unparse(func)
-        for flag in DUPLICATED_FLAGS:
-            assert f"'{flag}'" not in src, (
-                f"set_ui_features_for_scope reads scopes.json '{flag}'; the scope "
-                'model is user-editable at runtime, so gating on it lets the UI '
-                'advertise hardware the driver does not have. Read '
-                'scope.capabilities instead.'
-            )
-        assert 'capabilities' in src, (
-            'set_ui_features_for_scope must gate the controls on scope.capabilities'
-        )
-
     def test_no_ui_file_gates_on_a_model_keyed_capability(self):
         # Pass 2/3 of the cluster: the same shape lived in protocol_settings
         # (labware validation) and, as a mirror, in stage and the session.

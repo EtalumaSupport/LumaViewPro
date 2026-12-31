@@ -8,8 +8,7 @@ Covers:
   3. Protocol file limits (src/_lumascope/modules/protocol.py)
   4. ProtocolState transitions (src/_lumascope/modules/sequenced_capture_runner.py)
   5. Settings snapshot thread safety (src/_lumascope/modules/app_context.py)
-  6. AppleScript escaping (ui/file_dialogs.py)
-  7. FPS calculation edge case
+  6. FPS calculation edge case
 
 IMPORTANT: This file does NOT manipulate sys.modules at module level.
 All mocking is done inside fixtures/test methods and cleaned up afterward.
@@ -296,39 +295,7 @@ class TestSettingsSnapshot:
 
 
 # ===========================================================================
-# 6. AppleScript escaping (needs Kivy mocks for ui.file_dialogs import)
-# ===========================================================================
-
-
-class TestAppleScriptEscaping:
-    """Verify _escape_applescript handles special characters."""
-
-    @pytest.fixture(autouse=True)
-    def _import_escape_fn(self):
-        """Import the function under test after mocks are installed."""
-        from ui.file_dialogs import _escape_applescript
-
-        self._escape = _escape_applescript
-
-    def test_escapes_double_quotes(self):
-        assert self._escape('say "hello"') == 'say \\"hello\\"'
-
-    def test_escapes_backslashes(self):
-        assert self._escape('path\\to\\file') == 'path\\\\to\\\\file'
-
-    def test_escapes_both(self):
-        result = self._escape('a\\b"c')
-        assert result == 'a\\\\b\\"c'
-
-    def test_normal_string_unchanged(self):
-        assert self._escape('/Users/test/folder') == '/Users/test/folder'
-
-    def test_empty_string(self):
-        assert self._escape('') == ''
-
-
-# ===========================================================================
-# 7. FPS calculation edge case -- pure math, no imports needed
+# 6. FPS calculation edge case -- pure math, no imports needed
 # ===========================================================================
 class TestFpsCalculation:
     """Verify FPS floor calculation used in protocol timing."""
@@ -391,50 +358,6 @@ class TestLvpLock:
         lock.close()
         # Socket should be closed -- port property still works
         assert isinstance(lock.port, int)
-
-    def test_lock_check_runs_before_kivy_import(self):
-        """Issue #559 structural fix: the lock check must run BEFORE
-        any Kivy import. When the check lived in App.build(), Kivy
-        had already initialized SDL2 and opened a native window by
-        the time the loser reached sys.exit, producing duplicate
-        visible Kivy windows on double-launch.
-        """
-        import pathlib
-
-        # pin-justified: lock-before-kivy-import ordering within the file
-        # is the contract; textual position is the only observable.
-        src = pathlib.Path('lumaviewpro.py').read_text(encoding='utf-8')
-        lock_idx = src.find('take_instance_lock(installation_path)')
-        assert lock_idx >= 0, (
-            'lumaviewpro.py must invoke take_instance_lock(installation_path) '
-            'in __main__ block; structural fix for issue #559.'
-        )
-        first_kivy_import = src.find('from kivy.')
-        assert first_kivy_import >= 0
-        assert lock_idx < first_kivy_import, (
-            'Lock check must run BEFORE the first kivy import. If '
-            "this fails, the loser's Kivy window has already opened "
-            'before sys.exit fires (issue #559 structural regression).'
-        )
-
-    def test_lock_loser_calls_os_exit(self):
-        """The lock-loser path uses os._exit(1) rather than sys.exit(1)
-        so that no downstream import (Kivy / SDL2) gets to fire after
-        the dialog is dismissed. sys.exit raises SystemExit which
-        cleanup paths can swallow.
-        """
-        import pathlib
-
-        src = pathlib.Path('lumaviewpro.py').read_text(encoding='utf-8')
-        # Slice the __main__ block lock-check region.
-        start = src.find('take_instance_lock(installation_path)')
-        end = src.find('Kivy configurations', start)
-        assert end > start
-        region = src[start:end]
-        assert 'os._exit(1)' in region, (
-            'Lock-loser path must call os._exit(1) (not sys.exit(1)) '
-            'so Kivy / SDL2 cannot start after the popup is dismissed.'
-        )
 
 
 class TestTechSupportPrivacyNotice:
@@ -1512,47 +1435,6 @@ class TestIssue710_LumiLS820PlateViewRestored:
                 return ast.unparse(node)
         raise AssertionError(f'{func_name} not found in {path}')
 
-    def test_accordion_collapse_no_longer_suppresses_stage_for_no_xy(self):
-        src = self._func_src('ui/motion_settings.py', 'accordion_collapse')
-        assert 'XYStage' not in src, (
-            'accordion_collapse must not early-return on XYStage=False; the '
-            'stage re-attaches so the Center Plate graphic shows (#710)'
-        )
-
-    def test_set_ui_features_keeps_center_plate_without_removing_stage(self):
-        src = self._func_src('ui/microscope_settings.py', 'set_ui_features_for_scope')
-        # XYStage=False scopes are put on Center Plate at bring-up, not here
-        # (tests/test_a_protocols_plate_is_set_through_the_api.py).
-        assert 'remove_parent()' not in src, (
-            'set_ui_features_for_scope must not detach the stage for '
-            'XYStage=False scopes (#710 restores the plate graphic)'
-        )
-        assert 'height = 0' not in src, (
-            'the protocol stage holder must not be collapsed to height 0 (#710)'
-        )
-
-    def test_crosshair_not_gated_on_run_lock(self):
-        # Regression: the live crosshair update must never be gated on
-        # self._motion_enabled. That flag is cleared while a protocol/scan runs
-        # (the interaction lock), so gating the crosshair on it makes the
-        # crosshair disappear during a Protocol Run on a scope that has an XY
-        # stage. The crosshair gate belongs to the XY stage capability.
-        import ast
-        import pathlib
-
-        tree = ast.parse(pathlib.Path('ui/stage.py').read_text(encoding='utf-8'))
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.If)
-                and 'self._motion_enabled' in ast.unparse(node.test)
-                and 'h_line_points' in '\n'.join(ast.unparse(s) for s in node.body)
-            ):
-                raise AssertionError(
-                    'the live crosshair update must not be gated on '
-                    'self._motion_enabled (the transient run lock); gate it on '
-                    'the XY stage capability so it stays visible during a run'
-                )
-
     def test_lumi_and_ls820_have_xystage_false(self):
         """Sanity: scopes.json must declare Lumi and LS820 as XYStage=False
         for the issue #643 guard to actually apply."""
@@ -1984,74 +1866,6 @@ class TestPIW2_DisksUsageDeduped:
         )
 
 
-class TestAccordionStaysPutAcrossProtocolStopStart_AccordionDrift:
-    """Cluster sibling of the run-end colour restore
-    (``tests/test_run_leaves_layer_settings_alone.py``). The
-    user's open accordion drifted toward the last protocol step's
-    channel across repeated stop/start cycles: the run's per-step
-    display scheduled the step-panel redraw, and the last step's
-    callback could fire after the run lockout released, opening the
-    accordion to that step's color.
-
-    The run's display of its step now returns before the step-panel
-    redraw, so only a person's navigation reaches it.
-    """
-
-    def _src(self):
-        from pathlib import Path
-
-        return (Path(__file__).resolve().parent.parent / 'ui' / 'step_navigation.py').read_text()
-
-    def test_only_a_persons_navigation_redraws_the_step_panel(self):
-        """The run's display of its step (include_move=False) returns before
-        the step panel redraw, so the accordion never follows a run; a
-        person's navigation redraws it once the gesture has moved."""
-        src = self._src()
-        assert 'go_to_step_update_ui(step)' in src, (
-            "a person's navigation must redraw the step panel as a manual one"
-        )
-
-
-class TestProtocolStepPanelToggleIdempotent:
-    """Each protocol step scheduled go_to_step_update_ui, which forced the
-    ImageSettings panel open by calling toggle_settings() unconditionally.
-    After the first step the panel is already open, so every later step
-    re-ran the panel reposition + histogram rescheduling and logged a
-    misleading 'toggle_settings' line -- roughly one per captured frame,
-    ~15k across a long soak.
-
-    Fix: only open when the panel is not already open, so the panel is
-    placed once when the preview opens it, not once per step.
-    place_settings() is not an idempotent refresh, so it must be
-    state-guarded at this call site.
-    """
-
-    def _body(self):
-        from pathlib import Path
-
-        src = (Path(__file__).resolve().parent.parent / 'ui' / 'step_navigation.py').read_text()
-        start = src.find('def go_to_step_update_ui(')
-        assert start != -1
-        body = src[start : start + 4000]
-        end = body.find('\ndef ', 1)
-        return body if end == -1 else body[:end]
-
-    def test_panel_toggle_guarded_by_state_check(self):
-        """The place_settings() call in go_to_step_update_ui must be
-        guarded by a `state != 'down'` check so it fires once per preview,
-        not once per protocol step."""
-        body = self._body()
-        idx = body.find('place_settings()')
-        assert idx != -1, 'place_settings() call must exist in go_to_step_update_ui'
-        guard_window = body[max(0, idx - 300) : idx]
-        assert "!= 'down'" in guard_window, (
-            'the ImageSettings panel toggle must be guarded by a '
-            "`state != 'down'` check so place_settings() runs once when the "
-            'preview opens the panel, not once per protocol step (avoids '
-            'per-step reposition + histogram churn)'
-        )
-
-
 class TestPF2_FileIoExecutorClearedOnAbort:
     """PF-2 once cleared the file lane's pending writes on an abort (ERROR
     at cleanup entry), so queued frames would not pin memory or hold the
@@ -2256,20 +2070,6 @@ class TestPF1_CpuPoolRetired:
         )
         assert not path.exists(), (
             'PF-1: src/_lumascope/modules/sequenced_capture_writer.py should be deleted (dead module).'
-        )
-
-    def test_lumaviewpro_no_cpu_pool_or_use_multiprocessing(self):
-        from pathlib import Path
-
-        src = (Path(__file__).resolve().parent.parent / 'lumaviewpro.py').read_text()
-        assert 'cpu_pool' not in src, (
-            'PF-1: all cpu_pool references should be removed from lumaviewpro.py.'
-        )
-        assert 'use_multiprocessing' not in src, (
-            'PF-1: all use_multiprocessing references should be removed from lumaviewpro.py.'
-        )
-        assert 'from concurrent.futures import ProcessPoolExecutor' not in src, (
-            'PF-1: unused ProcessPoolExecutor import should be removed from lumaviewpro.py.'
         )
 
     def test_executor_no_cpu_pool_param(self):
@@ -5137,75 +4937,11 @@ class TestPylonPublicMethodAnnotationsAndDocstrings:
 
 
 class TestManualVideoSpinners:
-    """Issue #633 Stage 2D: video duration UI binding.
+    """Issue #633: a fresh install's video settings.
 
-    Static-source assertions: the kv ids and their handlers exist, and the
-    Advanced Settings modal pushes the stored video values into its widgets
-    when it opens (a fresh install, max_fps 0, must not fire 'FPS budget
-    exceeded' at every >25ms exposure -- the Stage 2C regression that this
-    stage closes).
+    The shipped max_fps is 0, so a fresh install does not fire 'FPS budget
+    exceeded' at every >25ms exposure.
     """
-
-    def _kv_text(self):
-        import pathlib
-
-        # pin-justified: kv is declarative source with no headless seam;
-        # the kv text is the contract.
-        return pathlib.Path('ui/lumaviewpro.kv').read_text(encoding='utf-8')
-
-    def _ms_text(self):
-        import pathlib
-
-        return pathlib.Path('ui/microscope_settings.py').read_text(encoding='utf-8')
-
-    def _advanced_text(self):
-        import pathlib
-
-        # The manual-video rows + handlers + load now live in the
-        # Advanced Settings modal, not the microscope panel.
-        return pathlib.Path('ui/advanced_settings.py').read_text(encoding='utf-8')
-
-    def test_kv_has_max_duration_textinput(self):
-        kv = self._advanced_text()
-        assert 'id: video_max_duration_input' in kv, (
-            'ui/advanced_settings.py must define a TextInput with id '
-            'video_max_duration_input bound to '
-            "settings['video']['max_duration_s']."
-        )
-        assert 'root.update_video_max_duration()' in kv, (
-            'video_max_duration_input must call root.update_video_max_duration() on edit.'
-        )
-
-    def test_advanced_settings_has_handlers(self):
-        body = self._advanced_text()
-        assert 'def update_video_max_duration' in body, (
-            'AdvancedSettings must define update_video_max_duration.'
-        )
-
-    def test_handlers_hand_the_limit_to_the_writer_and_show_the_store(self):
-        body = self._advanced_text()
-
-        def section(name):
-            idx = body.find(f'def {name}')
-            assert idx >= 0
-            next_def = body.find('\n    def ', idx + 1)
-            return body[idx:next_def] if next_def > 0 else body[idx:]
-
-        # The settings writer owns the limit's range and refuses past it;
-        # the refusal reaches the researcher through run_reported, and the
-        # box shows the stored value again rather than silently keeping garbage.
-        assert '_commit_video_limit(' in section('update_video_max_duration')
-        commit = section('_commit_video_limit')
-        assert 'run_reported(' in commit and 'set_setting(path, value)' in commit
-        assert 'widget.text =' in commit
-
-    def test_on_open_pushes_video_settings_into_widgets(self):
-        body = self._advanced_text()
-        assert 'video_max_duration_input' in body, (
-            'AdvancedSettings.on_open must push '
-            "settings['video']['max_duration_s'] into the "
-            'video_max_duration_input widget when the modal opens.'
-        )
 
     def test_shipped_settings_max_fps_is_zero(self):
         # Only the tracked settings.json is the shipping contract;
@@ -5222,171 +4958,6 @@ class TestManualVideoSpinners:
             'data/settings.json must ship with video.max_fps = 0 '
             "(uncapped) so a fresh install does not fire 'FPS budget "
             "exceeded' on every record."
-        )
-
-
-class TestModSliderScrollWheel:
-    """ModSlider must accept mouse-wheel events to adjust value by
-    its nudge. Default Kivy Slider ignores scroll, so users could only
-    click+drag to adjust illumination / exposure / gain / Z. All
-    13 ModSlider instances in lumaviewpro.kv inherit the fix.
-
-    Mostly static-source assertions. The direction contract is
-    behavioural instead -- on_touch_down runs unbound against a
-    stand-in slider, which needs no Window context.
-    """
-
-    def _src(self):
-        import pathlib
-
-        return pathlib.Path('ui/mod_slider.py').read_text(encoding='utf-8')
-
-    def test_scroll_clamps_at_min_max(self):
-        src = self._src()
-        idx = src.find('def on_touch_down')
-        assert idx >= 0
-        next_def = src.find('\n    def ', idx + 1)
-        body = src[idx:next_def] if next_def > 0 else src[idx:]
-        assert 'self.max' in body and 'self.min' in body, (
-            'Scroll must clamp at self.min / self.max so wheel '
-            "spinning past the limit doesn't escape the slider range."
-        )
-
-    def test_scroll_dispatches_on_release(self):
-        src = self._src()
-        idx = src.find('def on_touch_down')
-        assert idx >= 0
-        next_def = src.find('\n    def ', idx + 1)
-        body = src[idx:next_def] if next_def > 0 else src[idx:]
-        assert "self.dispatch('on_release')" in body, (
-            'Each scroll tick must dispatch on_release so wired '
-            'hardware (illumination, exposure, gain, Z) updates '
-            'per tick without manual click.'
-        )
-
-
-class TestModSliderClickThenScrollFocus:
-    """ModSlider scroll-wheel adjust requires clicking the slider to ARM it
-    first; a bare hover-and-scroll without a prior click must not adjust the
-    value.
-
-    Bare-hover scroll without a prior click was reported as too easy to
-    trigger accidentally -- a user grazing the slider with the cursor while
-    scrolling a panel would drift illumination / exposure / gain. Clicking a
-    slider arms it (and highlights it); the armed slider disarms as soon as the
-    cursor leaves its bounds, so the armed state is scoped to the interaction
-    rather than sticky until the next click. All non-armed slider hovers fall
-    through so the wheel scrolls the parent scroll-view.
-
-    Static-source assertions: runtime Kivy touch-event tests need a
-    Window context that isn't available in unit-test env.
-    """
-
-    def _src(self):
-        import pathlib
-
-        return pathlib.Path('ui/mod_slider.py').read_text(encoding='utf-8')
-
-    def test_armed_state_tracked_with_weakref(self):
-        src = self._src()
-        assert 'armed = BooleanProperty(' in src, (
-            'ModSlider must expose an `armed` BooleanProperty gating scroll '
-            'adjust (and driving the highlight) so only a clicked slider '
-            'responds to the wheel.'
-        )
-        assert '_armed_ref' in src and 'weakref.ref' in src, (
-            'A class-level _armed_ref weakref must track the armed slider so '
-            'arming a new one disarms the previous, without retaining an '
-            'unmounted slider past Kivy widget teardown.'
-        )
-
-    def test_scroll_branch_checks_armed_before_adjusting(self):
-        src = self._src()
-        idx = src.find('def on_touch_down')
-        assert idx >= 0
-        next_def = src.find('\n    def ', idx + 1)
-        body = src[idx:next_def] if next_def > 0 else src[idx:]
-        # The armed gate must appear BEFORE the value-adjust assignment: a bare
-        # hover-scroll over an un-armed slider must fall through, not adjust.
-        armed_idx = body.find('not self.armed')
-        adjust_idx = body.find('self.value + delta')
-        assert armed_idx >= 0, (
-            'Scroll branch must return early when `not self.armed` before '
-            'adjusting value; otherwise bare-hover scroll regresses to the '
-            'too-easy-to-trigger behavior.'
-        )
-        assert adjust_idx >= 0, 'Sanity: scroll branch should still adjust value.'
-        assert armed_idx < adjust_idx, (
-            'The armed check must come BEFORE the adjust line; otherwise '
-            'the value still changes regardless of armed state.'
-        )
-
-    def test_click_on_slider_arms_it(self):
-        src = self._src()
-        idx = src.find('def on_touch_down')
-        assert idx >= 0
-        next_def = src.find('\n    def ', idx + 1)
-        body = src[idx:next_def] if next_def > 0 else src[idx:]
-        assert 'self._arm()' in body, (
-            'on_touch_down must call self._arm() on a non-scroll touch that '
-            'collides with this slider; otherwise the slider can never be '
-            'armed and scroll-adjust is permanently disabled.'
-        )
-
-
-class TestModSliderAwareScrollView:
-    """ModSlider's scroll-wheel handler (619fc49) only fires when its
-    on_touch_down receives the touch. Bare Kivy ScrollView consumes
-    scrollup/scrolldown via on_scroll_start -> dispatch_children,
-    which only walks IMMEDIATE children -- a ModSlider nested inside
-    a BoxLayout never sees it. ModSliderAwareScrollView intercepts
-    wheel events at on_touch_down and re-dispatches via the standard
-    recursive Widget chain so the slider gets first crack.
-
-    The 3 ScrollView sites in lumaviewpro.kv (motion settings panel,
-    microscope settings panel, protocol settings panel) all contain
-    ModSlider widgets and must use the subclass. Static-source
-    assertions; runtime Kivy touch-event tests need a Window context
-    that isn't available in unit-test env.
-    """
-
-    def _src(self):
-        import pathlib
-
-        return pathlib.Path('ui/mod_slider.py').read_text(encoding='utf-8')
-
-    def _kv(self):
-        import pathlib
-
-        # pin-justified: kv is declarative source with no headless seam;
-        # the kv text is the contract.
-        return pathlib.Path('ui/lumaviewpro.kv').read_text(encoding='utf-8')
-
-    def test_class_defined(self):
-        src = self._src()
-        assert 'class ModSliderAwareScrollView(ScrollView):' in src, (
-            'ui/mod_slider.py must define ModSliderAwareScrollView as a ScrollView subclass.'
-        )
-        assert 'from kivy.uix.scrollview import ScrollView' in src, (
-            'ScrollView import required for the subclass.'
-        )
-
-    def test_subclass_registered_with_factory(self):
-        src = self._src()
-        assert "Factory.register('ModSliderAwareScrollView'" in src, (
-            "ModSliderAwareScrollView must be registered with Kivy's "
-            'Factory so lumaviewpro.kv can resolve the class name.'
-        )
-
-    def test_kv_has_no_bare_scroll_view(self):
-        # Which panels scroll, each through ModSliderAwareScrollView, is
-        # pinned per drawer by tests/test_every_settings_drawer_scrolls.py.
-        kv = self._kv()
-        bare_count = kv.count('\tScrollView:')
-        assert bare_count == 0, (
-            'lumaviewpro.kv must not contain bare ScrollView at the '
-            'top-of-line position -- a new ScrollView that wraps '
-            f'sliders would silently break wheel adjust. Found {bare_count}.'
         )
 
 
@@ -6503,11 +6074,6 @@ class TestWindowsBuildIsWindowed_559:
             / 'lumaviewpro_win_release.spec'
         ).read_text()
 
-    def _main_src(self):
-        from pathlib import Path
-
-        return (Path(__file__).resolve().parent.parent / 'lumaviewpro.py').read_text()
-
     def _build_ps1_code(self):
         """build.ps1 with comment lines removed, for source pins.
 
@@ -6585,30 +6151,6 @@ class TestWindowsBuildIsWindowed_559:
             'passes every gate here and fails at customer install with '
             '0x80070057. Resolve it from the vendored DLL and fail loudly '
             'when that is absent.'
-        )
-
-    def test_lock_loser_drops_stderr_print(self):
-        """Lock-loser path at lumaviewpro.py:~129-154 must not write
-        to sys.stderr. On a windowed build that stderr write is
-        silent anyway; on a console=True build it was the literal
-        line the beta tester saw left behind in the orphan terminal."""
-        src = self._main_src()
-        # Locate the lock-loser block by its refusal window.
-        msg_idx = src.find('show_refusal(lvp_lock.ALREADY_RUNNING_TITLE')
-        assert msg_idx >= 0, (
-            'Could not find the lock-loser _msg assignment -- test needs '
-            'updating if the message is composed elsewhere.'
-        )
-        # The block ends at the `os._exit(1)` call below it. Slice
-        # the block and assert no stderr print.
-        exit_idx = src.find('os._exit(1)', msg_idx)
-        assert exit_idx > msg_idx
-        loser_block = src[msg_idx:exit_idx]
-        assert 'file=sys.stderr' not in loser_block, (
-            'Lock-loser path must not write to sys.stderr -- the '
-            'tkinter messagebox + logger.error already cover the '
-            'user and log surfaces, and on console=False builds the '
-            'stderr write is silent. Issue #559.'
         )
 
 
@@ -7528,115 +7070,6 @@ class TestSequentialIoExecutorWaitForIdle_F7:
         kwargs['scope'].io_lane().wait_for_idle.assert_called_once_with(timeout=2.0)
 
 
-class TestShowPopupHostWidgetProxy_F9:
-    """AUDIT_CONCURRENCY_2026-05-24 F9: the `show_popup` decorator
-    previously passed the raw host widget (`app`) to the daemon thread
-    that ran the decorated body. If the body wrote a Kivy property on
-    the host (e.g. `self.done = True`), Kivy's property dispatch ran
-    bound callbacks on the writing (bg) thread -- the same Bug-shape
-    that motivated F1's per-site fix in protocol_settings.
-
-    Aggressive fix: wrap the host in `_HostWidgetProxy` that intercepts
-    `__setattr__`, detects Kivy `Property` descriptors at the class
-    level, and posts Kivy property writes to the UI thread as states
-    (`ScopeSession.post_state_to_ui`). Non-Kivy attribute writes pass through directly.
-
-    This is the cluster-level fix: any future `@show_popup`-decorated
-    method can write `self.<KivyProperty> = ...` safely without the
-    per-site `Clock.schedule_once` boilerplate. The F1 manual marshal
-    in protocol_settings remains as belt-and-suspenders.
-    """
-
-    def _popup_src(self):
-        from pathlib import Path
-
-        return (Path(__file__).resolve().parent.parent / 'ui' / 'progress_popup.py').read_text()
-
-    def test_host_widget_proxy_class_exists(self):
-        """The proxy class must be declared in progress_popup.py."""
-        import re
-
-        src = self._popup_src()
-        assert re.search(r'class _HostWidgetProxy', src), (
-            'F9 regression: _HostWidgetProxy class must exist in '
-            'ui/progress_popup.py to wrap the host widget passed to '
-            'show_popup-decorated daemon-thread bodies.'
-        )
-
-    def test_proxy_marshals_property_writes_to_the_ui_thread(self):
-        """`_HostWidgetProxy.__setattr__` must post writes to the UI thread
-        (ScopeSession.post_state_to_ui) when the attribute is a Kivy Property.
-        Quote/format-agnostic regex on the body."""
-        import re
-
-        src = self._popup_src()
-        match = re.search(
-            r'class _HostWidgetProxy.*?(?=\nclass |\ndef show_popup\b|\Z)',
-            src,
-            re.DOTALL,
-        )
-        assert match is not None, '_HostWidgetProxy class body not found'
-        body = match.group(0)
-        # Property-detection: looks up the class-level descriptor and
-        # checks isinstance(..., Property).
-        assert re.search(r'isinstance\s*\(\s*\w+\s*,\s*Property\s*\)', body), (
-            'F9 regression: _HostWidgetProxy must detect Kivy Property '
-            'descriptors via isinstance check on the class-level '
-            'attribute before deciding to marshal.'
-        )
-        # Posted write path -- post_state_to_ui with a setattr lambda
-        # that captures the host + name + value.
-        assert re.search(
-            r'post_state_to_ui\s*\(.*?lambda.*?setattr\s*\(',
-            body,
-            re.DOTALL,
-        ), (
-            'F9 regression: _HostWidgetProxy must post Kivy property '
-            'writes through post_state_to_ui with a setattr lambda.'
-        )
-
-    def test_show_popup_wraps_host_in_proxy(self):
-        """The decorator must pass `_HostWidgetProxy(app)` (not `app`
-        directly) as the first positional arg to the decorated
-        function so `self` inside the method body is the proxy."""
-        import re
-
-        src = self._popup_src()
-        match = re.search(
-            r'def show_popup\b.*?(?=\nclass |\Z)',
-            src,
-            re.DOTALL,
-        )
-        assert match is not None, 'show_popup function body not found'
-        body = match.group(0)
-        # Must construct the host proxy and pass it through.
-        assert re.search(r'_HostWidgetProxy\s*\(', body), (
-            'F9 regression: show_popup decorator must instantiate '
-            '_HostWidgetProxy to wrap the host widget.'
-        )
-        # The thread args list must reference the host proxy var
-        # (named `host_proxy` in current implementation; tolerate any
-        # local name that is the result of _HostWidgetProxy(...)).
-        # Belt-and-suspenders: the bare `app` must NOT appear as the
-        # first positional in the args list passed to the Thread
-        # target.
-        thread_args = re.search(
-            r'threading\.Thread\s*\([^)]*args\s*=\s*\[\s*(\w+)',
-            body,
-        )
-        assert thread_args is not None, (
-            'F9 regression: show_popup must spawn a Thread with an '
-            'args= list whose first element is the host proxy.'
-        )
-        first_arg_name = thread_args.group(1)
-        assert first_arg_name != 'app', (
-            f'F9 regression: show_popup must NOT pass the raw `app` '
-            f'host widget to the daemon thread; pass the '
-            f'_HostWidgetProxy wrapper instead. Got first thread arg: '
-            f'{first_arg_name!r}.'
-        )
-
-
 class TestPostProcessingLoggerImported:
     """post_processing.py called logger.error() inside an `except OSError`
     handler that writes results.csv, but the module never imported logger.
@@ -7710,47 +7143,6 @@ class TestLoggerImportsNoAppEnvironment:
                 for alias in node.names:
                     imported.add(alias.name)
         assert not any('app_environment' in m for m in imported)
-
-
-class TestExecutorHandlesSingleSourceOnCtx:
-    """The 7 executor handles were stored in module globals AND on ctx AND on
-    the bundle, read divergently (shutdown_threads read the globals; the rest
-    of the app reads ctx.X). They now live only on ctx: build() uses locals and
-    everything else, including shutdown, reads ctx.<name>. The bundle itself
-    rides into the session at construction (which registers it on the scope),
-    so no module-global handoff exists at all. This pins that the redundant
-    globals are gone.
-    """
-
-    EXECUTORS = (
-        'io_executor',
-        'camera_executor',
-        'protocol_thread',
-        'file_io_executor',
-        'autofocus_thread',
-        'scope_display_thread',
-        'worker_pool',
-    )
-
-    def _src(self):
-        import pathlib
-
-        root = pathlib.Path(__file__).resolve().parent.parent
-        return (root / 'lumaviewpro.py').read_text()
-
-    def test_no_global_declaration_of_executor_handles(self):
-        # A `global <name>` anywhere is the only way build()/shutdown could
-        # write or rebind a module-global copy; none should name an executor.
-        import ast
-
-        tree = ast.parse(self._src())
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Global):
-                for name in self.EXECUTORS:
-                    assert name not in node.names, (
-                        f'{name} is still declared `global`; the executor '
-                        'handles must live only on ctx.'
-                    )
 
 
 class TestSequentialIOExecutorDocstringSingleWorker:

@@ -1,20 +1,14 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The GUI names its shipped files by absolute path, through ``build_file``.
 
-The kv file and every icon reached Kivy as a path relative to nothing, and
-Kivy's ``resource_find`` returns ``abspath(filename)`` when that exists
-before it searches its own paths: started from inside another checkout, the
-GUI ran that checkout's kv file and icons. Every shipped file the GUI names
-is now ``_lumascope.lib.build_files.build_file('<path under the build root>')``, in
-Python and in kv (each kv source with its own ``#:import``, since an import
-is process-wide and a source leaning on another's would load only by
-order). Qt opens a relative path against the folder the program was started
-in, an icon, a font and a style sheet's ``url()`` alike, and draws nothing
-where the file is not there. This scan refuses a relative path to a shipped
-file (``data/``, ``./data/``, ``ui/*.kv``) in the kv file, in every string in
-the GUI's files (``gui_files``; the ``Builder.load_string`` blocks and the
-style sheets among them), and in an f-string's literal parts; kv comment
-lines and Kivy's own ``atlas://`` theme names are not ours.
+An icon, a font or a style sheet's ``url()`` named by a relative path is
+looked up in the folder the program was started in: started from inside
+another checkout, the GUI drew that checkout's, and it draws nothing where
+the file is not there. Every shipped file the GUI names is
+``_lumascope.lib.build_files.build_file('<path under the build root>')``.
+This scan refuses a relative path to a shipped file (``data/``,
+``./data/``) in every string in the GUI's files (``gui_files``; the style
+sheets among them), and in an f-string's literal parts.
 """
 
 from __future__ import annotations
@@ -22,15 +16,14 @@ from __future__ import annotations
 import ast
 import re
 
-from tests.ast_seams import REPO_ROOT, gui_modules, tracked_files
+from tests.ast_seams import gui_modules
 
 _HELPER = 'build_file'
 # A whole string that is a relative path to one of our shipped files.
-_SHIPPED = re.compile(r'^(?:\./)?(?:data/.+|ui/[^/]+\.kv)$')
-# The same path quoted inside kv text, unless it is the helper's argument, or
-# in a style sheet's url(), quoted or not.
-_QUOTED_IN_KV = re.compile(
-    rf"""(?<!{_HELPER}\()(['"])(?:\./)?(?:data/[^'"]+|ui/[^/'"]+\.kv)\1"""
+_SHIPPED = re.compile(r'^(?:\./)?data/.+$')
+# The same path quoted inside a longer string, or in a style sheet's url(), quoted or not.
+_QUOTED = re.compile(
+    r"""(['"])(?:\./)?data/[^'"]+\1"""
     r"""|url\(\s*['"]?(?:\./)?data/[^'")]*"""
 )
 # A constant that names a file for a function of its own module, which hands
@@ -43,13 +36,12 @@ _HANDED_ON = {
 }
 
 
-def _kv_offences(text: str) -> list[tuple[int, str]]:
-    """(line within ``text``, the quoted path) for each relative shipped path in kv text."""
+def _quoted_offences(text: str) -> list[tuple[int, str]]:
+    """(line within ``text``, the quoted path) for each relative shipped path inside it."""
     return [
         (number, match.group(0))
         for number, line in enumerate(text.splitlines(), 1)
-        if not line.lstrip().startswith('#')
-        for match in _QUOTED_IN_KV.finditer(line)
+        for match in _QUOTED.finditer(line)
     ]
 
 
@@ -78,15 +70,13 @@ def _python_offences(tree: ast.Module) -> list[tuple[int, str]]:
             found.append((node.lineno, node.value))
         else:
             found.extend(
-                (node.lineno + offset - 1, path) for offset, path in _kv_offences(node.value)
+                (node.lineno + offset - 1, path) for offset, path in _quoted_offences(node.value)
             )
     return found
 
 
 def _gui_sources():
-    """(path, offences) for the kv files and every module of the GUI."""
-    for rel_path in tracked_files(['ui'], pattern='*.kv'):
-        yield rel_path, _kv_offences((REPO_ROOT / rel_path).read_text(encoding='utf-8'))
+    """(path, offences) for every module of the GUI."""
     for rel_path, tree in gui_modules():
         yield rel_path, _python_offences(tree)
 
@@ -117,47 +107,18 @@ def test_each_function_a_named_file_is_handed_to_calls_the_helper():
     assert stale == [], f'drop the exemption, or name the function that hands it on: {stale}'
 
 
-def test_each_kv_source_that_calls_the_helper_imports_it():
-    import_line = f'#:import {_HELPER} _lumascope.lib.build_files.{_HELPER}'
-    kv_texts = [
-        (rel_path, (REPO_ROOT / rel_path).read_text(encoding='utf-8'))
-        for rel_path in tracked_files(['ui'], pattern='*.kv')
-    ]
-    for rel_path, tree in gui_modules():
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and getattr(node.func, 'attr', None) == 'load_string'
-                and node.args
-                and isinstance(node.args[0], ast.Constant)
-            ):
-                kv_texts.append((f'{rel_path}:{node.lineno}', node.args[0].value))
-    missing = [
-        source for source, text in kv_texts if f'{_HELPER}(' in text and import_line not in text
-    ]
-    assert missing == [], f'each kv source calling {_HELPER} carries {import_line!r}: {missing}'
-
-
 def test_the_scan_refuses_planted_paths_and_passes_the_helper():
     planted = ast.parse(
         "ICON = './data/icons/a.png'\n"
-        "KV = 'ui/lumaviewpro.kv'\n"
         'NAME = f"data/icons/{name}.png"\n'
         "OK = build_file('data/icons/a.png')\n"
         "OK = build_file(f'data/icons/{name}.png')\n"
         "SHEET = 'border-image: url(data/icons/e.png);'\n"
-        'Builder.load_string("""\n'
-        '<A>:\n'
-        "    source: 'data/icons/b.png'\n"
-        "    # source: './data/icons/c.png'\n"
-        "    other: build_file('data/icons/d.png')\n"
-        "    theme: 'atlas://data/images/defaulttheme/button'\n"
-        '""")\n'
+        'HTML = "<img src=\'data/icons/b.png\'>"\n'
     )
     assert sorted(path for _line, path in _python_offences(planted)) == [
         "'data/icons/b.png'",
         './data/icons/a.png',
         'data/icons/',
-        'ui/lumaviewpro.kv',
         'url(data/icons/e.png',
     ]

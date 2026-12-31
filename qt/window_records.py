@@ -3,11 +3,10 @@
 
 These are the events nothing in the window's widgets sees: a close by a
 key, a minimize, the person moving to another program, and the window's
-and the image's geometry a display rate depends on. Kivy records them
-from its window's events (``lumaviewpro.py``, ``_on_window_keyboard``,
-``_on_window_minimize`` and the rest, ``_log_geometry``); these are the
-same records, ``gui_logger.window_event``, ``window_geometry`` and
-``view``, in the same words.
+and the image's geometry a display rate depends on. They are the
+records the Kivy window made from its own events:
+``gui_logger.window_event``, ``window_geometry`` and ``view``, in the same
+words.
 
 Focus is whether LumaViewPro is the active program, as Kivy's window
 focus is: a dialog over the window does not take it from LumaViewPro.

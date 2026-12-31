@@ -1,4 +1,8 @@
-# The GUI benchmark: Kivy against Qt
+# The GUI benchmark
+
+The Kivy window was deleted from this branch; `RESULTS.md` compares it with
+Qt. To measure it again, check out the tag `last-kivy-window`, whose copy of
+this folder has the conditions `kivy30` and `kivymax`, and follow its README.
 
 `RESULTS.md` holds what it measured on the Mac simulator and how. This file
 holds the commands, chiefly the ones for the Windows field box with the
@@ -8,22 +12,20 @@ LS850T, which give the numbers that decide (the Mac's are a first look).
 
 | File | What it is |
 |---|---|
-| `probe.py` | Inside the measured process: the GIL wake-up probe, the frame listener, the swap counter per GUI, the UI-thread post probe, CPU / RSS / load, the startup marks |
-| `run_target.py` | Starts the probe, then the host it measures in the same process (`lumaviewpro.py`, `lumaviewpro_qt.py`, a headless session, or nothing) |
+| `probe.py` | Inside the measured process: the GIL wake-up probe, the frame listener, the window's swap counter, the UI-thread post probe, CPU / RSS / load, the startup marks |
+| `run_target.py` | Starts the probe, then the host it measures in the same process (`lumaviewpro_qt.py`, a headless session, or nothing) |
 | `bench.py` | Builds each run's installation, alternates the conditions, waits out machine load, keeps each run's figures, logs and a picture of its window |
 | `aggregate.py` | A results folder to one table (median over runs, `[low-high]` range), and the py-spy summary |
 | `upload_gil.py` | How long one frame's way to the screen keeps other Python threads waiting, by path: the GL uploads (8- and 12-bit) and the QImage draws |
 | `still_then_record.py` | The whole window: a still, then a 3 s recording, several times; writes the outcomes (the dropped-frame fault's check) |
 
-Conditions: `qt` (the Qt window maximized, about the Kivy window's area),
-`qtsmall` (the Qt window at its opening size), `kivy30` (Kivy at the shipped
-`live_view_fps` 30), `kivymax` (Kivy at `live_view_fps` 0, Max), `headless`
-(the same session, no window), `bare` (the probe alone, `--bare`), and the
+Conditions: `qt` (the Qt window maximized), `qtsmall` (the Qt window at its
+opening size), `headless` (the same session, no window), `bare` (the probe alone, `--bare`), and the
 diagnosis `qtnoframes` (the Qt window up, its live view frozen: no frame uploaded
 or painted).
 
 Each run: the host brings the scope up and runs the startup motion; the
-shown channel (BF) is lit (Kivy: the walk presses `enable_led_btn`; Qt:
+shown channel (BF) is lit (Qt:
 `--light`, the request the LED button makes; headless:
 `light_shown_channel`); measuring
 starts 5 s after the start finished and lasts `--seconds`; the host closes
@@ -72,24 +74,23 @@ git switch dev/4.1
 python -m pip install -r requirements.txt -r requirements-dev.txt
 ```
 
-`requirements-dev.txt` brings `pytest` (the Kivy walk needs it) and
-`py-spy`. Launch LumaViewPro once on the scope and close it, so
+`requirements-dev.txt` brings `py-spy`. Launch LumaViewPro once on the scope and close it, so
 `data/current.json` is the LS850T's, with its objective confirmed. No other
 LumaViewPro, REST server or script may hold the scope.
 
-1. The latency runs, the scope's own camera, no sampler (about 25 minutes):
+1. The latency runs, the scope's own camera, no sampler (about 13 minutes):
 
 ```
-python -m qt.bench.bench --real --rounds=3 --seconds=60 --conditions=qt,kivy30,kivymax,headless --bare --out=qt\bench\results\win_ls850t
+python -m qt.bench.bench --real --rounds=3 --seconds=60 --conditions=qt,headless --bare --out=qt\bench\results\win_ls850t
 python -m qt.bench.aggregate qt\bench\results\win_ls850t
 ```
 
-2. The GIL samples, W3c's measurement for both GUIs: py-spy
+2. The GIL samples, W3c's measurement: py-spy
    `record --gil --native --rate 100 --format raw` over each run's 60 s
-   window, started by the bench when the window opens (about 8 minutes):
+   window, started by the bench when the window opens (about 3 minutes):
 
 ```
-python -m qt.bench.bench --real --rounds=1 --seconds=60 --conditions=qt,kivymax,kivy30 --py-spy --out=qt\bench\results\win_ls850t_pyspy
+python -m qt.bench.bench --real --rounds=1 --seconds=60 --conditions=qt --py-spy --out=qt\bench\results\win_ls850t_pyspy
 python -m qt.bench.aggregate qt\bench\results\win_ls850t_pyspy
 ```
 
@@ -110,9 +111,7 @@ python -m qt.bench.bench --real --rounds=3 --seconds=60 --conditions=qtnoframes,
 
 What `--real` does: no `--simulate`; the installation is this checkout, so
 the logs land in its `logs\LVP_Log` (copied per run only on the simulator);
-each condition's settings (`live_view_fps`) are written into
-`data\current.json` for its run and the file is put back as it was when the
-bench ends. The window pictures are written to `qt\_shots\bench_<run>.png`.
+`data\current.json` is put back as it was when the bench ends. The window pictures are written to `qt\_shots\bench_<run>.png`.
 
 The simulator also runs on Windows (drop `--real`), but its installations
 are folders of symbolic links (`qt/testing.py`), which Windows makes only
@@ -127,7 +126,3 @@ window is lit (the probe's figures still come out at the end):
 python -m qt.bench.run_target --target=qt --seconds=120 --out=qt\bench\results\hand_qt.json -- --light --quit-after=128
 py-spy record --gil --native --rate 100 --duration 60 --format raw --pid <pid> --output hand_qt.pyspy.txt
 ```
-
-The Kivy window by hand: `lumaviewpro.py` with `--no-engineering`, Live view
-FPS set to Max in Advanced Settings, BF lit, then the same `py-spy` line
-against its PID (W3c's own procedure).

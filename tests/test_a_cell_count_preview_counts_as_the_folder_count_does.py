@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import datetime
 import csv
-from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -261,37 +260,3 @@ def test_a_depth_no_frame_has_is_refused_with_its_limits(session):
         CellCountMethod(),
     ).counts
     assert counts.num_cells == 2
-
-
-def test_the_panel_shows_the_sessions_preview(session, monkeypatch):
-    import ui.post_processing as panel_module
-
-    shown = SimpleNamespace(texture=None)
-    monkeypatch.setattr(
-        panel_module._app_ctx,
-        'ctx',
-        SimpleNamespace(
-            session=session, cell_count_content=SimpleNamespace(ids={'cell_count_image_id': shown})
-        ),
-    )
-    textures = []
-    monkeypatch.setattr(
-        panel_module.image_utils_kivy,
-        'image_to_texture',
-        lambda image, existing: textures.append(image) or 'texture',
-    )
-    panel = SimpleNamespace(
-        _preview_source=CellCountImage(_FIELD, 8, LED1, 0.5),
-        _preview_image=None,
-        _method=_METHOD,
-    )
-
-    panel_module.CellCountControls._regenerate_image_preview(panel)
-
-    expected = session.post_processing.preview_cell_count(
-        CellCountImage(_FIELD, 8, LED1, 0.5),
-        _METHOD,
-    ).image
-    assert np.array_equal(panel._preview_image, expected)
-    assert len(textures) == 1 and np.array_equal(textures[0], expected)
-    assert shown.texture == 'texture'

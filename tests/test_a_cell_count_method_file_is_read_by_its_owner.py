@@ -13,11 +13,9 @@ and the panel stores a method only from that answer.
 
 from __future__ import annotations
 
-import dataclasses
 import errno
 import json
 import os
-from types import SimpleNamespace
 
 import pytest
 
@@ -173,81 +171,3 @@ def test_a_missing_file_is_refused_naming_it(post, tmp_path):
         post.load_cell_count_method(path)
     assert refused.value.reason == 'path_not_found'
     assert path in str(refused.value)
-
-
-@pytest.fixture
-def boundary(monkeypatch, post):
-    """The GUI boundary, inline: run the call, keep what it raised, then redraw."""
-    import ui.post_processing as panel_module
-
-    outcomes = []
-
-    def reported(call, redraw, label):
-        try:
-            call()
-        except Exception as e:
-            outcomes.append((label, e))
-        if redraw is not None:
-            redraw()
-
-    monkeypatch.setattr(panel_module, 'run_reported', reported)
-    monkeypatch.setattr(
-        panel_module._app_ctx, 'ctx', SimpleNamespace(session=SimpleNamespace(post_processing=post))
-    )
-    return outcomes
-
-
-def _panel(method: CellCountMethod | None = None) -> SimpleNamespace:
-    import ui.post_processing as panel_module
-
-    shown = []
-    panel = SimpleNamespace(
-        ids={
-            'slider_cell_count_area_id': SimpleNamespace(max=100),
-            'slider_cell_count_perimeter_id': SimpleNamespace(max=100),
-        },
-        _method=method or CellCountMethod(),
-        _preview_source=None,
-        _preview_pixel_size_um=None,
-        _size_scale=None,
-        _set_ui_to_method=shown.append,
-        shown=shown,
-    )
-    panel._take_size_scale = panel_module.CellCountControls._take_size_scale.__get__(panel)
-    return panel
-
-
-def test_the_panel_holds_a_loaded_method_and_shows_it_at_its_scale(tmp_path, boundary):
-    import ui.post_processing as panel_module
-
-    panel = _panel()
-    path = _write(tmp_path / 'method.json', _saved(pixels_per_um=3.0))
-    panel_module.CellCountControls.load_method_from_file(panel, path)
-    assert boundary == []
-    assert panel._method == CellCountMethod(pixels_per_um=3.0)
-    assert panel.shown == [panel._method]
-    assert panel._size_scale.pixels_per_um == 3.0
-
-
-def test_a_refused_file_leaves_the_panels_method_as_it_was(tmp_path, boundary):
-    import ui.post_processing as panel_module
-
-    panel = _panel()
-    before = panel._method
-    path = _write(tmp_path / 'method.json', _saved(pixels_per_um=0))
-    panel_module.CellCountControls.load_method_from_file(panel, path)
-    [(label, refused)] = boundary
-    assert label == 'LOAD_CELL_COUNT_METHOD'
-    assert refused.reason == 'method_invalid'
-    assert panel._method is before
-    assert panel.shown == [before]
-
-
-def test_the_panel_saves_through_the_session(post, tmp_path, boundary):
-    import ui.post_processing as panel_module
-
-    method = dataclasses.replace(CellCountMethod(), pixels_per_um=4.0)
-    path = str(tmp_path / 'method.json')
-    panel_module.CellCountControls.save_method_as(_panel(method), path)
-    assert boundary == []
-    assert post.load_cell_count_method(path) == method

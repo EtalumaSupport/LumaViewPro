@@ -326,21 +326,6 @@ def test_a_home_button_whose_home_faults_shows_it_once(sim_session, center_posts
     assert shown == [('UI:HOME_Z', 'driver_failed')]
 
 
-def test_a_burst_of_scroll_ticks_is_one_jog_of_the_last_ticks_speed(gui_ctx, monkeypatch):
-    from ui import shader, ui_helpers
-
-    jogs = []
-    # a stand-in by design: the subject is the debounce, which hands the
-    # jog on; the jog itself is the API's (test_a_jog_needs_a_known_objective).
-    monkeypatch.setattr(ui_helpers, 'jog', lambda *a: jogs.append(a))
-    viewer = types.SimpleNamespace(_scroll_z_pending=None)
-    for pending in [(1.0, False), (2.0, False), (-1.5, True)]:
-        viewer._scroll_z_pending = pending
-    shader.ShaderViewer._flush_scroll_z(viewer, 0)
-
-    assert jogs == [('Z', -1.5, True)], 'one jog, of the last tick, at its speed and coarseness'
-
-
 class TestALongMemberCarriesItsBudget:
     """A member that declares how long it may run is not a slow task when it runs that long."""
 

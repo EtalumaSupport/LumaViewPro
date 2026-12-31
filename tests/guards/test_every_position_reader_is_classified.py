@@ -67,11 +67,6 @@ CLASSIFIED = {
     'qt/panels/motion.py::MotionPanel.redraw': DISPLAYS,
     'qt/panels/motion_stage_map.py::StageMap._draw': DISPLAYS,
     'qt/panels/protocol.py::ProtocolPanel._add_pressed._add': DISPLAYS,
-    'ui/motion_settings.py::XYStageControl.get_xy_positions': DISPLAYS,
-    'ui/protocol_settings.py::ProtocolSettings.insert_step_ex': DISPLAYS,
-    'ui/stage.py::Stage.draw_labware_io_calculations': DISPLAYS,
-    'ui/vertical_control.py::VerticalControl.redraw_z': DISPLAYS,
-    'ui/vertical_control.py::VerticalControl.show_z': DISPLAYS,
 }
 
 

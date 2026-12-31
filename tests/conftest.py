@@ -37,15 +37,9 @@ import psutil
 import pytest
 
 from _lumascope.drivers import host_clock
-from _lumascope.modules.app_environment import set_kivy_environment
-
-# The suite's Kivy starts in the GUI's environment: no ~/.kivy/logs, no
-# command line read, its WARNING level. A test may import Kivy before
-# anything of the app's runs, so it is set here, first.
-set_kivy_environment()
 
 # ---------------------------------------------------------------------------
-# Path setup -- the checkout's root for `tests.` and `ui.`. Its src/ is first
+# Path setup -- the checkout's root for `tests.` and `qt.`. Its src/ is first
 # already (pytest's pythonpath), and every process the suite starts inherits
 # it through PYTHONPATH, so a child runs this checkout's API whatever
 # lumascope.pth the interpreter holds.
@@ -188,8 +182,8 @@ def _checkout_logs_changed() -> list[str]:
 
 
 def install_mock_deps():
-    """Install MagicMock stand-ins for the layers a test never has: the GUI
-    (kivy), the camera SDKs, the USB bus, the network client (requests) and
+    """Install MagicMock stand-ins for the layers a test never has:
+    the camera SDKs, the USB bus, the network client (requests) and
     the user directories (platformdirs).
 
     Never a library the test runner itself reads: pytest-xdist takes its
@@ -204,14 +198,6 @@ def install_mock_deps():
         'platformdirs': StandIn(),
         'requests': StandIn(),
         'requests.structures': StandIn(),
-        'kivy': StandIn(),
-        'kivy.clock': StandIn(),
-        # EventLoop.status must read as a RUNNING loop: the pre-mainloop
-        # popup detector fires on 'idle', and a bare MagicMock attribute
-        # would compare unequal to every real value and false-negative --
-        # or, gated the other way, mark every headless popup pre-mainloop.
-        'kivy.base': StandIn(EventLoop=StandIn(status='started')),
-        'kivy.app': StandIn(),
         # FX2 / libusb -- skipped when --run-fx2-hardware is set. A typed
         # stub: the driver tells a timeout from a removal by these
         # libraries' exception classes.
@@ -239,7 +225,6 @@ def install_mock_deps():
             continue
         sys.modules.setdefault(name, mock_mod)
 
-    _install_kivy_uix_stubs()
     # The host's sleep request: a test never holds the computer awake, and
     # every host answers alike.
     _host_power_stub.install()
@@ -255,89 +240,6 @@ def install_mock_deps():
 
         _lumascope.lvp_logger.log_dir = str(_RUN_LOG_FOLDER)
         _lumascope.lvp_logger.configure_logging(log_files=False)
-
-
-class StubWidget:
-    """Subclassable stand-in for every kivy.uix base a ui/ module inherits.
-
-    A bare MagicMock cannot be subclassed, so widget modules would only
-    import if some earlier test file had installed a real stub module --
-    an import-order dependence that made whole test files pass or fail
-    depending on which file ran first. Registering real ModuleType stubs
-    here, before collection, removes the ordering.
-    """
-
-    def __init__(self, **kwargs):
-        pass
-
-
-def _install_kivy_uix_stubs():
-    """Register stubs for every kivy submodule production code imports.
-
-    The top-level `kivy` mock is not a package, so importing any
-    UNregistered `kivy.x` submodule raises ModuleNotFoundError; the set
-    below covers every `from kivy.<x>` in ui/, src/_lumascope/modules/, plugins/ and
-    lumaviewpro.py. setdefault, like the MagicMock deps above: a test
-    file that installs its own richer stub for one of these names keeps
-    it.
-    """
-    for name in (
-        'kivy.animation',
-        'kivy.core',
-        'kivy.core.image',
-        'kivy.core.text',
-        'kivy.core.window',
-        'kivy.factory',
-        'kivy.graphics',
-        'kivy.graphics.opengl',
-        'kivy.graphics.texture',
-        'kivy.input',
-        'kivy.lang',
-        'kivy.lang.builder',
-        'kivy.metrics',
-        'kivy.properties',
-        'kivy.uix',
-    ):
-        sys.modules.setdefault(name, StandIn())
-
-    # One name per `from kivy.uix.<mod> import <Base>` in ui/ (ui/walk.py
-    # included), src/_lumascope/modules/, plugins/, lumaviewpro.py -- keep in sync with that
-    # import set.
-    bases = {
-        'accordion': ('Accordion', 'AccordionItem'),
-        'behaviors': ('ButtonBehavior',),
-        'boxlayout': ('BoxLayout',),
-        'button': ('Button',),
-        'dropdown': ('DropDown',),
-        'floatlayout': ('FloatLayout',),
-        'image': ('Image',),
-        'label': ('Label',),
-        'modalview': ('ModalView',),
-        'popup': ('Popup',),
-        'progressbar': ('ProgressBar',),
-        'scatter': ('Scatter',),
-        'scrollview': ('ScrollView',),
-        'slider': ('Slider',),
-        'spinner': ('Spinner', 'SpinnerOption'),
-        'textinput': ('TextInput',),
-        'togglebutton': ('ToggleButton',),
-        'widget': ('Widget',),
-    }
-    for mod_name, class_names in bases.items():
-        full_name = f'kivy.uix.{mod_name}'
-        mod = ModuleType(full_name)
-        for class_name in class_names:
-            setattr(mod, class_name, StubWidget)
-        sys.modules.setdefault(full_name, mod)
-
-    # ui/walk.py drives the window with Kivy's test touch; the class is a
-    # stand-in here like every other Kivy name, so the real driver module
-    # imports and a test patches the one member it asks.
-    tests_pkg = ModuleType('kivy.tests')
-    common = ModuleType('kivy.tests.common')
-    common.UnitTestTouch = StubWidget
-    sys.modules.setdefault('kivy.tests', tests_pkg)
-    sys.modules.setdefault('kivy.tests.common', common)
 
 
 # Run at conftest import time -- before any test file is collected.
@@ -829,8 +731,8 @@ def _no_refused_edit_outlives_its_test():
     """Each test starts with no refused edit on record for the input being handled.
 
     The boundary remembers the frame of the last refused request, and a
-    button pressed in that frame does not act. Kivy's frame count does not
-    advance under the suite, so one test's refused edit would be "this
+    button pressed in that frame does not act. With no window the count of
+    inputs does not advance, so one test's refused edit would be "this
     input" for every later test on the worker. Not imported here when no
     test has.
     """
@@ -1322,7 +1224,7 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         'markers',
-        'needs_display: opens a real Kivy or Tk window, so a plain run in a '
+        'needs_display: opens a real window, so a plain run in a '
         'development tree leaves it out (tests/push_set.py); skipped on a Linux '
         'host with no display, but on CI, which has a virtual one, it fails',
     )
@@ -1736,25 +1638,6 @@ def sim_session_on_its_own_installation(tmp_path):
     )
     yield session
     session.shutdown()
-
-
-@pytest.fixture
-def gui_ctx(sim_session, monkeypatch):
-    """The GUI's app context over ``sim_session``, built as the GUI host builds it.
-
-    The widget fields start empty: the Kivy tree never runs here, so a test
-    hands in the panels its subject reads (``gui_ctx.motion_settings = ...``).
-    The main widget answers the scope, as the host's does.
-    """
-    from types import SimpleNamespace
-
-    import _lumascope.modules.app_context as app_context
-
-    ctx = app_context.AppContext.over_session(
-        sim_session, lumaview=SimpleNamespace(scope=sim_session.scope)
-    )
-    monkeypatch.setattr(app_context, 'ctx', ctx)
-    return ctx
 
 
 @pytest.fixture(scope='module')

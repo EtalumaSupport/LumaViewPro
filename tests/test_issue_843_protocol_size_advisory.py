@@ -19,8 +19,6 @@ advisory gives one scan's size and a full run's.
 Reuses the Protocol builders from test_protocol_roundtrip.
 """
 
-from types import SimpleNamespace
-
 import pytest
 
 from _lumascope.modules.common_utils import (
@@ -28,7 +26,6 @@ from _lumascope.modules.common_utils import (
     format_disk_size_mb,
 )
 from _lumascope.modules.image_mode import RecordingFormat
-from _lumascope.modules.scope_session import ControlsLock
 from _lumascope.modules.write_size import estimate_step_write_mb
 from tests.protocol_drives import a_frame_sizing
 from tests.test_protocol_roundtrip import _build_protocol, _make_step
@@ -163,135 +160,6 @@ class TestTheMessageNamesBothNumbers:
         # criterion and the code cannot disagree: binary gives 2.34, decimal
         # gives 2.46, and only one of them is what the disk checks mean.
         assert format_disk_size_mb(2_457_600) == '2.3 TB'
-
-
-class TestTheGuiRendersAndDecidesNothing:
-    """T4 + T5: whether a protocol is large is the session's answer.
-
-    Behavioural, not a source pin: the render method is called UNBOUND on a
-    SimpleNamespace carrying only what it touches, so a mutation of any branch
-    turns exactly the test for that branch red. Widgets cannot be instantiated
-    under the stubbed Kivy base; the unbound call sidesteps that.
-    """
-
-    def _fake_self(self):
-        return SimpleNamespace(
-            ids={'protocol_size_advisory_label': SimpleNamespace(text='UNSET')},
-            _protocol=object(),
-            protocol_size_advisory_active=None,
-        )
-
-    def _fake_ctx(self, *, advisory, run_lockout=False, asked=None):
-        def protocol_size_advisory(protocol):
-            if asked is not None:
-                asked.append(protocol)
-            return advisory
-
-        return SimpleNamespace(
-            session=SimpleNamespace(
-                controls_lock=ControlsLock(
-                    run_named='A protocol run is in progress.' if run_lockout else None,
-                    control_named=None,
-                    recording=False,
-                ),
-                protocol_size_advisory=protocol_size_advisory,
-            )
-        )
-
-    def test_it_renders_exactly_what_the_session_returned(self, monkeypatch):
-        # The sentence is the session's, verbatim -- the GUI does not compose,
-        # reformat or threshold it. A deliberately odd message makes that
-        # impossible to pass by accident.
-        from ui.protocol_settings import ProtocolSettings
-        import _lumascope.modules.app_context as _app_ctx
-
-        advisory = SimpleNamespace(num_steps=1, scan_mb=1.0, run_mb=1.0, message='SESSION SENTENCE')
-        fake = self._fake_self()
-        monkeypatch.setattr(_app_ctx, 'ctx', self._fake_ctx(advisory=advisory))
-
-        ProtocolSettings._update_protocol_size_advisory(fake)
-
-        assert fake.ids['protocol_size_advisory_label'].text == 'SESSION SENTENCE'
-        assert fake.protocol_size_advisory_active is True
-
-    def test_no_advisory_clears_the_line_and_collapses_the_row(self, monkeypatch):
-        from ui.protocol_settings import ProtocolSettings
-        import _lumascope.modules.app_context as _app_ctx
-
-        fake = self._fake_self()
-        monkeypatch.setattr(_app_ctx, 'ctx', self._fake_ctx(advisory=None))
-
-        ProtocolSettings._update_protocol_size_advisory(fake)
-
-        assert fake.ids['protocol_size_advisory_label'].text == ''
-        assert fake.protocol_size_advisory_active is False
-
-    def test_the_gui_holds_no_threshold_of_its_own(self, monkeypatch):
-        # A protocol the GUI might think is large, with the session saying no:
-        # nothing is shown. The decision is the session's, not a step count
-        # compared here.
-        from ui.protocol_settings import ProtocolSettings
-        import _lumascope.modules.app_context as _app_ctx
-
-        fake = self._fake_self()
-        fake._protocol = _build_protocol(
-            [_make_step(name=f'S{i}') for i in range(PROTOCOL_SIZE_ADVISORY_STEPS + 1)]
-        )
-        monkeypatch.setattr(_app_ctx, 'ctx', self._fake_ctx(advisory=None))
-
-        ProtocolSettings._update_protocol_size_advisory(fake)
-
-        assert fake.ids['protocol_size_advisory_label'].text == ''
-        assert fake.protocol_size_advisory_active is False
-
-    def test_it_does_not_recompute_while_a_run_holds_the_lock(self, monkeypatch):
-        # Without the early return the estimate runs at the step-navigation
-        # refresh rate for the whole length of every run. The label must keep
-        # its last text, which stays correct because a run cannot change the
-        # protocol.
-        from ui.protocol_settings import ProtocolSettings
-        import _lumascope.modules.app_context as _app_ctx
-
-        asked = []
-        fake = self._fake_self()
-        fake.ids['protocol_size_advisory_label'].text = 'PREVIOUS TEXT'
-        monkeypatch.setattr(
-            _app_ctx, 'ctx', self._fake_ctx(advisory=None, run_lockout=True, asked=asked)
-        )
-
-        ProtocolSettings._update_protocol_size_advisory(fake)
-
-        assert asked == [], 'the session must not be asked while a run holds the lock'
-        assert fake.ids['protocol_size_advisory_label'].text == 'PREVIOUS TEXT'
-
-    def test_a_missing_label_is_survivable(self, monkeypatch):
-        # The method runs from the step-navigation refresh, which fires before
-        # the kv ids are populated on some paths.
-        from ui.protocol_settings import ProtocolSettings
-        import _lumascope.modules.app_context as _app_ctx
-
-        fake = SimpleNamespace(ids={}, _protocol=object(), protocol_size_advisory_active=None)
-        monkeypatch.setattr(_app_ctx, 'ctx', self._fake_ctx(advisory=None))
-
-        ProtocolSettings._update_protocol_size_advisory(fake)
-
-    def test_the_advisory_raises_no_popup(self, monkeypatch):
-        # Eric's ruling was a non-blocking line, explicitly not a modal that
-        # must be acknowledged. Any popup helper reached from this path fails.
-        from ui.protocol_settings import ProtocolSettings
-        import _lumascope.modules.app_context as _app_ctx
-
-        import ui.protocol_settings as ps_module
-
-        def _explode(*args, **kwargs):
-            raise AssertionError('the size advisory must not raise a popup')
-
-        monkeypatch.setattr(ps_module, 'show_notification_popup', _explode, raising=False)
-        advisory = SimpleNamespace(num_steps=1, scan_mb=1.0, run_mb=1.0, message='x')
-        fake = self._fake_self()
-        monkeypatch.setattr(_app_ctx, 'ctx', self._fake_ctx(advisory=advisory))
-
-        ProtocolSettings._update_protocol_size_advisory(fake)
 
 
 class TestTheEstimateSizesEveryShape:

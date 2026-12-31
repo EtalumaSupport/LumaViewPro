@@ -246,8 +246,8 @@ def test_only_the_newest_logs_are_copied(tmp_path):
     ]
 
 
-@pytest.mark.parametrize('entry', ['lumaviewpro.py', 'lumaviewpro_qt.py'])
-def test_startup_captures_installer_logs_after_logging_is_available(entry):
+def test_startup_captures_installer_logs_after_logging_is_available():
+    entry = 'lumaviewpro_qt.py'
     source = (pathlib.Path(__file__).resolve().parents[1] / entry).read_text(encoding='utf-8')
     call = source.find('capture_installer_logs(')
     logger_import = source.find('from _lumascope.lvp_logger import')

@@ -14,7 +14,6 @@ from __future__ import annotations
 import os
 import pathlib
 import sys
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -110,31 +109,3 @@ def test_a_folder_named_like_an_image_is_not_counted_and_named(tmp_path):
 
     [(name, cause)] = failed.value.errors
     assert name == 'stack.tif' and 'stack.tif is a folder, not a file' in cause, cause
-
-
-def test_the_panel_reports_an_unreadable_preview_and_keeps_its_image(
-    tmp_path, monkeypatch, gui_ctx
-):
-    import ui.post_processing as panel_module
-
-    outcomes = []
-
-    def reported(call, redraw, label):
-        try:
-            call()
-        except Exception as e:
-            outcomes.append((label, e))
-        if redraw is not None:
-            redraw()
-
-    monkeypatch.setattr(panel_module, 'run_reported', reported)
-    shown = []
-    panel = SimpleNamespace(_preview_source=None, set_preview_source=shown.append)
-    broken = tmp_path / 'broken.tif'
-    broken.write_bytes(b'not a tiff')
-    panel_module.CellCountControls.set_preview_source_file(panel, str(broken))
-    [(label, refused)] = outcomes
-    assert label == 'LOAD_CELL_COUNT_INPUT_IMAGE'
-    assert isinstance(refused, PostProcessingRefusedError)
-    assert shown == []
-    assert panel._preview_source is None

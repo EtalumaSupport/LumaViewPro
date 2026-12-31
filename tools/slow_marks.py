@@ -443,7 +443,7 @@ def apply(report: dict, root: pathlib.Path = REPO) -> list[str]:
 
 
 # The checkout's own packages, the import block's last group.
-_FIRST_PARTY = frozenset({'_lumascope', 'lumascope', 'qt', 'tests', 'tools', 'ui'})
+_FIRST_PARTY = frozenset({'_lumascope', 'lumascope', 'qt', 'tests', 'tools'})
 
 
 def _import_group(node: ast.Import | ast.ImportFrom) -> str:

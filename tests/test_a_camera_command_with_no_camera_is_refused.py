@@ -758,33 +758,6 @@ def test_a_camera_removed_during_bring_up_is_reported_once_and_the_scope_comes_u
     assert [n.detail for n in _camera_posts(center_posts)] == [MissingPart(Part.CAMERA).sentence]
 
 
-class _CameraControls:
-    """A panel holding camera controls: what it was last told about the camera."""
-
-    camera_connected = None
-
-
-@pytest.mark.parametrize('connected', (True, False))
-def test_the_gui_camera_controls_follow_whether_a_camera_is_connected(gui_ctx, connected):
-    from types import SimpleNamespace
-
-    from _lumascope.modules import common_utils
-    from ui.image_settings import ImageSettings
-
-    layers = {layer: _CameraControls() for layer in common_utils.get_channels()}
-    microscope = _CameraControls()
-    gui_ctx.motion_settings = SimpleNamespace(ids={'microscope_settings_id': microscope})
-    if not connected:
-        gui_ctx.scope.simulation.remove_camera()
-
-    ImageSettings.set_camera_controls_support(
-        SimpleNamespace(channel_control_lookup=lambda channel: layers[channel])
-    )
-
-    assert {layer.camera_connected for layer in layers.values()} == {connected}
-    assert microscope.camera_connected is connected
-
-
 def test_a_grab_is_sized_by_its_floors_when_the_camera_never_reported_an_exposure():
     from tests.test_camera_getter_sentinel_containment import (
         _build_camera,

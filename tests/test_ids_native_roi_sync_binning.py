@@ -25,52 +25,12 @@ pins that the GUI frame handler reads no hardware binning, and the math
 invariant, exercised with the pure binning functions the fixed code calls.
 """
 
-import ast
-import pathlib
-
 import _lumascope.modules.binning as binning
 
-REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-MS_PATH = REPO_ROOT / 'ui' / 'microscope_settings.py'
 
 # The IDS driver crops to the exact request, so its deliverable granularity is
 # even (2x2); a 1900 native stays 1900 at 1x and 950 at 2x.
 IDS_ALIGN = {'width': 2, 'height': 2}
-
-
-def _method_node(name: str) -> ast.FunctionDef:
-    tree = ast.parse(MS_PATH.read_text(encoding='utf-8'))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == name:
-            return node
-    raise AssertionError(f'{name} not found in {MS_PATH}')
-
-
-def _calls_named(method: ast.FunctionDef, attr: str) -> list[ast.Call]:
-    return [
-        n
-        for n in ast.walk(method)
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == attr
-    ]
-
-
-class TestProductionSourcesSyncBinning:
-    """Pin the fix in production source so it cannot silently regress."""
-
-    def test_frame_size_does_not_read_async_hardware_binning(self):
-        method = _method_node('frame_size')
-        assert not _calls_named(method, 'get_binning_size'), (
-            'frame_size must reconstruct native against the sync UI binning '
-            '(_ui_binning_size), not imaging.get_binning_size().'
-        )
-
-    def test_ui_binning_helper_reads_settings_binning(self):
-        method = _method_node('_ui_binning_size')
-        body = ast.dump(method)
-        assert "'binning'" in body and "'size'" in body, (
-            "_ui_binning_size must read settings['binning']['size'] (the "
-            'synchronous UI binning), the SSOT the displayed value matches.'
-        )
 
 
 class TestSyncBinningMathInvariant:

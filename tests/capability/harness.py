@@ -20,8 +20,11 @@ Each probe runs as its own process, by hand: the suite never collects one
 (a probe defines no `test_` function), and only
 `tests/test_a_probe_reaches_hardware_only_through_its_door.py` runs two as
 subprocesses. A process of its own is not a style choice:
-`tests/conftest.py` installs Kivy mocks at import time, and the
-load-bearing assertion here is that Kivy is ABSENT from `sys.modules`.
+`tests/conftest.py` installs stand-ins at import time, and the
+load-bearing assertion here is that no GUI toolkit is in `sys.modules`.
+
+A probe's "GUI entry" names the control whose job it does. The `ui/` files and
+kv lines are the Kivy window's, at the tag `last-kivy-window`.
 
 THE TARGET. A probe asks its question of the simulator unless it is run with
 `--hardware` on its command line, and then of the scope connected to this

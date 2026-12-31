@@ -1,4 +1,8 @@
-# The Qt window: where it stands
+# The Qt window: where it stood beside Kivy's
+
+The Kivy window was deleted from this branch after the tag
+`last-kivy-window`. This page is the comparison of the two as it was while
+both were here; its Kivy figures and file names are that tag's.
 
 The trunk holds a second window for LumaViewPro, built with Qt
 (PySide6 6.12.1) in place of Kivy. LumaViewPro moves to it after 4.0; 4.0

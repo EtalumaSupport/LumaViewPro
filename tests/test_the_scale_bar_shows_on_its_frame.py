@@ -15,8 +15,8 @@ The label is readable at any binning: never smaller than the recording
 timestamp's text unless the frame cannot hold it, and only the pixels its
 text covers at least half are written.
 
-Scale-bar rendering is pure numpy/cv2, so the draw's tests run without the
-Kivy app; they need a scale, which the scale_capabilities fixture supplies.
+Scale-bar rendering is pure numpy/cv2, so the draw's tests run without a
+window; they need a scale, which the scale_capabilities fixture supplies.
 The capture's test runs on the simulated scope, no GUI, so the colour is the
 API's.
 
@@ -219,7 +219,7 @@ def test_the_setting_is_refused_while_the_scope_is_held(sim_session, kind):
 def test_a_frame_drawn_while_another_shape_takes_the_cache_gets_its_own_bar():
     """The cache slot is read once: a frame keeps the mask it checked, whoever replaces the slot.
 
-    Kivy's display thread and a capture draw at once; a thread that replaced
+    A window's display thread and a capture draw at once; a thread that replaced
     the slot between this draw's check and its read once handed this frame
     the other shape's mask (an IndexError) or another objective's (a bar of
     the wrong length).

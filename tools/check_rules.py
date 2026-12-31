@@ -530,7 +530,7 @@ def _check_rule_27d(tree: ast.AST, content: str, path: str) -> list[Violation]:
 
 _TIFFFILE_OWNER = 'src/_lumascope/modules/image_utils.py'
 
-_CV2_CHANNEL_IO_PATH_SCOPE = ('src/_lumascope/', 'ui/')
+_CV2_CHANNEL_IO_PATH_SCOPE = ('src/_lumascope/', 'qt/')
 _CV2_CHANNEL_IO_FILE_EXEMPT = frozenset(
     {
         # image_utils.py owns load_pixels, the one read of a saved picture,
@@ -552,7 +552,6 @@ _CV2_CHANNEL_FALSE_COLOR_BOUNDARY_PATHS = frozenset(
         # color via mono_to_rgb_falsecolor at the display / encode edge,
         # not at the storage edge -- mono fluorescence saves keep the
         # layer as TIFF metadata.
-        'ui/main_display.py',
         'src/_lumascope/modules/video_capture.py',
         # Sanctioned save-layer exception: the user-opt-in false-color image
         # mode (default OFF) deliberately widens 16-bit fluorescence to
@@ -614,7 +613,7 @@ def _check_tifffile_one_importer(tree: ast.AST, path: str) -> list[Violation]:
 
 def _check_cv2_channel_io(tree: ast.AST, path: str) -> list[Violation]:
     """Block bare ``cv2.imread`` / ``cv2.imdecode`` / ``cv2.imwrite`` /
-    ``cv2.VideoWriter`` in production ``src/_lumascope/`` and ``ui/``
+    ``cv2.VideoWriter`` in production ``src/_lumascope/`` and ``qt/``
     outside the canonical owner files.
 
     Bug shape this prevents: callers reach for ``cv2.imread`` /
@@ -629,7 +628,7 @@ def _check_cv2_channel_io(tree: ast.AST, path: str) -> list[Violation]:
     ``_lumascope.modules.video_writer.VideoWriter`` class, which encodes
     through PyAV and reaches no cv2.
 
-    Path scope: only fires on ``src/_lumascope/`` and ``ui/`` sources. File-
+    Path scope: only fires on ``src/_lumascope/`` and ``qt/`` sources. File-
     level exempt for the canonical owner files in
     ``_CV2_CHANNEL_IO_FILE_EXEMPT``. Test files exempt via
     ``_is_test_path``.
@@ -659,7 +658,7 @@ def _check_cv2_channel_io(tree: ast.AST, path: str) -> list[Violation]:
                     node.lineno,
                     node.col_offset,
                     'cv2_channel_io',
-                    f'bare cv2.{f.attr} in src/_lumascope/ or ui/; route through '
+                    f'bare cv2.{f.attr} in src/_lumascope/ or qt/; route through '
                     f'image_utils.imread_color / imwrite_color / '
                     f'videowriter_color (capability-flag wrappers) or the '
                     f'canonical _lumascope.modules.video_writer.VideoWriter class. '

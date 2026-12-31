@@ -17,7 +17,7 @@ from collections import Counter
 from tests.ast_seams import gui_modules
 
 # By window folder, the constructions whose absence would mean the walk lost its way.
-AT_LEAST = {'qt': 3, 'ui': 4}
+AT_LEAST = {'qt': 3}
 
 
 def _constructions():

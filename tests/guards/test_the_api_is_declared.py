@@ -1728,7 +1728,7 @@ def test_a_function_marked_for_the_wire_is_named() -> None:
 
 
 def test_a_stand_in_answering_a_mark_is_not_one() -> None:
-    """The conftest's stand-ins answer any attribute, a mark among them (a kivy property on a widget)."""
+    """The conftest's stand-ins answer any attribute, a mark among them."""
     # a stand-in by design: the conftest's own kind, the thing the seam must not read as a mark
     widget = type('_Widget', (), {'bg_color': MagicMock(), '__module__': 'ui.fixture'})
 

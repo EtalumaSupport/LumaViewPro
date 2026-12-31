@@ -21,19 +21,6 @@ from tests.scope_fakes import construct_session
 from tests.settings_fixtures import complete_settings
 
 
-class TestNoHostCopyOfTheBringUp:
-    def test_microscope_settings_has_no_reconnect_handler(self):
-        # The handler was an unbound 131-line copy of the settings-to-scope
-        # bring-up: it took the registry's unvalidated explicit-name path
-        # and stopped the display thread last, after the scope swap. The
-        # scope-swap seams it called (set_scope, rebind) stay for the
-        # auto-reconnect item; a new handler would be a second bring-up.
-        node = ast_seams.find_def(
-            'ui/microscope_settings.py', 'reconnect', class_name='MicroscopeSettings'
-        )
-        assert node is None, f'MicroscopeSettings.reconnect is back at line {node.lineno}'
-
-
 # ===========================================================================
 # Every scope is built by ScopeSession.create: no other production file
 # constructs a Lumascope
@@ -291,11 +278,8 @@ def _calls(node):
 
 
 class TestTheGuiTakesTheFactory:
-    # Each window's bring-up: its file, its application, and the start of it.
-    _BRING_UPS = (
-        ('lumaviewpro.py', 'LumaViewProApp', '_start_bring_up'),
-        ('qt/host.py', 'QtHost', '_start_bring_up'),
-    )
+    # The window's bring-up: its file, its application, and the start of it.
+    _BRING_UPS = (('qt/host.py', 'QtHost', '_start_bring_up'),)
 
     def test_no_window_constructs_a_session_directly(self):
         # The ratchet cannot see this: a call through the factory is an
@@ -347,92 +331,11 @@ class TestTheGuiTakesTheFactory:
             f'executor_registry imports _lumascope.modules.app_context at {hits}; the provider is handed in'
         )
 
-    def test_main_display_takes_the_scope_before_its_own_init(self):
-        init = ast_seams.find_def('ui/main_display.py', '__init__', class_name='MainDisplay')
-        assert init is not None
-        names = [a.arg for a in init.args.args]
-        assert 'scope' in names and 'camera_type' not in names and 'simulate' not in names, names
-        assign = next(
-            (
-                i
-                for i, stmt in enumerate(init.body)
-                if isinstance(stmt, ast.Assign)
-                and any(isinstance(t, ast.Attribute) and t.attr == 'scope' for t in stmt.targets)
-                and isinstance(stmt.value, ast.Name)
-                and stmt.value.id == 'scope'
-            ),
-            None,
-        )
-        super_init = next(
-            (
-                i
-                for i, stmt in enumerate(init.body)
-                if any(
-                    isinstance(c.func, ast.Attribute)
-                    and c.func.attr == '__init__'
-                    and isinstance(c.func.value, ast.Call)
-                    and isinstance(c.func.value.func, ast.Name)
-                    and c.func.value.func.id == 'super'
-                    for c in _calls(stmt)
-                )
-            ),
-            None,
-        )
-        assert assign is not None, 'no `self.scope = scope` in MainDisplay.__init__'
-        assert super_init is not None and assign < super_init, (
-            'the scope goes on before the kv tree is built'
-        )
-
-    def test_the_gui_builds_its_context_over_its_session(self):
-        """The fit step takes its context from ``AppContext.over_session`` and
-        hands in none of the session's handles itself: the builder reads them
-        off the session (tests/test_the_app_context_is_the_sessions.py), and a
-        handle handed in beside it would be a second construction."""
-        build = ast_seams.find_def('lumaviewpro.py', '_fit', class_name='LumaViewProApp')
-        direct = [
-            c.lineno
-            for c in _calls(build)
-            if isinstance(c.func, ast.Name) and c.func.id == 'AppContext'
-        ]
-        assert direct == [], f'the fit step constructs AppContext( directly at {direct}'
-        built = [
-            c
-            for c in _calls(build)
-            if isinstance(c.func, ast.Attribute)
-            and c.func.attr == 'over_session'
-            and isinstance(c.func.value, ast.Name)
-            and c.func.value.id == 'AppContext'
-        ]
-        assert len(built) == 1, 'the fit step builds its context through the one builder'
-        assert [ast.unparse(a) for a in built[0].args] == ['session']
-        builder = ast_seams.find_def(
-            'src/_lumascope/modules/app_context.py', 'over_session', class_name='AppContext'
-        )
-        (returned,) = [n for n in ast.walk(builder) if isinstance(n, ast.Return)]
-        from_the_session = {kw.arg for kw in returned.value.keywords if kw.arg}
-        handed_in = sorted({kw.arg for kw in built[0].keywords} & from_the_session)
-        assert handed_in == [], f'the fit step hands in handles the session owns: {handed_in}'
-
     def test_the_context_has_no_field_only_the_dead_handler_read(self):
         from _lumascope.modules.app_context import AppContext
 
         fields = set(AppContext.__dataclass_fields__)
         assert 'simulate_mode' not in fields and 'disable_homing' not in fields
-
-    def test_load_settings_renders_and_no_longer_brings_up(self):
-        load = ast_seams.find_def(
-            'ui/microscope_settings.py', 'load_settings', class_name='MicroscopeSettings'
-        )
-        assert load is not None
-        hits = sorted(
-            {c.func.attr for c in _calls(load) if isinstance(c.func, ast.Attribute)}
-            & {'motor_info', 'configure_scope', 'enable_streaming'}
-        )
-        assert hits == [], f'load_settings still runs bring-up steps: {hits}'
-        assert any(
-            isinstance(c.func, ast.Attribute) and c.func.attr == 'reconfigure_for_scope'
-            for c in _calls(load)
-        ), 'load_settings renders the model the Session wrote'
 
 
 # ===========================================================================

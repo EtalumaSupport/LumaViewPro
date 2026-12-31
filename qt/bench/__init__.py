@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The GUI benchmark: the Kivy window, the Qt window and a headless session, measured alike.
+"""The GUI benchmark: the Qt window and a headless session, measured alike.
 
 ``probe`` is what runs inside the measured process; ``run_target`` starts the
 probe and then the host it measures; ``bench`` builds the installations,

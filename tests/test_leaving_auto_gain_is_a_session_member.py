@@ -17,8 +17,6 @@ exposure's per-class floor is pinned in
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -205,47 +203,6 @@ def test_turning_off_a_layer_this_scope_lacks_is_admitted(sim_session):
 # ---------------------------------------------------------------------------
 # The GUI's toggle submits the member on the camera lane
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize('state, enabled', [('down', True), ('normal', False)])
-def test_the_toggle_submits_the_member_on_the_camera_lane_and_redraws(
-    gui_ctx, monkeypatch, state, enabled
-):
-    import ui.channel_control as channel_control
-
-    submits = []
-    monkeypatch.setattr(
-        channel_control,
-        'submit_reported',
-        lambda call, redraw, label, *, lane=None, ahead_of_queue=False: submits.append(
-            SimpleNamespace(call=call, redraw=redraw, label=label, lane=lane)
-        ),
-    )
-    monkeypatch.setattr(channel_control.gui_logger, 'toggle', MagicMock())
-    session = gui_ctx.session
-    session.show_channel('BF')
-    session.set_channel_settings('BF', auto_gain=not enabled)
-    widget = SimpleNamespace(
-        channel='BF',
-        ids={'auto_gain': SimpleNamespace(state=state)},
-        render_channel_values_from_settings=MagicMock(),
-        show_as_shown=MagicMock(),
-    )
-
-    channel_control.ChannelControl.update_auto_gain(widget)
-
-    (submit,) = submits
-    assert submit.lane is gui_ctx.camera_executor
-    assert submit.label == 'AUTO_GAIN_BF'
-    assert session.channel_settings('BF').auto_gain is (not enabled), (
-        'it runs on the lane, not here'
-    )
-    submit.call()
-    assert session.channel_settings('BF').auto_gain is enabled
-    submit.redraw()
-    widget.render_channel_values_from_settings.assert_called_once_with()
-    widget.show_as_shown.assert_called_once_with()
-    channel_control.gui_logger.toggle.assert_called_once_with('AUTO_GAIN_BF', enabled)
 
 
 @pytest.fixture

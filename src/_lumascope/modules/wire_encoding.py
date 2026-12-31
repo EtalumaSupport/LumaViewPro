@@ -166,9 +166,7 @@ class _NotHandedOutError(NoWireFormError):
 PROJECT_PACKAGES = frozenset(
     {
         '_lumascope',
-        'ui',
         'tools',
-        'lumaviewpro',
         'startup_window',
     }
 )

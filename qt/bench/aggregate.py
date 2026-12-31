@@ -57,6 +57,8 @@ ROWS: tuple[tuple[str, tuple[str, ...] | None], ...] = (
     ('Window (device px)', None),
     ('Live image (device px)', None),
 )
+# The two Kivy conditions are in recorded runs only: the committed results and
+# those measured from the tag ``last-kivy-window``.
 CONDITION_ORDER = ('qt', 'qtsmall', 'qtnoframes', 'kivy30', 'kivymax', 'headless', 'bare')
 
 

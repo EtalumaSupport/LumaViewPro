@@ -12,9 +12,7 @@ field, which nothing read, stays gone.
 """
 
 import ast
-import sys
 import threading
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -25,17 +23,10 @@ from tests.frame_records import frame_record, plate
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.protocol_image_writer import ProtocolImageWriter
-from _lumascope.modules.run_events import FrameCaptured, RunEvents
+from _lumascope.modules.run_events import RunEvents
 from tests.ast_seams import gui_modules, parse_module, production_modules
 from tests.stock_channels import LED0
 from tests.scope_fakes import spec_scope
-
-# ui.ui_helpers imports Kivy's clock and a widget; conftest mocks ``kivy`` but
-# not its submodules, so the two it needs are stubbed the way the other GUI
-# module tests stub theirs.
-for _name in ('kivy.clock', 'kivy.uix', 'kivy.uix.scrollview'):
-    sys.modules.setdefault(_name, MagicMock())
-
 
 from _lumascope.modules.run_outcome import EndingLatch
 from _lumascope.modules.channel_record import release_colors
@@ -195,51 +186,9 @@ class TestFrameCapturedCarriesTheSavedFrame:
         assert reported == [(failure, {'solicited': False, 'category': 'frame_captured'})], reported
 
 
-class TestTheGuiHandlerLooksTheDisplayUpLate:
-    def test_a_missing_display_is_reported_by_the_delivery(self, monkeypatch):
-        """A run that starts before the display is built: the handler's late
-        read fails inside the event's delivery, which reports it once,
-        unasked, and the save goes on."""
-        import _lumascope.modules.app_context as _app_ctx
-
-        from _lumascope.modules.notification_center import notifications
-        from ui.ui_helpers import show_captured_frame
-
-        monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace())
-        reported = []
-        monkeypatch.setattr(notifications, 'report_outcome', lambda e, **k: reported.append((e, k)))
-        writer = _writer(RunEvents(frame_captured=show_captured_frame))
-
-        _capture_one_still(writer)
-
-        holds = [(e, k) for e, k in reported if isinstance(e, AttributeError)]
-        assert len(holds) == 1, reported
-        assert holds[0][1]['solicited'] is False
-        assert writer._write_batch._executor.put.called, 'the save itself must still run'
-
-    def test_the_handler_reaches_the_live_display(self, monkeypatch):
-        import _lumascope.modules.app_context as _app_ctx
-
-        from ui.ui_helpers import show_captured_frame
-
-        display = MagicMock()
-        monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope_display=display))
-        image = np.full((2, 2), 200, dtype=np.uint8)
-
-        show_captured_frame(FrameCaptured(image, 1, 8, 8, LED0))
-
-        ((held, frames_summed, bits, white), kw) = display.hold_protocol_saved_image.call_args
-        assert held is image, 'the frame is handed over as saved, unrendered'
-        assert (frames_summed, bits, white) == (1, 8, 8)
-        assert kw['held'].channel == LED0, 'the frame is drawn in its own channel colour'
-
-
-# Each window's hold for a frame: the handler a still's events subscribe, and a run's.
-# The Qt window's run hold is made for its live view, so it is a call.
-_HOLDS = {
-    'ui': {'still': 'show_captured_still', 'run': 'show_captured_frame'},
-    'qt': {'still': '_hold_still', 'run': 'hold_brief()'},
-}
+# The window's hold for a frame: the handler a still's events subscribe, and a run's,
+# which is made for its live view, so it is a call.
+_HOLDS = {'still': '_hold_still', 'run': 'hold_brief()'}
 
 
 def _the_handler(call: ast.Call) -> str | None:
@@ -274,13 +223,12 @@ class TestEveryGuiRunStarterSubscribesTheHandler:
     def test_every_run_events_the_gui_builds_subscribes_its_starters_hold(self):
         """Source-level: a GUI start without its hold would silently show
         nothing, and a run given the still's would hold every frame for the
-        user's still time. Every ``RunEvents(...)`` a window builds subscribes
-        that window's still hold when written as a still's ``events``, and
+        user's still time. Every ``RunEvents(...)`` the window builds subscribes
+        its still hold when written as a still's ``events``, and
         its run hold everywhere else (``_HOLDS``)."""
         built = []
         offenders = []
         for rel, tree in gui_modules():
-            window = 'qt' if rel.startswith(('qt/', 'lumaviewpro_qt')) else 'ui'
             parents = {
                 child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
             }
@@ -291,12 +239,11 @@ class TestEveryGuiRunStarterSubscribesTheHandler:
                     and n.func.id == 'RunEvents'
                 ):
                     kind = 'still' if _given_to_a_still(n, parents) else 'run'
-                    built.append((window, kind, f'{rel}:{n.lineno}'))
-                    wanted = _HOLDS[window][kind]
+                    built.append((kind, f'{rel}:{n.lineno}'))
+                    wanted = _HOLDS[kind]
                     if _the_handler(n) != wanted:
                         offenders.append(f'{rel}:{n.lineno} wants frame_captured={wanted}')
-        kinds = {(window, kind) for window, kind, _where in built}
-        assert kinds == {(window, kind) for window, holds in _HOLDS.items() for kind in holds}, (
+        assert {kind for kind, _where in built} == set(_HOLDS), (
             f'the guard would be vacuous for a kind: {built}'
         )
         assert not offenders, offenders

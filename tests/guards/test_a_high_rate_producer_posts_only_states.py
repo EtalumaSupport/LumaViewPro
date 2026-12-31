@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """What posts to the UI thread at a rate it may not keep up with posts only states.
 
-The display thread posted each frame's validity dot as a fresh Clock
+The display thread posted each frame's validity dot as a fresh
 callback, so a UI thread held up for four days held every one: 8.7 GB. An
 event (``ScopeSession.post_to_ui``) is one entry per post; a state
 (``ScopeSession.post_state_to_ui``) keeps one entry per key however long the
@@ -12,7 +12,7 @@ build's and the support zip's progress, and every listener the GUI adds
 The listeners are read from the GUI's ``add_..._listener`` calls; the rest
 are named. This walk follows each producer through the functions of
 its own module it calls (``self.<method>`` and module-level names) and
-refuses any event post, raw ``Clock`` or ``QTimer`` post, or signal emitted
+refuses any event post, raw ``QTimer`` post, or signal emitted
 (queued across threads, one entry per emit) on the way. A lambda or nested
 ``def`` is what the producer hands to the UI thread, so the walk does not
 enter it: it runs there, and may post events of its own.
@@ -31,30 +31,17 @@ _PRODUCERS = (
     ('qt/panels/post_processing_work.py', 'run_build.progress'),
     ('qt/panels/settings_advanced.py', '_FanRows._watch.shown'),
     ('qt/panels/settings_support.py', 'SupportActions._make_zip.progress'),
-    ('ui/scope_display.py', 'ScopeDisplay._render_one_frame'),
-    ('ui/scope_display.py', 'ScopeDisplay.hold_protocol_saved_image'),
-    ('ui/scope_display.py', 'ScopeDisplay._show_saved_frame'),
-    ('ui/ui_helpers.py', 'show_captured_frame'),
-    ('ui/post_processing.py', 'QuickEnhanceControls._queue_derived_image'),
-    ('ui/progress_popup.py', '_PopupProxy.__setattr__'),
-    ('ui/progress_popup.py', '_HostWidgetProxy.__setattr__'),
-    ('ui/microscope_settings.py', 'MicroscopeSettings._make_zip._progress'),
 )
-# Listeners the reading of the GUI's calls must find, one or more per window.
+# Listeners the reading of the GUI's calls must find.
 _KNOWN_LISTENERS = {
-    ('lumaviewpro.py', 'LumaViewProApp._on_run_state'),
     ('qt/live_view.py', 'LiveView._on_frame'),
     ('qt/panels/motion.py', 'MotionPanel._position_changed'),
-    ('ui/listener_bridge.py', 'UIListenerBridge._on_position_change'),
 }
-# An event post, under its published name and the queue's own, and each toolkit's raw posts.
+# An event post, under its published name and the queue's own, and the toolkit's raw posts.
 _EVENT_POSTS = Words(
     {
         'post_to_ui',
         'schedule_ui',
-        'schedule_once',
-        'schedule_interval',
-        'create_trigger',
         'singleShot',
         'emit',
     }

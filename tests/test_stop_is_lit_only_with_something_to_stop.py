@@ -136,18 +136,3 @@ def test_a_scope_with_no_motors_lights_stop_while_a_run_holds_it(tmp_path):
         assert manual.something_to_stop is False
     finally:
         manual.shutdown()
-
-
-def test_the_window_shows_stop_on_every_scope():
-    """Kivy's STOP is shown and lit from the Session's answer alone, never from
-    whether the scope has motors: a run on a manual scope is stopped by it."""
-    import pathlib
-
-    # pin-justified: a .kv rule has no headless seam; its text is the contract.
-    kv = (pathlib.Path(__file__).resolve().parents[1] / 'ui' / 'lumaviewpro.kv').read_text()
-    start = kv.index('id: stop_button_id')
-    button = kv[start : kv.index('on_press:', start)]
-
-    assert 'opacity: 1 if root.toolbar_shown or root.something_to_stop else 0' in button
-    assert 'disabled: not root.something_to_stop' in button
-    assert 'stage_has_motors' not in button

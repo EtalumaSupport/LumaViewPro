@@ -25,8 +25,7 @@ A line the startup resources notice is told past is marked with what it
 measures: ``[4 GB]{.limit of="memory"}``; it is checked by asking the
 notice's judge at the line and just past it.
 
-A control must be one the Qt window shows, since that is the window that
-ships; a label only the Kivy window shows is a page to correct.
+A control must be one the Qt window shows.
 
 Not checked: a label the UI builds by f-string (other than the drawers', and
 a Qt label built from a literal the loop around it names),
@@ -295,54 +294,6 @@ def _qt_labels():
     return {' '.join(label.split()) for label in labels}
 
 
-def _kivy_labels():
-    """Every literal ``text`` or ``title`` the Kivy window sets, ``\\n`` read as a
-    space, the image modes' labels and every setting picker's choices. Kv rules are read from the ``.kv``
-    files and from the kv strings a module hands ``Builder.load_string``
-    (Advanced Settings is one)."""
-    from ui.microscope_settings import IMAGE_MODE_LABELS
-    from ui.setting_controls import ALL as SETTING_CONTROLS
-    from ui.setting_controls import Picker
-
-    labels = set()
-    kv_line = re.compile(r'^\s*(?:text|title)\s*:\s*(\'[^\']*\'|"[^"]*")\s*$')
-
-    def read_kv(source):
-        for line in source.splitlines():
-            m = kv_line.match(line)
-            if m:
-                labels.add(ast.literal_eval(m.group(1)))
-
-    for kv in _files('ui', '**/*.kv'):
-        read_kv(kv.read_text(encoding='utf-8'))
-    for py in _files('ui', '**/*.py'):
-        for node in ast.walk(ast.parse(py.read_text(encoding='utf-8'))):
-            loads_kv = (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr == 'load_string'
-                and node.args
-                and isinstance(node.args[0], ast.Constant)
-                and isinstance(node.args[0].value, str)
-            )
-            if loads_kv:
-                read_kv(node.args[0].value)
-            sets_a_label = (isinstance(node, ast.keyword) and node.arg in ('text', 'title')) or (
-                isinstance(node, ast.Assign)
-                and any(
-                    isinstance(t, ast.Attribute) and t.attr in ('text', 'title')
-                    for t in node.targets
-                )
-            )
-            if sets_a_label:
-                labels.update(_literal_texts(node.value))
-    labels.update(IMAGE_MODE_LABELS.values())
-    for row in SETTING_CONTROLS:
-        if isinstance(row, Picker):
-            labels.update(row.label(choice) for choice in row.choices)
-    return {' '.join(label.split()) for label in labels}
-
-
 def _resolves_in(tree, dotted):
     node = tree
     for part in dotted.split('.'):
@@ -525,18 +476,8 @@ def test_every_marked_limit_is_the_line_the_resources_notice_is_told_past():
     assert not wrong, f'limits the manual states that the resources notice does not use: {wrong}'
 
 
-def test_every_marked_control_is_a_label_a_window_shows():
-    """A ``{.guilabel}`` is a label of the Qt window or of the Kivy one: words
-    its code gives a control, a conditional's literal branches included, or a
-    value of a label table."""
-    labels = _qt_labels() | _kivy_labels()
-    unknown = [(page, text) for page, text in _marks('guilabel') if text not in labels]
-    assert not unknown, f'controls the manual names that no window shows: {unknown}'
-
-
 def test_the_qt_window_shows_every_control_the_manual_marks():
-    """A control renamed or removed in the Qt window fails here, though the
-    Kivy window still shows it."""
+    """A control renamed or removed in the Qt window fails here."""
     labels = _qt_labels()
     missing = sorted((page, text) for page, text in _marks('guilabel') if text not in labels)
     assert not missing, f'controls the manual names that the Qt window does not show: {missing}'

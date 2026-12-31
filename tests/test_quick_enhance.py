@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import datetime
 import json
-import ast
 import pathlib
 
 import cv2
@@ -1042,46 +1041,3 @@ def test_output_folder_is_reported_from_a_completed_export(tmp_path):
 
     assert QuickEnhancer.output_folder(completed) == tmp_path
     assert QuickEnhancer.output_folder({'created': []}) is None
-
-
-def test_ui_export_done_restores_controls_on_every_terminal_path():
-    """Automatic Enhance owns ``busy`` for the complete export lifetime: the
-    boundary calls ``_export_done`` once whatever the outcome, and it clears
-    ``busy`` before anything else."""
-    source = (pathlib.Path(__file__).resolve().parents[1] / 'ui' / 'post_processing.py').read_text()
-    tree = ast.parse(source)
-    cls = next(
-        node
-        for node in tree.body
-        if isinstance(node, ast.ClassDef) and node.name == 'QuickEnhanceControls'
-    )
-    assert any(
-        isinstance(node, ast.Assign)
-        and any(isinstance(target, ast.Name) and target.id == 'done' for target in node.targets)
-        for node in cls.body
-    )
-    done = next(
-        node
-        for node in cls.body
-        if isinstance(node, ast.FunctionDef) and node.name == '_export_done'
-    )
-    first = done.body[0]
-    assert (
-        isinstance(first, ast.Assign)
-        and ast.unparse(first.targets[0]) == 'self.busy'
-        and isinstance(first.value, ast.Constant)
-        and first.value.value is False
-    ), 'self.busy = False must be the first statement of _export_done'
-
-
-def test_a_selection_starts_enhance_through_one_member():
-    source = (pathlib.Path(__file__).resolve().parents[1] / 'ui' / 'post_processing.py').read_text()
-    tree = ast.parse(source)
-    cls = next(
-        node
-        for node in tree.body
-        if isinstance(node, ast.ClassDef) and node.name == 'QuickEnhanceControls'
-    )
-    members = {node.name: node for node in cls.body if isinstance(node, ast.FunctionDef)}
-    assert 'set_source_file' not in members and 'set_source_folder' not in members
-    assert 'self.export(' in ast.get_source_segment(source, members['set_source'])

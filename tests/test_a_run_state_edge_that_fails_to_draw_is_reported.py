@@ -9,10 +9,7 @@ nothing waits on it, so its fault is reported where it stops, unsolicited,
 and the next edge draws again.
 """
 
-import ast
-
 from _lumascope.modules.notification_center import notifications
-from tests.ast_seams import find_def
 
 
 class TestRunUnasked:
@@ -52,30 +49,3 @@ class TestRunUnasked:
 
         assert len(drawn) == 2
         assert len(reports) == 1
-
-
-def test_the_apps_run_state_listener_draws_through_run_unasked():
-    # The fit step starts the window once the session exists.
-    fit = find_def('lumaviewpro.py', '_fit', class_name='LumaViewProApp')
-    assert fit is not None, 'LumaViewProApp._fit is gone'
-    listeners = [
-        node
-        for node in ast.walk(fit)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == 'add_status_listener'
-    ]
-    assert len(listeners) == 1, 'the App registers one run-state listener'
-    registered = ast.unparse(listeners[0])
-    # Handed over as the App's own member, so the close can remove it: what
-    # it runs is that member's body.
-    handed = listeners[0].args[0]
-    if isinstance(handed, ast.Attribute) and ast.unparse(handed.value) == 'self':
-        member = find_def('lumaviewpro.py', handed.attr, class_name='LumaViewProApp')
-        assert member is not None, f'the listener LumaViewProApp.{handed.attr} is gone'
-        registered = ast.unparse(member)
-    assert 'publish_run_state' in registered
-    assert 'run_unasked' in registered, (
-        'publish_run_state runs bare on the clock: a raise in it during the start '
-        'ends the application'
-    )

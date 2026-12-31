@@ -2,7 +2,7 @@
 """LVP-A-19 / Issue 'startup NameError' -- App-build undefined-name regression test.
 
 Catches the class of failure that broke production startup on
-2026-05-04: a `lumaviewpro.py` mechanical refactor (LVP-A-3 partial,
+2026-05-04: a mechanical refactor of the Kivy window's `lumaviewpro.py` (LVP-A-3 partial,
 commit `0f52812`) deleted module-level globals that were referenced
 inside `LumaViewProApp.build()` but never assigned there. Production
 hit `NameError: name 'live_histo_setting' is not defined` on first
@@ -38,13 +38,11 @@ import sys
 import pytest
 
 
-# Files to scan for undefined names: lumaviewpro.py, where the
-# production startup-fail occurred, and the Qt window's entry with the
-# host its start runs in, the same work in that window. Add more
+# Files to scan for undefined names: the Qt window's entry and the host
+# its start runs in, the work the failed startup was in. Add more
 # entry-point-style files here as further mechanical refactors land
 # in code paths not covered by direct unit tests.
 _SCAN_FILES = [
-    'lumaviewpro.py',
     'lumaviewpro_qt.py',
     'qt/host.py',
 ]

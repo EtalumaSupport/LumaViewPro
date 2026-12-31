@@ -61,8 +61,6 @@ cyclonedx-python-lib==11.14.0
     # via pip-audit
 defusedxml==0.7.1
     # via py-serializable
-docutils==0.23.2
-    # via kivy
 elementpath==5.1.4
     # via xmlschema
 execnet==2.1.2
@@ -73,8 +71,6 @@ fastapi==0.168.5
     #   -r requirements.in
 filelock==4.7.0
     # via cachecontrol
-filetype==1.2.0
-    # via kivy
 fonttools==4.69.1
     # via
     #   -c requirements-build.txt
@@ -136,18 +132,6 @@ jsonschema==4.26.0
     # via -r requirements-dev.in
 jsonschema-specifications==2025.9.1
     # via jsonschema
-kivy==2.3.2
-    # via -r requirements-dev.in
-kivy-deps-angle==0.4.0 ; python_full_version < '3.14' and sys_platform == 'win32'
-    # via kivy
-kivy-deps-angle==0.5.0 ; python_full_version >= '3.14' and sys_platform == 'win32'
-    # via kivy
-kivy-deps-glew==0.3.2 ; sys_platform == 'win32'
-    # via kivy
-kivy-deps-sdl2==0.8.1 ; sys_platform == 'win32'
-    # via kivy
-kivy-garden==0.1.5
-    # via kivy
 kiwisolver==1.5.1
     # via
     #   -c requirements-build.txt
@@ -286,7 +270,6 @@ pyflakes==4.1.0
     # via -r requirements-dev.in
 pygments==2.21.1
     # via
-    #   kivy
     #   pytest
     #   rich
 pyinstaller==6.22.3
@@ -303,8 +286,6 @@ pyparsing==3.3.4
     #   -c requirements-build.txt
     #   matplotlib
     #   pip-requirements-parser
-pypiwin32==223 ; sys_platform == 'win32'
-    # via kivy
 pypylon==26.10
     # via
     #   -c requirements-build.txt
@@ -337,7 +318,6 @@ pywin32==312 ; sys_platform == 'win32'
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
-    #   pypiwin32
 pywin32-ctypes==0.2.3 ; sys_platform == 'win32'
     # via
     #   -c requirements-build.txt
@@ -349,8 +329,6 @@ referencing==0.37.0
 requests==2.34.2
     # via
     #   cachecontrol
-    #   kivy
-    #   kivy-garden
     #   pip-audit
 rfc3339-validator==0.1.4
     # via -r requirements-dev.in

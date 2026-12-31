@@ -15,8 +15,8 @@ import ast
 from tests.ast_seams import parse_module
 
 
-# Each window's entry script, and the application it builds and runs.
-_ENTRIES = {'lumaviewpro.py': 'LumaViewProApp', 'lumaviewpro_qt.py': 'QtHost'}
+# The window's entry script, and the application it builds and runs.
+_ENTRIES = {'lumaviewpro_qt.py': 'QtHost'}
 
 
 def _calls(tree: ast.AST, name: str) -> list[int]:

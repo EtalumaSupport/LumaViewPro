@@ -29,7 +29,7 @@ def _flagged(source: str, path: str) -> list[int]:
 # (path, source, the lines the rule must flag)
 _CASES = [
     ('src/_lumascope/modules/stitcher.py', 'import tifffile as tf\n', [1]),
-    ('ui/preview.py', 'import tifffile\n', [1]),
+    ('qt/preview.py', 'import tifffile\n', [1]),
     ('src/_lumascope/modules/zprojector.py', 'from tifffile import imwrite\n', [1]),
     ('src/_lumascope/modules/x.py', 'from tifffile.tifffile import TiffWriter\n', [1]),
     ('src/_lumascope/rest/x.py', 'import numpy, tifffile\n', [1]),

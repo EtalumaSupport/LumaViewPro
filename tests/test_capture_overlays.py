@@ -48,22 +48,6 @@ def test_bullseye_bands():
     ]
 
 
-def test_the_live_view_draws_the_bullseye_the_file_saves():
-    """The screen and a saved overlay read one table; the live view fills a
-    reused buffer instead of allocating per frame."""
-    import types
-
-    from ui.scope_display import ScopeDisplay
-
-    display = types.SimpleNamespace(_bullseye_rgb_buf=None)
-    frame = np.arange(256, dtype=np.uint8).reshape(16, 16)
-
-    shown = ScopeDisplay.transform_to_bullseye_prealloc(display, frame)
-
-    assert np.array_equal(shown, capture_overlays.transform_to_bullseye(frame))
-    assert ScopeDisplay.transform_to_bullseye_prealloc(display, frame) is shown
-
-
 def test_the_bullseye_is_the_table_for_every_layout():
     frame = np.random.default_rng(5).integers(0, 256, (61, 47), dtype=np.uint8)
     views = {

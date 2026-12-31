@@ -100,7 +100,7 @@ jobs:
       # skips a line whose marker is false on its own host, so on this Linux
       # runner it would never audit the pywin32 the Windows installer
       # ships. --no-deps: each lock already names every package.
-      # A package the lock forks by marker (kivy-deps-angle, one version below
+      # A package the lock forks by marker (one version below
       # Python 3.14 and one from it) is two lines once the markers go, and
       # pip-audit refuses a file naming a package twice, so the lines are
       # audited in rounds: a package's Nth line goes in round N.
@@ -141,7 +141,7 @@ jobs:
     # accepting it, so the code keeps running on it while it is tried on
     # hardware.
     # Keep the floor in step with scripts/_find_python.py, both install
-    # scripts, and lumaviewpro.py's startup gate; a dependency floor that
+    # scripts, and lumaviewpro_qt.py's startup gate; a dependency floor that
     # outruns these is what made this job unable to install anything at all.
     # fail-fast off: a red on one interpreter must not cancel the others'
     # answers. A push runs 3.13 alone (the header). Every run splits
@@ -183,10 +183,10 @@ jobs:
       - name: Simulator runtime
         run: src/_lumascope/drivers/sim_wire/runtime/build_sim_runtime.sh
 
-      # The window tests, marked needs_display, need one, Kivy's and Tk's
+      # The window tests, marked needs_display, need one, Qt's and Tk's
       # alike. A session's own run leaves them out, so this is where they run,
       # and without a display they fail here rather than skip. Xvfb is the display
-      # and Mesa the OpenGL a Kivy window needs; the Tests step runs pytest
+      # and Mesa the OpenGL the Qt window needs; the Tests step runs pytest
       # under it, so every xdist worker inherits its DISPLAY.
       - name: Virtual display
         run: |
@@ -271,7 +271,7 @@ jobs:
       # --paths, never --staged: nothing is staged in CI, so --staged would
       # check zero files and exit 0 -- a guard that cannot fire.
       - name: Project rules
-        run: git ls-files '*.py' '*.kv' | xargs python tools/check_rules.py --paths
+        run: git ls-files '*.py' | xargs python tools/check_rules.py --paths
 
   qt-windows:
     runs-on: ubuntu-latest

@@ -25,9 +25,7 @@ camera a probe whose answer it sets.
 from __future__ import annotations
 
 import logging
-from collections import defaultdict
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -227,44 +225,3 @@ def test_probe_answers_absent_for_a_missing_member_and_failed_for_a_hardware_fau
     assert scope_capabilities._probe('x', faulted, False, failed=None) is None
     with pytest.raises(TypeError):
         scope_capabilities._probe('x', buggy, False, failed=None)
-
-
-def test_advanced_settings_offers_a_toggle_unless_the_camera_lacks_it(monkeypatch):
-    """The GUI shows the toggle for True and for a failed probe (None), and
-    hides it only for a camera without it; a press then goes to the API."""
-    from ui.advanced_settings import AdvancedSettings
-    import _lumascope.modules.app_context as _app_ctx
-
-    shown = {}
-    for supported in (True, None, False):
-        caps = SimpleNamespace(
-            camera_supports_high_conversion_gain=supported,
-            camera_supports_line_noise_reduction=supported,
-            has_xy_stage=True,
-            has_firmware_stim=False,
-            fans=(),
-        )
-        scope = SimpleNamespace(capabilities=caps)
-        monkeypatch.setattr(
-            _app_ctx,
-            'ctx',
-            SimpleNamespace(
-                settings=complete_settings(), lumaview=SimpleNamespace(scope=scope), scope=scope
-            ),
-        )
-        # a stand-in by design: the subject is show_settings' reading of the
-        # capabilities; its widget tree is Kivy's, which the suite does not run.
-        panel = SimpleNamespace(
-            ids=defaultdict(MagicMock),
-            _FPS_LIMITS=(),
-            _show_camera_modes=lambda: None,
-            _show_fps_limit=lambda _slider_id: None,
-            _show_capture_shown=lambda: None,
-            show_controls=lambda: None,
-            load_scopes=lambda: None,
-            _show_scope_model=lambda: None,
-            _show_firmware_offer=lambda: None,
-        )
-        AdvancedSettings.show_settings(panel)
-        shown[supported] = (panel.conversion_gain_supported, panel.line_noise_reduction_supported)
-    assert shown == {True: (True, True), None: (True, True), False: (False, False)}

@@ -480,7 +480,7 @@ if not _os.path.exists(_os.path.join(_dist_root, _opened_from_disk)):
     )
 _loose_py = [
     _os.path.relpath(_os.path.join(_dirpath, _fname), _dist_root)
-    for _folder in ('_lumascope', 'lumascope', 'ui', 'qt', 'etaluma_engineering')
+    for _folder in ('_lumascope', 'lumascope', 'qt', 'etaluma_engineering')
     for _dirpath, _dirnames, _filenames in _os.walk(_os.path.join(_dist_root, _folder))
     for _fname in _filenames
     if _fname.endswith('.py')

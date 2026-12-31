@@ -8,8 +8,7 @@ on LED address 6, 730 nm on 7), brought up the way every host is
 (``prepare_settings``, then ``ScopeSession.create``), carry none, two and
 five fluorescence channels; each has a block and a colour for every
 channel, and a composite takes each of its channels in that channel's
-colour. Each channel's drawer is the GUI's, pinned in
-``test_the_drawers_show_the_units_records.py``.
+colour. Each channel's drawer is the GUI's.
 """
 
 from __future__ import annotations

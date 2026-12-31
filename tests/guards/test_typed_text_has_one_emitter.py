@@ -7,7 +7,7 @@ the deferral window lost the last entry entirely. Every adopter now calls
 ``gui_logger.text_input`` directly, so the record lands before the entry does
 anything. The fact pinned is that no call defers it, whatever the wrapper is
 named: a ``gui_logger.text_input`` call is never the body of a callable handed
-to run later (the Kivy clock, a Qt timer, a post to the UI thread, a queued
+to run later (a Qt timer, a post to the UI thread, a queued
 signal), and never inside a ``@debounce`` handler, which drops a call made
 inside its window and the record with it.
 """

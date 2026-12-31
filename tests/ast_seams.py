@@ -145,15 +145,14 @@ _NOT_THE_WINDOW = ('qt/tests/', 'qt/bench/', 'qt/testing.py')
 
 
 def gui_files() -> list[str]:
-    """The GUI's own ``.py`` files, repo-relative, sorted: each window's folder and its entry script.
+    """The GUI's own ``.py`` files, repo-relative, sorted: the window's folder and its entry script.
 
     The one answer to which files are the GUI, for every guard that holds a
-    rule over its code: the Qt window (``qt/`` without its tests, its bench
-    and ``testing.py``, with ``lumaviewpro_qt.py``) and the Kivy window
-    (``ui/``, with ``lumaviewpro.py``) while the tree holds it.
+    rule over its code: ``qt/`` without its tests, its bench and
+    ``testing.py``, with ``lumaviewpro_qt.py``.
     """
     qt = [path for path in tracked_files(('qt',)) if not path.startswith(_NOT_THE_WINDOW)]
-    return sorted([*qt, 'lumaviewpro_qt.py', *tracked_files(('ui',)), 'lumaviewpro.py'])
+    return sorted([*qt, 'lumaviewpro_qt.py'])
 
 
 def gui_modules():

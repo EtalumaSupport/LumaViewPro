@@ -171,9 +171,6 @@ def test_every_gui_jog_hands_the_gesture_to_the_api_and_sizes_nothing():
     it hands the gesture to ``start_jog``.
     """
     callers = (
-        ('ui/vertical_control.py', 'VerticalControl', '_z_jog'),
-        ('ui/motion_settings.py', 'XYStageControl', '_xy_jog'),
-        ('ui/shader.py', 'ShaderViewer', '_flush_scroll_z'),
         ('qt/panels/motion.py', 'MotionPanel', '_jog'),
         ('qt/live_view.py', 'LiveView', '_flush_scroll_z'),
         ('qt/gestures.py', None, 'jog'),

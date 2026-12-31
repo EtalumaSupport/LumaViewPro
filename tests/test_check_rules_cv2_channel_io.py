@@ -1,7 +1,7 @@
 """Tests for tools/check_rules.py cv2_channel_io.
 
 cv2_channel_io blocks bare ``cv2.imread`` / ``cv2.imwrite`` / ``cv2.VideoWriter``
-in production ``src/_lumascope/modules/`` and ``ui/`` outside the canonical owner
+in production ``src/_lumascope/modules/`` and ``qt/`` outside the canonical owner
 files. The canonical owner is ``src/_lumascope/modules/image_utils.py`` (which
 holds the L1 file loader plus the capability-flag wrappers); the canonical
 VideoWriter class in ``src/_lumascope/modules/video_writer.py`` encodes through
@@ -60,14 +60,14 @@ def make_writer():
         violations = _violations(src, 'src/_lumascope/modules/some_writer.py')
         assert len(violations) == 1
 
-    def test_bare_cv2_imread_in_ui_blocks(self):
+    def test_bare_cv2_imread_in_the_window_blocks(self):
         src = """
 import cv2
 
 def load(path):
     return cv2.imread(path)
 """
-        violations = _violations(src, 'ui/preview.py')
+        violations = _violations(src, 'qt/preview.py')
         assert len(violations) == 1
 
     def test_video_writer_py_is_checked(self):
@@ -110,7 +110,7 @@ def test_helper(path):
         assert _violations(src, 'tests/test_image_utils.py') == []
 
     def test_top_level_script_does_not_fire(self):
-        # Files outside src/_lumascope/ and ui/ are not in scope -- e.g.
+        # Files outside src/_lumascope/ and qt/ are not in scope -- e.g.
         # ad-hoc scripts at the repo root and tools/ helpers.
         src = """
 import cv2

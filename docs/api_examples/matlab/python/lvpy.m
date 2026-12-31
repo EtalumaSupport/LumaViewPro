@@ -129,7 +129,7 @@ classdef lvpy
             for up = 1:4
                 place = fileparts(place);
             end
-            if ~isfile(fullfile(place, 'lumaviewpro.py'))
+            if ~isfile(fullfile(place, 'lumaviewpro_qt.py'))
                 error('lvpy:folder', ...
                     'lvpy.m is not in a LumaViewPro source folder. Use it where it came, and reach it with addpath.');
             end

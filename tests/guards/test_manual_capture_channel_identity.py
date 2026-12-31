@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pytest
 import tifffile as tf
 
-from tests.ast_seams import find_def, gui_files, parse_module, tracked_files
+from tests.ast_seams import gui_files, parse_module, tracked_files
 from tests.scope_fakes import bind_settings_like_a_session
 from _lumascope.modules.channel_record import release_catalog, release_colors
 from tests.stock_channels import LED0, LED1, LED2
@@ -264,49 +264,3 @@ def test_specific_layers_is_always_handed_a_list():
                     if not ok:
                         offenders.append(f'{rel}:{call.lineno} {ast.unparse(kw.value)}')
     assert offenders == [], offenders
-
-
-# ---------------------------------------------------------------------------
-# No code reads the open drawer to say which channel is shown
-# ---------------------------------------------------------------------------
-
-
-def _first_open_scan_loops():
-    """Every loop over the layer vocabulary that reads `.collapse` off an
-    accordion lookup, deduplicated on (file, function): a nested function's
-    loop is walked under its enclosure as well."""
-    seen = set()
-    for rel in _production_modules():
-        tree = parse_module(rel)
-        for fn in ast.walk(tree):
-            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            for loop in ast.walk(fn):
-                if not (isinstance(loop, ast.For) and 'get_channels(' in ast.unparse(loop.iter)):
-                    continue
-                body = ast.unparse(loop)
-                if 'accordion_item_lookup' in body and '.collapse' in body:
-                    seen.add((rel, fn.name))
-    return seen
-
-
-def _open_bar_reads():
-    """Every read of which bar of the Qt window's channel button group is checked."""
-    return [
-        f'{rel}:{n.lineno}'
-        for rel in _production_modules()
-        for n in ast.walk(parse_module(rel))
-        if isinstance(n, ast.Attribute)
-        and n.attr in ('checkedId', 'checkedButton')
-        and ast.unparse(n.value).endswith('_channel_buttons')
-    ]
-
-
-def test_no_code_scans_the_drawers_for_the_shown_channel():
-    """The Session's shown channel says which channel is shown; the drawers
-    display it. The one loop over the Kivy drawers' collapse is the one that
-    draws them, and it writes them rather than reading them; the Qt window
-    checks the shown channel's bar and never asks its group which is checked."""
-    assert _first_open_scan_loops() == {('ui/image_settings.py', 'draw_shown_channel')}
-    assert find_def('qt/panels/illumination.py', '_open_drawer') is not None
-    assert _open_bar_reads() == []

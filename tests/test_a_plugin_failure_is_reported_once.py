@@ -17,9 +17,7 @@ are here because its body runs only through this file's harness.
 
 from __future__ import annotations
 
-import ast
 import logging
-import sys
 import types
 from unittest.mock import patch
 
@@ -28,7 +26,6 @@ import pytest
 from _lumascope.modules.exceptions import PluginFailedError, PluginNotLoadedError
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.plugins import PluginSpec, ProcessorResult
-from tests.ast_seams import REPO_ROOT, find_def
 from tests.plugin_test_harness import harness_ctx  # noqa: F401 -- pytest fixture
 
 
@@ -321,134 +318,6 @@ def test_a_post_run_processor_that_succeeds_is_not_reported(harness_ctx, center_
 # ---------------------------------------------------------------------------
 # The host's two catch sites hand the failure to the recorder
 # ---------------------------------------------------------------------------
-
-
-class _ExceptionManager:
-    RAISE = 'raise'
-    PASS = 'pass'
-
-
-def _crash_guard(session, *, started=False):
-    """The REAL handle_exception body, compiled out of lumaviewpro.py, as the loop calls it.
-
-    The guard is a class nested in the fit step, and lumaviewpro.py is not
-    importable under the harness, so its FunctionDef is compiled with only
-    the module names it closes over supplied: the GUI's context, which
-    reaches the plugins through its session, and ``ScopeSession``, whose
-    ``report_uncaught`` it reports through. The guard itself is a stand-in
-    carrying only whether the start has finished, the one thing the body
-    reads from it.
-    """
-    from _lumascope.modules.scope_session import ScopeSession
-
-    node = find_def('lumaviewpro.py', 'handle_exception', class_name='_PluginCrashGuard')
-    assert node is not None, 'lumaviewpro.py: _PluginCrashGuard.handle_exception is gone'
-    namespace = {
-        'ctx': types.SimpleNamespace(session=session),
-        'sys': sys,
-        'ExceptionManager': _ExceptionManager,
-        'logger': logging.getLogger('LVP'),
-        'ScopeSession': ScopeSession,
-    }
-    module = ast.Module(body=[node], type_ignores=[])
-    exec(compile(module, str(REPO_ROOT / 'lumaviewpro.py'), 'exec'), namespace)
-    guard = types.SimpleNamespace(started=started)
-    return lambda inst: namespace['handle_exception'](guard, inst)
-
-
-def test_the_crash_guard_reports_a_plugin_crash_through_the_recorder(
-    harness_ctx, center_posts, outcome_records, monkeypatch
-):
-    _loaded_post_processor(harness_ctx, 'crashy', lambda *a: None)
-    monkeypatch.setattr(harness_ctx.plugins, 'attribute_exception', lambda tb: 'crashy')
-    handle = _crash_guard(harness_ctx)
-
-    try:
-        raise ValueError('button handler bug')
-    except ValueError as crash:
-        caught = crash
-        answer = handle(crash)
-
-    assert answer == _ExceptionManager.PASS
-    _assert_one_report(center_posts, outcome_records, PluginFailedError, 'crashy', cause=caught)
-
-
-def test_once_started_the_crash_guard_reports_our_own_crash_and_the_app_goes_on(
-    harness_ctx, center_posts, outcome_records, monkeypatch
-):
-    """After the start, LVP's own raise that no call caught is reported once,
-    unasked, its record carrying the traceback, and the loop goes on."""
-    monkeypatch.setattr(harness_ctx.plugins, 'attribute_exception', lambda tb: None)
-    handle = _crash_guard(harness_ctx, started=True)
-
-    try:
-        raise ValueError('core bug')
-    except ValueError as crash:
-        caught = crash
-        answer = handle(crash)
-
-    assert answer == _ExceptionManager.PASS
-    assert [n.category for n in center_posts] == ['UI:UNCAUGHT']
-    faults = _faults(outcome_records)
-    assert len(faults) == 1, [r.getMessage() for r in faults]
-    assert faults[0].exc_info[1] is caught
-    assert faults[0].exc_info[2] is not None
-
-
-def test_before_the_start_finishes_our_own_crash_ends_the_app(
-    harness_ctx, center_posts, monkeypatch
-):
-    """A raise before the start has finished is a start that failed: the
-    guard leaves it to end the app, through the crash hook, and reports nothing."""
-    monkeypatch.setattr(harness_ctx.plugins, 'attribute_exception', lambda tb: None)
-    handle = _crash_guard(harness_ctx, started=False)
-
-    try:
-        raise ValueError('core bug')
-    except ValueError as crash:
-        answer = handle(crash)
-
-    assert answer == _ExceptionManager.RAISE
-    assert center_posts == []
-
-
-def test_an_exit_request_ends_the_app_even_once_started(harness_ctx, center_posts, monkeypatch):
-    monkeypatch.setattr(harness_ctx.plugins, 'attribute_exception', lambda tb: None)
-    handle = _crash_guard(harness_ctx, started=True)
-
-    try:
-        raise KeyboardInterrupt
-    except KeyboardInterrupt as stop:
-        answer = handle(stop)
-
-    assert answer == _ExceptionManager.RAISE
-    assert center_posts == []
-
-
-def test_a_failed_mount_goes_to_the_recorder():
-    """The mount loop runs inside the fit step, with the widget tree; what can
-    be held is its shape: the handler around a plugin's builder() hands the
-    failure to the recorder and does nothing else with it."""
-    fit = find_def('lumaviewpro.py', '_fit', class_name='LumaViewProApp')
-    assert fit is not None
-    handlers = [
-        node
-        for node in ast.walk(fit)
-        if isinstance(node, ast.Try)
-        and any(
-            isinstance(call, ast.Call) and getattr(call.func, 'id', None) == 'builder'
-            for stmt in node.body
-            for call in ast.walk(stmt)
-        )
-    ]
-    assert len(handlers) == 1, 'expected one try around a plugin builder() call'
-    (handler,) = handlers[0].handlers
-    calls = [
-        call.func.attr
-        for call in ast.walk(handler)
-        if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
-    ]
-    assert calls == ['record_runtime_error'], calls
 
 
 def test_a_plugin_that_never_loaded_is_in_no_namespace(harness_ctx, center_posts, outcome_records):
