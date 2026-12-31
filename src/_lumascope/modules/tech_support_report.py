@@ -14,8 +14,9 @@ folder, the data and the logs from its installation (``scope.installation_path``
 the logs from this process's own log folder too. A script's session may run
 on an installation that is not the process's.
 
-A board's config files are not collected: the report says so for each
-board, in ``firmware_configs/<board>_config.txt``.
+A motor board states its unit's config at every connect and the logs keep what
+it said: ``firmware_configs/motor_config.txt`` says where to read it. An LED
+board's files are not collected, and ``led_config.txt`` says so.
 """
 
 import contextlib
@@ -39,6 +40,7 @@ from typing import TYPE_CHECKING
 
 import psutil
 
+from _lumascope.lib.log_helpers import LogWindow
 from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 from _lumascope.drivers import motorconfig
 from _lumascope.drivers.exceptions import CameraUsbLookupFailedError, HardwareError
@@ -115,10 +117,41 @@ RECENT_VIDEO_RECEIPT_COUNT = 20
 # not there to read.
 LIVE_FOLDER_NOT_READ = 'LIVE_FOLDER_NOT_READ.txt'
 
-# A board's config file in the report, for a board that has files.
-_CONFIG_FILES_NOT_COLLECTED = (
-    "Config files: not read. This release of LumaViewPro does not collect a board's config files.\n"
+# The LED board's config file in the report, for a board that has files.
+_LED_CONFIG_FILES_NOT_COLLECTED = (
+    "Config files: not read. This release of LumaViewPro does not collect an LED board's files.\n"
 )
+
+# Where a reader finds what the motor board stated of its unit. The marks in
+# quotes are the log's own words: the window's opening line and the drivers'
+# traces of the exchange.
+_MOTOR_CONFIG_IS_IN_THE_LOG = """\
+The unit's config is in {log}: the motor board
+states it each time LumaViewPro connects, and that log keeps what it said.
+
+This session starts at the last line holding "{window} window opened". With
+no such line in it, the log rolled over during this start: begin at the last one
+in {rolled_over}, and read on into {window}. After that line, read:
+
+- Field and 3.0 firmware: the line holding " CONFIG -> " is the whole of
+  motorconfig.json. {{}} there is a board that has no file, or could not read
+  it, and runs on its defaults.
+- 5.0 firmware: the line holding ">UNIT#" is motorconfig2.json, line by line,
+  and the line holding ">CONFIG#" is each axis's travel and motor settings.
+
+A line before it is from an earlier start, perhaps of another microscope. With
+no such line after it, the board stated no config at this start; bring_up.json
+says why a board did not come up.
+"""
+_MOTOR_CONFIG_NOT_KEPT = (
+    'This process started no log files, so what the motor board stated of its unit '
+    'when LumaViewPro connected was not kept.\n'
+)
+_MOTOR_REGISTER_FILES_NOT_COLLECTED = """\
+Not in this report: the motor driver register files of a field or 3.0 board
+(xymotorconfig.ini and ztmotorconfig.ini), which its running firmware does not
+state.
+"""
 
 LOG_DELIMITER = (
     '\n'
@@ -1964,13 +1997,14 @@ class TechSupportReport:
         return sn
 
     def _step_configbackup(self, tmp):
-        """Say, for each board, why its config files are not in the report.
+        """Say, for each board, where its config is, or that it is not collected.
 
-        A board's files are read through a file session on its port
-        (`board_files`), which opens the port itself and restarts the
-        firmware; no driver a scope holds has a way to its files, so this
-        release reads none and says so, rather than naming a cause that
-        did not happen.
+        The motor board states its unit's config at the connect, and the
+        logs both bundles carry keep the exchange, so nothing is asked of
+        it here. What no running firmware states is read only through a
+        file session on the board's port (`board_files`), which restarts
+        the firmware: those files are named as not collected, with no
+        cause that did not happen.
         """
         d = tmp / 'firmware_configs'
         d.mkdir()
@@ -1981,11 +2015,29 @@ class TechSupportReport:
         if unread_led is not None and 'not_applicable' in unread_led:
             (d / 'led_config.txt').write_text(f'{unread_led["not_applicable"]}.\n')
         else:
-            (d / 'led_config.txt').write_text(_CONFIG_FILES_NOT_COLLECTED)
+            (d / 'led_config.txt').write_text(_LED_CONFIG_FILES_NOT_COLLECTED)
         if self._no_motor_board_on_this_model():
             (d / 'motor_config.txt').write_text(f'{MotorBoardPresence.NOT_ON_THIS_MODEL.value}.\n')
         else:
-            (d / 'motor_config.txt').write_text(_CONFIG_FILES_NOT_COLLECTED)
+            (d / 'motor_config.txt').write_text(self._where_the_motor_config_is())
+
+    def _where_the_motor_config_is(self) -> str:
+        """Whether the motor board is connected, where the logs hold its config, and what they lack."""
+        if logging_started() == 'declined':
+            kept = _MOTOR_CONFIG_NOT_KEPT
+        else:
+            window = LogWindow.BRING_UP.value
+            log = pathlib.PurePosixPath('logs', pathlib.Path(lvp_logger.log_dir).name, window)
+            kept = _MOTOR_CONFIG_IS_IN_THE_LOG.format(
+                log=log, window=window, rolled_over=lvp_logger.rotated_log_name(f'{window}.1')
+            )
+        return '\n'.join(
+            (
+                f'{self.diag.motor_board_presence().value}.\n',
+                kept,
+                _MOTOR_REGISTER_FILES_NOT_COLLECTED,
+            )
+        )
 
     def _run_scope_steps(self, tmp, cb, *, include_bw):
         """Steps 1-9: every step that talks to the scope. Returns the serial number.
@@ -1997,8 +2049,8 @@ class TechSupportReport:
         cb(1, 'Querying firmware...')
         sn = self._step_firmware_info(tmp)
 
-        # 2. Why each board's config files are not collected  (5-10%)
-        cb(6, 'Noting firmware config files...')
+        # 2. Where each board's config is, or that it is not collected  (5-10%)
+        cb(6, 'Noting where the board configs are...')
         self._step_configbackup(tmp)
 
         # 3. LED selftest  (10-15%)

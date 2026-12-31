@@ -1062,15 +1062,14 @@ class SerialBoard:
 
                 elapsed_ms = (host_clock.steady_ns() - t_start) / 1e6
 
-                # Serial log: compact command -> response with timing
-                resp_repr = repr(response)
-                if len(resp_repr) > 200:
-                    resp_repr = resp_repr[:200] + '...'
+                # Serial log: command -> response with timing. The response is
+                # whole, however long: a support report sends its reader here
+                # for the unit's config.
                 if response is None:
                     _serial_log.info(f'{self._label} {command} -> NO REPLY ({elapsed_ms:.1f}ms)')
                     raise BoardNoReplyError(f'{command}: no reply from the board')
                 _serial_log.log(
-                    VERBOSE, f'{self._label} {command} -> {resp_repr} ({elapsed_ms:.1f}ms)'
+                    VERBOSE, f'{self._label} {command} -> {response!r} ({elapsed_ms:.1f}ms)'
                 )
 
                 resp_str = str(response)

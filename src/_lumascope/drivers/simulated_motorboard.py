@@ -508,10 +508,7 @@ class SimulatedMotorBoard:
             response = self._handle_command(command)
             elapsed_ms = (host_clock.steady_ns() - t_start) / 1e6
             logger.debug(f'[XYZ Sim   ] exchange_command({command}) -> {response}')
-            resp_repr = repr(response)
-            if len(resp_repr) > 200:
-                resp_repr = resp_repr[:200] + '...'
-            _serial_log.log(VERBOSE, f'[XYZ Sim] {command} -> {resp_repr} ({elapsed_ms:.1f}ms)')
+            _serial_log.log(VERBOSE, f'[XYZ Sim] {command} -> {response!r} ({elapsed_ms:.1f}ms)')
             if response_numlines == 1:
                 return response
             return [response]

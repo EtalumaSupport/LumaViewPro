@@ -216,10 +216,7 @@ class SimulatedLEDBoard:
             response = f'RE: {command}'
             elapsed_ms = (host_clock.steady_ns() - t_start) / 1e6
             logger.debug(f'[LED Sim   ] exchange_command({command}) -> {response}')
-            resp_repr = repr(response)
-            if len(resp_repr) > 200:
-                resp_repr = resp_repr[:200] + '...'
-            _serial_log.log(VERBOSE, f'[LED Sim] {command} -> {resp_repr} ({elapsed_ms:.1f}ms)')
+            _serial_log.log(VERBOSE, f'[LED Sim] {command} -> {response!r} ({elapsed_ms:.1f}ms)')
             return response
 
     def exchange_multiline(
