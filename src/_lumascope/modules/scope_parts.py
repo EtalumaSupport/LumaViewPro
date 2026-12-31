@@ -48,7 +48,7 @@ class Part(enum.StrEnum):
     address (its address beside it); and the features a board may not
     have: the motor drivers' status, registers and check, the axes' positions
     read from the board, how far a home moved an axis's zero, a motor's run current
-    set, each fan, the LED selftest, what the LED board counts as lit, a
+    set, each fan, the XY calibration, the LED selftest, what the LED board counts as lit, a
     scan of its I2C bus, text commands. A refusal names the one it lacked as a
     ``MissingPart``.
     """
@@ -71,6 +71,7 @@ class Part(enum.StrEnum):
     MOTOR_RUN_CURRENT = 'motor_run_current'
     ON_OFF_FAN = 'on_off_fan'
     PWM_FAN = 'pwm_fan'
+    XY_CALIBRATION = 'xy_calibration'
     LED_SELFTEST = 'led_selftest'
     LED_STATE = 'led_state'
     LED_I2C_SCAN = 'led_i2c_scan'
@@ -180,6 +181,11 @@ _WORDS: dict[Part, _Words] = {
         'PWM fan',
         'not_on_this_scope',
         "This microscope's motor controller does not drive a PWM fan.",
+    ),
+    Part.XY_CALIBRATION: _Words(
+        'XY calibration',
+        'not_on_this_scope',
+        "This microscope's XY stage is not calibrated in LumaViewPro.",
     ),
     Part.LED_SELFTEST: _Words(
         'LED selftest',

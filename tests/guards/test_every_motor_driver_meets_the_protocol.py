@@ -58,6 +58,7 @@ def _capability_protocols():
         protocols.ChecksItsDrivers,
         protocols.StatesBoardFacts,
         protocols.DrivesFans,
+        protocols.PlacesItsXyIndex,
         protocols.ReadsAUnitFile,
         protocols.SetsRunCurrent,
     )

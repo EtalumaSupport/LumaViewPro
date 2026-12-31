@@ -247,6 +247,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`VideoConfig`](#VideoConfig)
 - [`VideoProgress`](#VideoProgress)
 - [`WorkItem`](#WorkItem)
+- [`XyCalibrationWells`](#XyCalibrationWells)
 - [`ZProject`](#ZProject)
 
 **[Closed sets](#closed-sets)**
@@ -418,6 +419,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`StepNotFoundError`](#StepNotFoundError)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError)
 - [`UiDispatcherNotSetError`](#UiDispatcherNotSetError)
+- [`XyCalibrationRefusedError`](#XyCalibrationRefusedError)
 
 **Tables**
 
@@ -9244,6 +9246,8 @@ run.
 | [`axes_without_position`](#MotionAPI.axes_without_position) | Which of this scope's axes do not know their position, and why. |
 | [`axis_limits`](#MotionAPI.axis_limits) | Get the travel limits for an axis, in um. |
 | [`axis_positions`](#MotionAPI.axis_positions) | Every stage axis's state and its position, or None where the position is not known. |
+| [`calibrate_xy`](#MotionAPI.calibrate_xy) | Calibrate where the plate sits on this stage, from two centered corner wells. |
+| [`clear_xy_calibration`](#MotionAPI.clear_xy_calibration) | Put the stage's X and Y index positions back to the shipped ones. |
 | [`floor_focus_z_um`](#MotionAPI.floor_focus_z_um) | The Z, in um, at which the optics focus on the stage floor. |
 | [`home`](#MotionAPI.home) | Home the given target, and wait for it. |
 | [`start_home`](#MotionAPI.start_home) | Start the home `home` runs; returns its `Operation` without waiting for it to end, and `result()` waits. |
@@ -9282,6 +9286,7 @@ run.
 | [`target_positions`](#MotionAPI.target_positions) | The target of every stage axis the scope has a position for (where it is commanded to go), by axis name, in um. |
 | [`turret_status`](#MotionAPI.turret_status) | The turret's state and the slot in the light path, read together; None on a scope with no turret. |
 | [`wait_until_finished_moving`](#MotionAPI.wait_until_finished_moving) | Block until every axis moving now has stopped; raise if one did not stop well. |
+| [`xy_calibration_wells`](#MotionAPI.xy_calibration_wells) | Where the two wells an XY calibration centers are: A1 and AF48 of the 1536 well microplate. |
 
 <a id="MotionAPI.add_position_listener"></a>
 ### `MotionAPI.add_position_listener`
@@ -9434,6 +9439,90 @@ No serial I/O.
 **Returns**
 
 dict[StageAxis, AxisPosition]: Stage axis to (state, position), in the scope's axis order.
+
+<a id="MotionAPI.calibrate_xy"></a>
+### `MotionAPI.calibrate_xy`
+
+```python
+def calibrate_xy(
+    self,
+    a1_centered: StagePosition,
+    af48_centered: StagePosition,
+    *,
+    index_position: StagePosition,
+) -> StagePosition
+```
+
+Marks: enters: `lane_call`, `guarded_write`.  
+Route: `POST /api/v1/scope/motion/calibrate_xy`.
+
+Calibrate where the plate sits on this stage, from two centered corner wells.
+
+The stage's X and Y index positions move by the average of how far
+the two wells were from where the scope put them, and every
+position, limit and move on the plate follows. The stage does not
+move; its position reads differently from here on. A calibration
+replaces the one before it. Kept until the scope is disconnected.
+
+Protocol steps, tiles and bookmarks are places on the plate, so all
+of them go where the calibration puts them.
+
+**Args**
+
+- `a1_centered`: Where the stage was with well A1 of the 1536 well microplate centered (`target_positions`).
+- `af48_centered`: Where it was with well AF48 centered.
+- `index_position`: The index positions both places were read under, as `xy_calibration_wells` answered them.
+
+**Returns**
+
+StagePosition: The index positions in use now, in um.
+
+**Raises**
+
+- `XyCalibrationRefusedError`: `'corners_do_not_fit'`, the two places are not the plate's corner wells apart; `'af48_not_centered'`, AF48 was left where the stage was driven to; `'index_position_changed'`, the index positions are no longer `index_position`. The calibration in use stands.
+- `ArgumentRefusedError`: `'not_a_number'`, an axis of a place is not a finite number.
+- `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'not_on_this_scope'` or `'scope_disconnected'`, as `xy_calibration_wells`; `'monitor_ended'`; `'scope_held'`, a run, a diagnostic, a home or a recording holds the scope.
+- `AxisStateUnknownError`: an axis of the scope has no known position.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer.
+- `AxisMovingError`: `'axis_moving'`, an axis is moving.
+- `CatalogNameRefusedError`: `'labware_unknown'`, as `xy_calibration_wells`.
+- `ConfigurationDefectError`: `'scope_not_composed'`, as `xy_calibration_wells`.
+
+**Outcomes by REST status**
+
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`XyCalibrationRefusedError`](#XyCalibrationRefusedError): [`corners_do_not_fit`](#reason-corners_do_not_fit), [`af48_not_centered`](#reason-af48_not_centered), [`index_position_changed`](#reason-index_position_changed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected), [`monitor_ended`](#reason-monitor_ended); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="MotionAPI.clear_xy_calibration"></a>
+### `MotionAPI.clear_xy_calibration`
+
+```python
+def clear_xy_calibration(self) -> None
+```
+
+Marks: enters: `lane_call`, `guarded_write`.  
+Route: `POST /api/v1/scope/motion/clear_xy_calibration`.
+
+Put the stage's X and Y index positions back to the shipped ones.
+
+The stage does not move; its position reads differently from here
+on, as after `calibrate_xy`. A stage not calibrated stays as it is.
+
+**Raises**
+
+- `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'not_on_this_scope'`, `'scope_disconnected'`, `'monitor_ended'` or `'scope_held'`, as `calibrate_xy`.
+- `AxisStateUnknownError`: an axis of the scope has no known position.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, as `calibrate_xy`.
+- `AxisMovingError`: `'axis_moving'`, an axis is moving.
+
+**Outcomes by REST status**
+
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended)
+- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected), [`monitor_ended`](#reason-monitor_ended); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="MotionAPI.floor_focus_z_um"></a>
 ### `MotionAPI.floor_focus_z_um`
@@ -11092,6 +11181,45 @@ monitor sets; no serial I/O from the calling thread.
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 - [`MoveFaultError`](#MoveFaultError): [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+
+<a id="MotionAPI.xy_calibration_wells"></a>
+### `MotionAPI.xy_calibration_wells`
+
+```python
+def xy_calibration_wells(
+    self,
+    *,
+    a1_centered: StagePosition | None = None,
+) -> XyCalibrationWells
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/motion/xy_calibration_wells`.
+
+Where the two wells an XY calibration centers are: A1 and AF48 of the 1536 well microplate.
+
+Drive to `a1` (`start_move_xy`) and have the person center the
+well under the crosshairs. Ask again with the place they centered it
+at, drive to the `af48` answered, and have them center that. Then
+`calibrate_xy` takes both places and the `index_position`
+answered here. The plate selected is neither read nor changed.
+
+**Args**
+
+- `a1_centered`: Where the stage was with A1 centered (`target_positions`), so AF48 is answered moved by A1's shift: nearer its place than to the well beside it. None before A1 is centered.
+
+**Raises**
+
+- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no X axis; `'not_on_this_scope'`, `MissingPart(Part.XY_CALIBRATION)`, a stage its owner does not calibrate (`capabilities.has_xy_calibration`); `'scope_disconnected'` after the scope's shutdown.
+- `ArgumentRefusedError`: `'not_a_number'`, an axis of `a1_centered` is not a finite number.
+- `CatalogNameRefusedError`: `'labware_unknown'`, the installation's catalog has no 1536 well microplate.
+- `ConfigurationDefectError`: `'scope_not_composed'`, no session has bound this scope, so it has no stage offset.
+
+**Outcomes by REST status**
+
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="RuntimeState"></a>
 ## `lumascope.RuntimeState`
@@ -15434,6 +15562,7 @@ tuple.
 - <a id="ScopeCapabilities.frame_rules"></a>`frame_rules`: `Mapping[FrameValiditySource, FrameRule] = ...` -- For each frame-validity source, the frames a change of it waits before a frame counts, on every camera: the largest count the record measured for the source over the microscopes the camera was measured on, with the run and microscope in its `provenance`, else the shipped count with none. Read once at bring-up from the camera's timing record, the file of frame counts measured for the camera that LumaViewPro ships.
 - <a id="ScopeCapabilities.has_focus"></a>`has_focus`: `bool` -- True when `axes` holds Z.
 - <a id="ScopeCapabilities.has_turret"></a>`has_turret`: `bool` -- Whether this scope has a turret: T in `axes` when the motor board came up, else the declared model's. A turret scope whose board did not come up has a turret in an unknown slot.
+- <a id="ScopeCapabilities.has_xy_calibration"></a>`has_xy_calibration`: `bool` -- True when the unit's owner calibrates where its plate sits (`scope.motion.calibrate_xy`): the LS720. False for a stage calibrated at the factory, and with no XY stage.
 - <a id="ScopeCapabilities.has_xy_stage"></a>`has_xy_stage`: `bool` -- True when `axes` holds X and Y.
 - <a id="ScopeCapabilities.image_center"></a>`image_center`: `ImageCenter | None` -- The unit's image center as measured at the factory, from its motor board; None when the board states none, or a figure nobody measured. A board that states 0/0 is answered as 0/0. It is stated only: the frame is centered on the middle of the sensor, whatever it says.
 - <a id="ScopeCapabilities.led_addresses"></a>`led_addresses`: `tuple[int, ...] | None` -- The LED board addresses the installed board drives: 0 to 7 on an EL-0940's board, 0 to 3 on a Classic's; None when the scope came up without its LED board.
@@ -15856,7 +15985,9 @@ reverse).
 ## `lumascope.StagePosition`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage).
+Returned by: [`MotionAPI.calibrate_xy`](#MotionAPI.calibrate_xy), [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage).  
+Held in: [`XyCalibrationWells.a1`](#XyCalibrationWells.a1), [`XyCalibrationWells.af48`](#XyCalibrationWells.af48), [`XyCalibrationWells.index_position`](#XyCalibrationWells.index_position).  
+Taken by: [`MotionAPI.calibrate_xy`](#MotionAPI.calibrate_xy), [`MotionAPI.xy_calibration_wells`](#MotionAPI.xy_calibration_wells).
 
 A stage X/Y position, in um.
 
@@ -16454,6 +16585,20 @@ alone. Its figures are unpadded, so a count changing moves only
 what comes after it. Read, never stored; it crosses the wire as a
 field of its own, so every window, a REST client's too, shows the
 same words.
+
+<a id="XyCalibrationWells"></a>
+## `lumascope.XyCalibrationWells`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`MotionAPI.xy_calibration_wells`](#MotionAPI.xy_calibration_wells).
+
+Where the two wells an XY calibration centers are, in the stage's frame now.
+
+**Fields**
+
+- <a id="XyCalibrationWells.a1"></a>`a1`: `StagePosition` -- Well A1's center on the 1536 well microplate, in um.
+- <a id="XyCalibrationWells.af48"></a>`af48`: `StagePosition` -- Well AF48's center, the corner opposite, in um; moved by A1's shift when A1's centered place was given.
+- <a id="XyCalibrationWells.index_position"></a>`index_position`: `StagePosition` -- Where the stage's X and Y index pulses are placed, in um: the frame the two places are in. `calibrate_xy` takes it back with the centered places.
 
 <a id="ZProject"></a>
 ## `lumascope.ZProject`
@@ -17350,7 +17495,7 @@ a channel and a channel's LED (their channel beside them); an LED board
 address (its address beside it); and the features a board may not
 have: the motor drivers' status, registers and check, the axes' positions
 read from the board, how far a home moved an axis's zero, a motor's run current
-set, each fan, the LED selftest, what the LED board counts as lit, a
+set, each fan, the XY calibration, the LED selftest, what the LED board counts as lit, a
 scan of its I2C bus, text commands. A refusal names the one it lacked as a
 `MissingPart`.
 
@@ -17372,6 +17517,7 @@ scan of its I2C bus, text commands. A refusal names the one it lacked as a
 - `motor_run_current`
 - `on_off_fan`
 - `pwm_fan`
+- `xy_calibration`
 - `led_selftest`
 - `led_state`
 - `led_i2c_scan`
@@ -20162,6 +20308,19 @@ started. A `RuntimeError`, as a call made out of its order is.
 
 Reason `no_ui_dispatcher`: cause request, REST 422.
 
+<a id="XyCalibrationRefusedError"></a>
+### `lumascope.XyCalibrationRefusedError`
+
+A refusal; bases `Refusal`, `ValueError`.
+
+An XY calibration was refused: the two centered places do not calibrate the stage. The calibration in use stands.
+
+**Attributes**
+
+- `reason`: `'corners_do_not_fit'` -- the places of wells A1 and AF48 are not as far apart as the plate's two corner wells: another well was centered, or the plate is not seated flat. `'af48_not_centered'` -- AF48's place is the one A1's predicts, where `MotionAPI.xy_calibration_wells` sends the stage, so nobody centered it and it checks nothing. `'index_position_changed'` -- the index positions are not the ones the two places were read under, so the places are in another frame.
+
+Reasons `af48_not_centered`, `corners_do_not_fit`, `index_position_changed`: cause request, REST 422.
+
 ### Every reason
 
 Every reason an outcome carries, whether a caller can catch its class or not: a reason means one thing wherever it is carried. *Answer* is the HTTP status a member or the server answers it with, or that it is only reported, to a listener and the log; *Class* the published classes that carry it, which explain the reasons a caller can catch; *Means* what one that is only reported means. The reasons the server answers are explained in [Problems](guide/rest.md#problems).
@@ -20169,6 +20328,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | Reason | Kind | Cause | Answer | Title | Level | Class | Means |
 |---|---|---|---|---|---|---|---|
 | <a id="reason-activity_ended"></a>`activity_ended` | refusal | request | REST 422 | Microscope Busy | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) | -- |
+| <a id="reason-af48_not_centered"></a>`af48_not_centered` | refusal | request | REST 422 | XY Calibration Not Changed | -- | [`XyCalibrationRefusedError`](#XyCalibrationRefusedError) | -- |
 | <a id="reason-already_running"></a>`already_running` | refusal | state | REST 409 | Already Running | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
 | <a id="reason-already_tiled"></a>`already_tiled` | refusal | request | REST 422 | Protocol Already Tiled | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
 | <a id="reason-another_board_after_the_copy"></a>`another_board_after_the_copy` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`BoardBootloaderError`](#BoardBootloaderError) | -- |
@@ -20279,6 +20439,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-control_session_ended"></a>`control_session_ended` | refusal | request | REST 422 | Control Session Ended | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError) | -- |
 | <a id="reason-control_session_held"></a>`control_session_held` | refusal | state | REST 409 | Under Remote Control | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError) | -- |
 | <a id="reason-controls_not_offered"></a>`controls_not_offered` | refusal | request | REST 422 | Protocol Controls Not Offered | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
+| <a id="reason-corners_do_not_fit"></a>`corners_do_not_fit` | refusal | request | REST 422 | XY Calibration Not Changed | -- | [`XyCalibrationRefusedError`](#XyCalibrationRefusedError) | -- |
 | <a id="reason-deadline_expired"></a>`deadline_expired` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) | -- |
 | <a id="reason-default_not_a_number"></a>`default_not_a_number` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) | -- |
 | <a id="reason-default_not_offered"></a>`default_not_offered` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) | -- |
@@ -20356,6 +20517,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-image_save_failed"></a>`image_save_failed` | fault | -- | REST 500 | Image Save Failed | -- | [`ImageSaveError`](#ImageSaveError) | -- |
 | <a id="reason-image_unreadable"></a>`image_unreadable` | refusal | request | REST 422 | Image Not Readable | -- | [`InputFramesUnusableError`](#InputFramesUnusableError), [`PostProcessingRefusedError`](#PostProcessingRefusedError) | -- |
 | <a id="reason-images_not_one_shape"></a>`images_not_one_shape` | refusal | request | REST 422 | Images Not One Shape | -- | [`InputFramesUnusableError`](#InputFramesUnusableError) | -- |
+| <a id="reason-index_position_changed"></a>`index_position_changed` | refusal | request | REST 422 | XY Calibration Not Changed | -- | [`XyCalibrationRefusedError`](#XyCalibrationRefusedError) | -- |
 | <a id="reason-input_frames_not_one_size"></a>`input_frames_not_one_size` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- | The frames are not all one size. |
 | <a id="reason-inside_installation"></a>`inside_installation` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) | -- |
 | <a id="reason-install_failed"></a>`install_failed` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
@@ -20807,6 +20969,8 @@ Each member's route. The server also answers routes of its own, which no member 
 | `GET` | `/api/v1/scope/motion/axes_without_position` | [`MotionAPI.axes_without_position`](#MotionAPI.axes_without_position) |
 | `GET` | `/api/v1/scope/motion/axis_limits` | [`MotionAPI.axis_limits`](#MotionAPI.axis_limits) |
 | `GET` | `/api/v1/scope/motion/axis_positions` | [`MotionAPI.axis_positions`](#MotionAPI.axis_positions) |
+| `POST` | `/api/v1/scope/motion/calibrate_xy` | [`MotionAPI.calibrate_xy`](#MotionAPI.calibrate_xy) |
+| `POST` | `/api/v1/scope/motion/clear_xy_calibration` | [`MotionAPI.clear_xy_calibration`](#MotionAPI.clear_xy_calibration) |
 | `GET` | `/api/v1/scope/motion/floor_focus_z_um` | [`MotionAPI.floor_focus_z_um`](#MotionAPI.floor_focus_z_um) |
 | `GET` | `/api/v1/scope/motion/jog_step_um` | [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um) |
 | `GET` | `/api/v1/scope/motion/max_safe_z_um` | [`MotionAPI.max_safe_z_um`](#MotionAPI.max_safe_z_um) |
@@ -20833,6 +20997,7 @@ Each member's route. The server also answers routes of its own, which no member 
 | `POST` | `/api/v1/scope/motion/stop_motion` | [`MotionAPI.stop_motion`](#MotionAPI.stop_motion) |
 | `GET` | `/api/v1/scope/motion/target_positions` | [`MotionAPI.target_positions`](#MotionAPI.target_positions) |
 | `GET` | `/api/v1/scope/motion/turret_status` | [`MotionAPI.turret_status`](#MotionAPI.turret_status) |
+| `GET` | `/api/v1/scope/motion/xy_calibration_wells` | [`MotionAPI.xy_calibration_wells`](#MotionAPI.xy_calibration_wells) |
 | `GET` | `/api/v1/scope/objective` | [`Lumascope.objective`](#Lumascope.objective) |
 | `GET` | `/api/v1/scope/runtime_state/frame_point_distance` | [`RuntimeState.frame_point_distance`](#RuntimeState.frame_point_distance) |
 | `GET` | `/api/v1/scope/runtime_state/frame_point_plate` | [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate) |

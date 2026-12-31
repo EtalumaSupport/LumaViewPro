@@ -9,7 +9,9 @@ that MotorConfig converts, so it has its own config; it answers the members
 the API asks of every motor driver's config the same way MotorConfig does.
 
 The board holds no per-unit config, so nothing here is read from the board
-and nothing is merged over the defaults.
+and nothing is merged over the defaults. The one value that is a unit's own
+is where X and Y's index sits against the plate: the shipped figure stands
+until the unit is calibrated (``place_xy_index``).
 """
 
 import types
@@ -58,7 +60,7 @@ class Tmcm6110Config:
 
     Each axis's index position is where the API places the board's 0: its
     registration against the plate, measured on the bench (X and Y; Z's is
-    0). X and Y's board 0 is their index pulse. Z's is its switch backed off
+    0), and replaced for X and Y by a unit's own calibration. X and Y's board 0 is their index pulse. Z's is its switch backed off
     upward: a move back down meets the switch a few micrometers above the 0
     its search sets (1.04 um and 9.39 um on two bench LS720s), so a 0 at
     the switch itself could not be reached. Some Z actuators shipped
@@ -152,7 +154,7 @@ class Tmcm6110Config:
         self._axis_parameters = {}
         self._usteps_per_mm = {}
         self._direction = {}
-        self._index_position_mm = {}
+        self._shipped_index_um = {}
         self._travel_limit_mm = {}
         self._homing = {}
         for axis in AXES:
@@ -187,11 +189,13 @@ class Tmcm6110Config:
             index = self._value('Index Position', axis)
             if not is_finite_number(index):
                 raise ValueError(f'{SECTION}.Index Position.{axis} = {index!r} is not a number')
-            self._index_position_mm[axis] = float(index)
+            self._shipped_index_um[axis] = float(index) * 1000.0
 
             self._travel_limit_mm[axis] = self._positive('Axis Travel Limit', axis)
 
             self._homing[axis] = _frozen(self._checked_homing(axis))
+
+        self._index_um = dict(self._shipped_index_um)
 
         self._floor_focus_z_mm = self._positive(FLOOR, 'Z')
         self._position_after_home_mm = {'Z': self._positive(AFTER_HOME, 'Z')}
@@ -275,7 +279,15 @@ class Tmcm6110Config:
     def index_position_um(self, axis: str) -> float:
         """Where the API places the board's 0: X and Y's index, Z's switch
         backed off."""
-        return self._index_position_mm[axis.upper()] * 1000.0
+        return self._index_um[axis.upper()]
+
+    def shipped_xy_index_um(self) -> tuple[float, float]:
+        """X and Y's index positions as shipped, whatever the unit's calibration."""
+        return self._shipped_index_um['X'], self._shipped_index_um['Y']
+
+    def place_xy_index(self, x_um: float, y_um: float) -> None:
+        """Use this unit's own index positions for X and Y from here on."""
+        self._index_um = {**self._index_um, 'X': float(x_um), 'Y': float(y_um)}
 
     def travel_limit_um(self, axis: str) -> float:
         """The axis's far limit switch, measured as distance from the

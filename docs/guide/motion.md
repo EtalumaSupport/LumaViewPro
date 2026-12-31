@@ -145,6 +145,40 @@ well = scope.runtime_state.target_well().well
 print(well)                     # PlateWell(column=1, row=1, label='B2') after move_to_well('B2')
 ```
 
+### Calibrating the LS720's XY stage
+
+Where a plate sits against the stage differs a little from one LS720 to the
+next. `scope.capabilities.has_xy_calibration` is True on a scope whose owner
+calibrates that, and False on every other. A person centers two corner wells of
+a 1536 well microplate, A1 and AF48, best with a 4x objective:
+
+```python norun
+from lumascope import StagePosition
+
+wells = scope.motion.xy_calibration_wells()
+scope.motion.move_xy(x_um=wells.a1.x_um, y_um=wells.a1.y_um)
+# the person centers A1 under the crosshairs
+at = scope.motion.target_positions
+a1 = StagePosition(x_um=at['X'], y_um=at['Y'])
+
+wells = scope.motion.xy_calibration_wells(a1_centered=a1)
+scope.motion.move_xy(x_um=wells.af48.x_um, y_um=wells.af48.y_um)
+# the person centers AF48
+at = scope.motion.target_positions
+af48 = StagePosition(x_um=at['X'], y_um=at['Y'])
+
+scope.motion.calibrate_xy(a1, af48, index_position=wells.index_position)
+```
+
+`calibrate_xy` does not move the stage. It changes what its position reads, so
+read positions and limits again after it. Protocol steps, tiles and bookmarks
+are places on the plate, so they all move with the calibration: a step placed
+by eye before it lands off by the change. Two wells that are not the plate's
+corners, or an AF48 nobody centered, are refused `XyCalibrationRefusedError`,
+and the calibration in use stands. A calibration replaces the one before it and
+lasts until the scope is disconnected. `clear_xy_calibration` goes back to the
+shipped values.
+
 ### Started moves
 
 Each X, Y and Z move has a `start_` form that returns at

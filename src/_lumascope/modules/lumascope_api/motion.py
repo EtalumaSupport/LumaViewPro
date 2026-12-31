@@ -47,6 +47,7 @@ from _lumascope.drivers.null_motorboard import NullMotionBoard
 from _lumascope.drivers.protocols import (
     DrivesFans,
     HomesWhole,
+    PlacesItsXyIndex,
     SetsRunCurrent,
     StopsForAnInterlock,
 )
@@ -77,6 +78,7 @@ from _lumascope.modules.exceptions import (
     MoveWaitExpiredError,
     PositionOutOfRangeError,
     TRY_AGAIN,
+    XyCalibrationRefusedError,
 )
 from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.lumascope_api.bring_up import PartReason, Substitution
@@ -226,8 +228,11 @@ from _lumascope.modules.coord_transformations import (
     PlateLocation,
     PlateReach,
     StageOffset,
+    StagePosition,
 )
 from _lumascope.modules.live_work import WorkKind
+from _lumascope.modules import xy_calibration
+from _lumascope.modules.xy_calibration import CALIBRATION_PLATE, XyCalibrationWells
 
 # The reason of a home whose axes all homed and whose move to a position
 # after home did not end there, by how that move ended: a home's fault says
@@ -3170,6 +3175,225 @@ class MotionAPI:
         if not reachable(high):
             high = round(high - 0.01, 2)
         return PlateReach(min_mm=low, max_mm=high)
+
+    # --- XY calibration: where a unit's index sits against its plate ---
+
+    def _xy_index_driver(self, member: str) -> PlacesItsXyIndex:
+        """The motor driver, for a scope whose owner calibrates its XY stage.
+
+        Raises:
+            HardwareCommandRefusedError: as ``refuse_absent`` for X;
+                ``'not_on_this_scope'``, ``MissingPart(Part.XY_CALIBRATION)``.
+        """
+        self.refuse_absent(member, 'X')
+        if not self._scope.capabilities.has_xy_calibration:
+            missing = MissingPart(Part.XY_CALIBRATION)
+            raise HardwareCommandRefusedError(missing.reason, member, missing=missing)
+        return self._driver
+
+    def xy_index_positions(self) -> tuple[StagePosition, StagePosition]:
+        """The index positions in use and the shipped ones, which are equal on a unit not calibrated.
+
+        For the support report. A consult seam, not part of the L2 API surface.
+
+        Raises:
+            HardwareCommandRefusedError: as ``xy_calibration_wells``.
+        """
+        driver = self._xy_index_driver('xy_index_positions')
+        return StagePosition(*driver.xy_index_um()), StagePosition(*driver.shipped_xy_index_um())
+
+    @api(reads=True)
+    def xy_calibration_wells(
+        self, *, a1_centered: StagePosition | None = None
+    ) -> XyCalibrationWells:
+        """Where the two wells an XY calibration centers are: A1 and AF48 of the 1536 well microplate.
+
+        Drive to ``a1`` (``start_move_xy``) and have the person center the
+        well under the crosshairs. Ask again with the place they centered it
+        at, drive to the ``af48`` answered, and have them center that. Then
+        ``calibrate_xy`` takes both places and the ``index_position``
+        answered here. The plate selected is neither read nor changed.
+
+        Args:
+            a1_centered: Where the stage was with A1 centered
+                (``target_positions``), so AF48 is answered moved by A1's
+                shift: nearer its place than to the well beside it. None
+                before A1 is centered.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'`` or
+                ``'axis_absent'``, no motor controller or no X axis;
+                ``'not_on_this_scope'``, ``MissingPart(Part.XY_CALIBRATION)``,
+                a stage its owner does not calibrate
+                (``capabilities.has_xy_calibration``);
+                ``'scope_disconnected'`` after the scope's shutdown.
+            ArgumentRefusedError: ``'not_a_number'``, an axis of
+                ``a1_centered`` is not a finite number.
+            CatalogNameRefusedError: ``'labware_unknown'``, the
+                installation's catalog has no 1536 well microplate.
+            ConfigurationDefectError: ``'scope_not_composed'``, no session
+                has bound this scope, so it has no stage offset.
+        """
+        index_position = StagePosition(*self._xy_index_driver('xy_calibration_wells').xy_index_um())
+        a1, af48 = (
+            StagePosition(
+                x_um=self._plate_to_stage_um('X', x_mm, labware_id=CALIBRATION_PLATE),
+                y_um=self._plate_to_stage_um('Y', y_mm, labware_id=CALIBRATION_PLATE),
+            )
+            for x_mm, y_mm in xy_calibration.corner_wells_mm(self._scope.labware(CALIBRATION_PLATE))
+        )
+        if a1_centered is not None:
+            af48 = xy_calibration.moved(af48, xy_calibration.shift(a1_centered, a1, 'a1_centered'))
+        return XyCalibrationWells(a1=a1, af48=af48, index_position=index_position)
+
+    @api(admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
+    @_guarded_write
+    def calibrate_xy(
+        self,
+        a1_centered: StagePosition,
+        af48_centered: StagePosition,
+        *,
+        index_position: StagePosition,
+    ) -> StagePosition:
+        """Calibrate where the plate sits on this stage, from two centered corner wells.
+
+        The stage's X and Y index positions move by the average of how far
+        the two wells were from where the scope put them, and every
+        position, limit and move on the plate follows. The stage does not
+        move; its position reads differently from here on. A calibration
+        replaces the one before it. Kept until the scope is disconnected.
+
+        Protocol steps, tiles and bookmarks are places on the plate, so all
+        of them go where the calibration puts them.
+
+        Args:
+            a1_centered: Where the stage was with well A1 of the 1536 well
+                microplate centered (``target_positions``).
+            af48_centered: Where it was with well AF48 centered.
+            index_position: The index positions both places were read under,
+                as ``xy_calibration_wells`` answered them.
+
+        Returns:
+            StagePosition: The index positions in use now, in um.
+
+        Raises:
+            XyCalibrationRefusedError: ``'corners_do_not_fit'``, the two
+                places are not the plate's corner wells apart;
+                ``'af48_not_centered'``, AF48 was left where the stage was
+                driven to; ``'index_position_changed'``, the index positions
+                are no longer ``index_position``. The calibration in use
+                stands.
+            ArgumentRefusedError: ``'not_a_number'``, an axis of a place is
+                not a finite number.
+            HardwareCommandRefusedError: ``'not_connected'``,
+                ``'axis_absent'``, ``'not_on_this_scope'`` or
+                ``'scope_disconnected'``, as ``xy_calibration_wells``;
+                ``'monitor_ended'``; ``'scope_held'``, a run, a diagnostic, a
+                home or a recording holds the scope.
+            AxisStateUnknownError: an axis of the scope has no known
+                position.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer.
+            AxisMovingError: ``'axis_moving'``, an axis is moving.
+            CatalogNameRefusedError: ``'labware_unknown'``, as
+                ``xy_calibration_wells``.
+            ConfigurationDefectError: ``'scope_not_composed'``, as
+                ``xy_calibration_wells``.
+        """
+        return self._dispatch_motion(
+            self._calibrate_xy_impl,
+            'calibrate_xy',
+            args=(a1_centered, af48_centered, index_position),
+            timeout_s=self._MOTION_WAIT_BASE_S,
+            falsifies_recording=True,
+        )
+
+    @api(admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
+    @_guarded_write
+    def clear_xy_calibration(self) -> None:
+        """Put the stage's X and Y index positions back to the shipped ones.
+
+        The stage does not move; its position reads differently from here
+        on, as after ``calibrate_xy``. A stage not calibrated stays as it is.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'``,
+                ``'axis_absent'``, ``'not_on_this_scope'``,
+                ``'scope_disconnected'``, ``'monitor_ended'`` or
+                ``'scope_held'``, as ``calibrate_xy``.
+            AxisStateUnknownError: an axis of the scope has no known
+                position.
+            MoveBehindAFailureError: ``'behind_a_failure'``, as
+                ``calibrate_xy``.
+            AxisMovingError: ``'axis_moving'``, an axis is moving.
+        """
+        self._dispatch_motion(
+            self._clear_xy_calibration_impl,
+            'clear_xy_calibration',
+            timeout_s=self._MOTION_WAIT_BASE_S,
+            falsifies_recording=True,
+        )
+
+    def _calibrate_xy_impl(
+        self,
+        a1_centered: StagePosition,
+        af48_centered: StagePosition,
+        index_position: StagePosition,
+    ) -> StagePosition:
+        wells = self.xy_calibration_wells()
+        if index_position != wells.index_position:
+            raise XyCalibrationRefusedError('index_position_changed')
+        calibrated = xy_calibration.calibrated_index(
+            wells.index_position,
+            xy_calibration.shift(a1_centered, wells.a1, 'a1_centered'),
+            xy_calibration.shift(af48_centered, wells.af48, 'af48_centered'),
+            self._scope.labware(CALIBRATION_PLATE),
+        )
+        self._place_xy_index('calibrate_xy', calibrated)
+        return calibrated
+
+    def _clear_xy_calibration_impl(self) -> None:
+        driver = self._xy_index_driver('clear_xy_calibration')
+        self._place_xy_index('clear_xy_calibration', StagePosition(*driver.shipped_xy_index_um()))
+
+    def _place_xy_index(self, member: str, index: StagePosition) -> None:
+        """Place the stage's index, and take what this API holds of X and Y into the new frame.
+
+        Runs on the motion lane, so no move starts beside it. The arrived
+        moves are dropped, as a home drops them: a target held in the old
+        frame would answer a later move to the same number as one already
+        made. The cached positions move by what the index did, targets and
+        positions in one hold: the board's counts have not changed, so
+        nothing is read, and no failed read can leave the frame half changed.
+
+        Raises:
+            HardwareCommandRefusedError, AxisStateUnknownError,
+            MoveBehindAFailureError: as ``_pre_drive``.
+            AxisMovingError: an axis is moving.
+        """
+        driver = self._xy_index_driver(member)
+        self._pre_drive(member)
+        with self._axis_state_lock:
+            moving = [
+                axis
+                for axis, state in self._axis_state.items()
+                if state in (AxisState.MOVING, AxisState.HOMING)
+            ]
+        if moving:
+            raise AxisMovingError(moving)
+        was_x, was_y = driver.xy_index_um()
+        driver.place_xy_index(index.x_um, index.y_um)
+        with self._axis_state_lock, self._pos_cache_lock:
+            for axis, by_um in (('X', index.x_um - was_x), ('Y', index.y_um - was_y)):
+                self._current_move[axis] = None
+                self._pos_cache[axis] += by_um
+        _api_log.info(
+            f'{member}: XY index X {was_x:.0f} -> {index.x_um:.0f} um, '
+            f'Y {was_y:.0f} -> {index.y_um:.0f} um'
+        )
+        for axis in ('X', 'Y'):
+            self._fire_position_listeners(axis)
 
     @api(reads=True)
     def max_safe_z_um(self, objective_id: str) -> float:

@@ -1188,6 +1188,24 @@ def _write_fans(f, reading: object, tachometer_shared: bool | None) -> None:
         f.write(f'  Tachometer: {reading.tachometer_rpm} rpm{shared}\n')
 
 
+def _write_xy_index(f, reading: object) -> None:
+    """Write where the stage's index is placed, and whether that is as shipped;
+    nothing for a stage its owner does not calibrate."""
+    if isinstance(reading, _NotOnThisBoard):
+        return
+    f.write('\nXY Index Position:\n')
+    if isinstance(reading, _NotRead):
+        f.write(f'  {reading}\n')
+        return
+    used, shipped = reading
+    f.write(f'  In use: X {used.x_um:.0f} um, Y {used.y_um:.0f} um\n')
+    f.write(
+        '  Not calibrated: as shipped\n'
+        if used == shipped
+        else f'  Calibrated; shipped X {shipped.x_um:.0f} um, Y {shipped.y_um:.0f} um\n'
+    )
+
+
 def _driver_status(value) -> str:
     """An axis's driver status as written: its DRV_STATUS word in hex, as the
     register read writes it, a read that did not go through, or that the
@@ -1539,6 +1557,11 @@ class FirmwareDiagnostics:
         sets no fan.
         """
         return _capability_reading(self._scope.motion.read_fans)
+
+    def get_xy_index(self) -> object:
+        """The stage's index positions, in use and as shipped, ``_NotOnThisBoard``
+        for a stage its owner does not calibrate, or ``_NotRead``."""
+        return _capability_reading(self._scope.motion.xy_index_positions)
 
     def get_motor_positions_all(self) -> dict:
         """Each axis's count, target and limit switches, as the board states them now.
@@ -1964,6 +1987,7 @@ class TechSupportReport:
                 if info is not None:
                     f.write(f'{Board.MOTOR.label} INFO:\n{info}\n\n')
                 f.write(f'{Board.MOTOR.label} FULLINFO:\n{fullinfo}\n')
+                _write_xy_index(f, self.diag.get_xy_index())
 
             positions = self.diag.get_motor_positions_all()
             checked = self.diag.get_driver_check()

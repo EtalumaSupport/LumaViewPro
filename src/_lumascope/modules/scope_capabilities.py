@@ -39,7 +39,7 @@ from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.drivers.null_ledboard import NullLEDBoard
 from _lumascope.drivers.null_motorboard import NullMotionBoard
-from _lumascope.drivers.protocols import DrivesFans
+from _lumascope.drivers.protocols import DrivesFans, PlacesItsXyIndex
 from _lumascope.lib.fans import Fan
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import image_mode
@@ -346,6 +346,7 @@ class CameraShutter(enum.StrEnum):
     'frame_rules',
     'has_focus',
     'has_turret',
+    'has_xy_calibration',
     'has_xy_stage',
     'image_center',
     'led_addresses',
@@ -370,6 +371,9 @@ class ScopeCapabilities:
             an LS850T, ``()`` with no motor board (an LS460, LS560 or LS620).
         has_focus: True when ``axes`` holds Z.
         has_xy_stage: True when ``axes`` holds X and Y.
+        has_xy_calibration: True when the unit's owner calibrates where its
+            plate sits (``scope.motion.calibrate_xy``): the LS720. False for
+            a stage calibrated at the factory, and with no XY stage.
         has_turret: Whether this scope has a turret: T in ``axes`` when the
             motor board came up, else the declared model's. A turret scope
             whose board did not come up has a turret in an unknown slot.
@@ -513,6 +517,7 @@ class ScopeCapabilities:
     axes: tuple[Axis, ...]
     has_focus: bool
     has_xy_stage: bool
+    has_xy_calibration: bool
     has_turret: bool
     sensor_pitch_um: float | None
     lens_focal_length_mm: float | None
@@ -792,6 +797,7 @@ class ScopeCapabilities:
             axes=axes,
             has_focus='Z' in axes,
             has_xy_stage=('X' in axes and 'Y' in axes),
+            has_xy_calibration=isinstance(motion, PlacesItsXyIndex) and 'X' in axes,
             has_turret=_has_turret(axes, motion, scope_models, model),
             fans=_fans_fitted(motion),
             sensor_pitch_um=sensor_pitch_um,

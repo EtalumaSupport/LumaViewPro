@@ -183,6 +183,7 @@ from _lumascope.modules.exceptions import (
     SupportReportNotSavedError,
     UiDispatcherNotSetError,
     UnfitArgument,
+    XyCalibrationRefusedError,
 )
 from _lumascope.modules.frame_validity import (
     Change,
@@ -493,6 +494,9 @@ from _lumascope.modules.video_recording import (
 )
 from _lumascope.modules.wire_encoding import (
     NoWireFormError,
+)
+from _lumascope.modules.xy_calibration import (
+    XyCalibrationWells,
 )
 from _lumascope.modules.zproject_method import (
     ZProjectMethod,
@@ -862,6 +866,8 @@ __all__ = [
     'VideoProgress',
     'WorkItem',
     'WorkKind',
+    'XyCalibrationRefusedError',
+    'XyCalibrationWells',
     'ZProject',
     'ZProjectMethod',
     'build_app',

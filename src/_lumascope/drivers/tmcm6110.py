@@ -300,9 +300,7 @@ class Tmcm6110Board:
         except ValueError:
             self.disconnect()
             raise
-        self.axes_config = read_only_axes_config(
-            {axis: {'limits': self.motorconfig.limits_um(axis)} for axis in MOTORS}
-        )
+        self._state_limits()
         logger.info(f'[TMCM-6110 ] Found {self.firmware_version} on {self.port}')
 
     # ------------------------------------------------------------------
@@ -525,6 +523,31 @@ class Tmcm6110Board:
         if axis not in MOTORS:
             raise _PartAbsentError(f'Unsupported axis ({axis})')
         return MOTORS[axis]
+
+    def _state_limits(self) -> None:
+        """State each axis's travel limits, which follow its index position."""
+        self.axes_config = read_only_axes_config(
+            {axis: {'limits': self.motorconfig.limits_um(axis)} for axis in MOTORS}
+        )
+
+    def xy_index_um(self) -> tuple[float, float]:
+        """X and Y's index positions in use: the unit's calibration, else as shipped."""
+        return self.motorconfig.index_position_um('X'), self.motorconfig.index_position_um('Y')
+
+    def shipped_xy_index_um(self) -> tuple[float, float]:
+        """X and Y's index positions as shipped."""
+        return self.motorconfig.shipped_xy_index_um()
+
+    def place_xy_index(self, x_um: float, y_um: float) -> None:
+        """Place X and Y's index at this unit's own positions, and their limits with them.
+
+        Kept until the driver is dropped. No exchange: the board's counts
+        stand, and every position read or sent from here on is in the new
+        frame, so the caller first has X and Y at rest.
+        """
+        self.motorconfig.place_xy_index(x_um, y_um)
+        self._state_limits()
+        logger.info(f'[TMCM-6110 ] XY index placed at X {x_um:.0f} um, Y {y_um:.0f} um')
 
     def _index_usteps(self, axis: str) -> int:
         return self.position_to_steps(axis, self.motorconfig.index_position_um(axis))

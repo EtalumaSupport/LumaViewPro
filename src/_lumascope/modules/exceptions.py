@@ -6353,6 +6353,46 @@ class AxisStateUnknownError(Refusal, Exception):
         super().__init__(unknown_positions_sentence(self.axes_without_position, then))
 
 
+class XyCalibrationRefusedError(Refusal, ValueError):
+    """An XY calibration was refused: the two centered places do not calibrate the stage. The calibration in use stands.
+
+    Attributes:
+        reason: ``'corners_do_not_fit'`` -- the places of wells A1 and AF48
+            are not as far apart as the plate's two corner wells: another
+            well was centered, or the plate is not seated flat.
+            ``'af48_not_centered'`` -- AF48's place is the one A1's predicts,
+            where ``MotionAPI.xy_calibration_wells`` sends the stage, so
+            nobody centered it and it checks nothing.
+            ``'index_position_changed'`` -- the index positions are not the
+            ones the two places were read under, so the places are in
+            another frame.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause]] = {
+        'corners_do_not_fit': RefusalCause.REQUEST,
+        'af48_not_centered': RefusalCause.REQUEST,
+        'index_position_changed': RefusalCause.REQUEST,
+    }
+    title = 'XY Calibration Not Changed'
+    _SENTENCES: ClassVar[dict[str, str]] = {
+        'corners_do_not_fit': (
+            'The two wells centered are not corner wells A1 and AF48 of the 1536 well plate, '
+            'or the plate is not seated flat. Please seat the plate and center both wells again.'
+        ),
+        'af48_not_centered': (
+            'Well AF48 was not centered. Please center it under the crosshairs, then accept.'
+        ),
+        'index_position_changed': (
+            'The XY calibration changed after these wells were centered. '
+            'Please center both wells again.'
+        ),
+    }
+
+    def __init__(self, reason: str):
+        super().__init__(self._SENTENCES[reason])
+        self.reason = reason
+
+
 class AxisMovingError(Refusal, Exception):
     """A position to keep was asked for while an axis it records is moving.
 

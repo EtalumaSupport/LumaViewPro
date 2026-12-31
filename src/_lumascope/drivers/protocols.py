@@ -7,7 +7,7 @@ a motor driver, whichever board it drives: every member is one a caller
 uses, and a member that goes with a capability is on that capability's own
 protocol (``TakesTextCommands``, ``ReportsDriverStatus``,
 ``ReadsMotorRegisters``, ``ReportsPositionsNow``, ``StatesBoardFacts``,
-``DrivesFans``). A board homes in one of two shapes, and its driver meets
+``DrivesFans``, ``PlacesItsXyIndex``). A board homes in one of two shapes, and its driver meets
 exactly one of their protocols: ``HomesWhole`` or ``HomesAxes``.
 ``tests/guards/test_every_motor_driver_meets_the_protocol.py`` holds every
 motor driver to it and every read above the drivers to its members, so a
@@ -303,6 +303,20 @@ class DrivesFans(Protocol):
     def read_fans(self) -> FansNow: ...
     # A speed sets the on/off fan, a whole percent (0 to 100) the PWM fan.
     def set_fan(self, setting: FanSpeed | int) -> None: ...
+
+
+@runtime_checkable
+class PlacesItsXyIndex(Protocol):
+    """A motor driver whose X and Y index positions the unit's owner calibrates.
+
+    An index position is where the API places the axis's index pulse, in um.
+    """
+
+    def xy_index_um(self) -> tuple[float, float]: ...
+    def shipped_xy_index_um(self) -> tuple[float, float]: ...
+    # Place X and Y's index, their travel limits following. Called with both
+    # axes at rest; what the caller holds in the old frame is its own to drop.
+    def place_xy_index(self, x_um: float, y_um: float) -> None: ...
 
 
 @runtime_checkable
