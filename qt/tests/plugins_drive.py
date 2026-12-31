@@ -10,8 +10,7 @@ It starts the real host (``lumaviewpro_qt.main``) on the simulator and,
 once the start has finished, reads the session's plugin health and
 engineering mode, then closes the window. It prints, on one line after
 the mark, the window's exit code, what it read and the window's warnings.
-A plugin the test installed in the installation's root reports whether its
-panel's builder was called (``MOUNT_PLUGIN``). The window's left sections
+The window's left sections
 are read by their titles, with its docks and whether it has a Window menu. With
 ``--run-at-close`` it starts the panel plugin's held run (``PANEL_PLUGIN``)
 before it closes the window, and records the close's progress lines
@@ -33,9 +32,7 @@ import lumaviewpro_qt
 from qt.testing import start_host_here
 
 REPORT_MARK = 'PLUGINS_DRIVE_REPORT '
-# The module of the plugin ``test_qt_host.py`` installs, which registers a panel.
-MOUNT_PLUGIN = 'qt_test_mount_plugin'
-# The module of the plugin that registers a described panel with a held run.
+# The module of the plugin ``test_qt_host.py`` installs, which registers a described panel with a held run.
 PANEL_PLUGIN = 'qt_test_panel_plugin'
 RUN_AT_CLOSE = '--run-at-close'
 QUESTION_AT_CLOSE = '--question-at-close'
@@ -179,9 +176,6 @@ if __name__ == '__main__':
     ]
     lumaviewpro_qt._finish_automatically = lambda host, _arguments: _drive(host, sys.argv[1:])
     code = start_host_here(['--simulate', '--quit-after=0', *flags], background=True)
-    plugin = sys.modules.get(MOUNT_PLUGIN)
-    if plugin is not None:
-        _report['mount_built'] = plugin.built
     panel_plugin = sys.modules.get(PANEL_PLUGIN)
     if panel_plugin is not None:
         _report['stop_told'] = panel_plugin.stop_told

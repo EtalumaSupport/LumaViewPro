@@ -640,7 +640,7 @@ def test_no_client_reads_an_unmarked_member_past_its_pin():
 
 def test_a_host_wired_name_is_a_member_and_not_api(sim_session):
     """Each name a class declares as host wiring is a member of it, and none is also API."""
-    from _lumascope.modules.plugins import PluginRegistry, UIRegistry
+    from _lumascope.modules.plugins import PluginRegistry
     from _lumascope.modules.post_processing_api import PostProcessingAPI
     from _lumascope.modules.scope_session import ScopeSession
 
@@ -648,7 +648,6 @@ def test_a_host_wired_name_is_a_member_and_not_api(sim_session):
         ScopeSession: sim_session,
         PostProcessingAPI: sim_session.post_processing,
         PluginRegistry: PluginRegistry(sim_session.scope),
-        UIRegistry: PluginRegistry(sim_session.scope).ui,
     }
     wrong = []
     for cls, instance in holders.items():

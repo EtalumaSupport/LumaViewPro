@@ -4,14 +4,13 @@
 Single platform, namespace-scoped registries, lifecycle-aware.
 For plugin authors: docs/plugin-tutorial.md
 
-Five namespaces hardcoded for 4.x: panels, ui, post_processing,
+Four namespaces hardcoded for 4.x: panels, post_processing,
 live_processing, rest. Adding another is a deliberate platform-spec
 change, not a runtime extension. The surfaces map to where LumaViewPro
-can be extended: a panel in the window, described as data, the Kivy
-window's widget tree, batch processing of saved captures, per-frame
-processing during capture, and external HTTP clients. New extension
-surfaces should be considered against those axes before a new namespace
-is added.
+can be extended: a panel in the window, described as data, batch
+processing of saved captures, per-frame processing during capture, and
+external HTTP clients. New extension surfaces should be considered
+against those axes before a new namespace is added.
 
 Plugin authors implement:
     __version__ = "X.Y.Z"
@@ -42,7 +41,6 @@ from collections.abc import Callable, Mapping
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
-from _lumascope.modules.closed_sets import refuse_unless_offered
 from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.modules.exceptions import (
@@ -112,7 +110,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # it runs on as its module's PLUGIN_API_LEVEL_NEEDED, a constant and not a
 # PluginSpec field: a host that does not know a field fails the plugin's
 # import with a TypeError, before it can say which LumaViewPro it needs.
-PLUGIN_API_LEVEL = 423
+PLUGIN_API_LEVEL = 424
 
 
 class PluginsToLoad(enum.StrEnum):
@@ -128,22 +126,6 @@ class PluginsToLoad(enum.StrEnum):
 
     ALL = 'all'
     ALL_BUT_ENGINEERING = 'all_but_engineering'
-
-
-class UIMountPoint(enum.StrEnum):
-    """Where the host attaches a plugin's widget: the mounts it knows how to attach.
-
-    Not published: the one mount is the Kivy window's, which the Qt window
-    replaces, so no plugin outside Etaluma is promised it; a mount a plugin
-    may rely on comes with members of its own. A mount is added when a real
-    consumer needs one, with a widget-shape contract for that mount.
-
-    Attributes:
-        LEFT_SIDEBAR_ACCORDION: An item of the left sidebar's accordion; the
-            builder answers a ``kivy.uix.accordion.AccordionItem``.
-    """
-
-    LEFT_SIDEBAR_ACCORDION = 'left_sidebar.accordion'
 
 
 # ---------------------------------------------------------------------------
@@ -264,8 +246,7 @@ class PluginStatus:
     Attributes:
         name: The plugin's name, from its spec.
         version: The plugin's version, from its spec.
-        namespace: The namespace it registered in: ``panels``, ``'ui'``
-            (the Kivy window's widget mounts, not published),
+        namespace: The namespace it registered in: ``panels``,
             ``post_processing``, ``live_processing`` or ``rest``.
     """
 
@@ -306,8 +287,7 @@ class PluginRuntimeFailure:
         plugin_name: The plugin that failed.
         namespace: The namespace the plugin is registered in.
         hook: What the host was calling the plugin for, such as
-            ``auto_run_on_protocol_complete``, ``processor``, ``panel_run``,
-            ``mount`` or ``ui_event``.
+            ``auto_run_on_protocol_complete``, ``processor`` or ``panel_run``.
         exc_type: The name of the exception's class, or '' when the plugin
             failed by what it returned rather than by raising.
         message: The account of the failure given with it (a failed
@@ -328,8 +308,7 @@ class NamespaceHealth:
     """One namespace's registered plugins and their failures, read once.
 
     Attributes:
-        namespace: The namespace this snapshot is of: ``panels``, ``'ui'``
-            (the Kivy window's widget mounts, not published),
+        namespace: The namespace this snapshot is of: ``panels``,
             ``post_processing``, ``live_processing`` or ``rest``.
         loaded: The plugins registered in this namespace when the
             snapshot was taken.
@@ -350,7 +329,6 @@ class PluginHealth:
 
     Attributes:
         namespaces: One snapshot per namespace, in the order ``panels``,
-            ``'ui'`` (the Kivy window's widget mounts, not published),
             ``post_processing``, ``live_processing``, ``rest``.
         not_loaded: Every plugin that did not load, in the order discovery
             met them.
@@ -387,7 +365,7 @@ class ProcessorResult:
 
 
 class _BaseNamespace:
-    """Common state for the five namespace registries."""
+    """Common state for the four namespace registries."""
 
     NAMESPACE: str = ''
 
@@ -438,55 +416,6 @@ class _BaseNamespace:
         """
         with self._lock:
             self._entries.pop(plugin_name, None)
-
-
-@host_wiring('mounts')
-class UIRegistry(_BaseNamespace):
-    """Plugins that add widgets at the window's mount points; not published, as its mounts are not."""
-
-    NAMESPACE = 'ui'
-
-    def register(
-        self, spec: PluginSpec, mount_point: UIMountPoint, builder: Callable[[], object]
-    ) -> None:
-        """Add a widget at a mount point.
-
-        The builder and the widget's handlers run on the UI thread, where a
-        member that waits is refused. A builder that raises is reported as
-        the plugin's failure and the rest of the window comes up. The host
-        does not lock a mounted widget while a run holds the scope: the
-        plugin grays its own controls from the session's run-state
-        listeners, so a control that must stay live, such as its own Stop,
-        does.
-
-        Args:
-            spec: The plugin.
-            mount_point: Where the widget is attached, a ``UIMountPoint`` or
-                its plain string.
-            builder: Takes no arguments and answers the widget, for
-                ``LEFT_SIDEBAR_ACCORDION`` a Kivy ``AccordionItem``. The host
-                calls it at attach time, once the window's widget tree
-                exists, not at registration.
-
-        Raises:
-            ArgumentRefusedError: ``'not_offered'``, a mount the host does
-                not attach.
-            PluginRegistrationError: ``'name_taken'``, the namespace already
-                holds a plugin of that name.
-        """
-        mount = refuse_unless_offered(UIMountPoint, mount_point, 'mount_point')
-        with self._lock:
-            self._assert_unique(spec)
-            self._entries[spec.name] = (spec, (mount, builder))
-
-    def mounts(self) -> tuple[tuple[str, UIMountPoint, Callable[[], object]], ...]:
-        """Return (plugin_name, mount_point, builder) tuples for the host
-        to attach during widget-tree construction. Returned list is a
-        snapshot; subsequent registrations don't appear here."""
-        with self._lock:
-            return tuple(
-                (name, mp, builder) for name, (_spec, (mp, builder)) in self._entries.items()
-            )
 
 
 class PostProcessingRegistry(_BaseNamespace):
@@ -1098,7 +1027,7 @@ class RESTRegistry(_BaseNamespace):
             'rest_namespace_reserved',
             'ctx.plugins.rest is reserved, and a plugin cannot add REST routes '
             'in this release. Serve what the plugin needs through '
-            'post_processing, live_processing or ui.',
+            'panels, post_processing or live_processing.',
         )
 
 
@@ -1108,7 +1037,7 @@ class RESTRegistry(_BaseNamespace):
 
 
 @api_fields('panels', 'post_processing', 'live_processing')
-@host_wiring('ui', 'attribute_exception', 'record_runtime_error', 'call_plugin')
+@host_wiring('record_runtime_error', 'call_plugin')
 class PluginRegistry:
     """The namespaces a plugin registers in: the session's ``plugins``.
 
@@ -1138,7 +1067,6 @@ class PluginRegistry:
     """
 
     panels: PanelRegistry
-    ui: UIRegistry
     post_processing: PostProcessingRegistry
     live_processing: LiveProcessingRegistry
     rest: RESTRegistry
@@ -1156,7 +1084,6 @@ class PluginRegistry:
             # it ends a protocol run and a manual recording. Only a registry
             # that runs anything listens: the session's, built once.
             scope.motion.add_stop_press_listener(self.panels._stop_for_press)
-        self.ui = UIRegistry()
         self.post_processing = PostProcessingRegistry(failed=self.record_runtime_error)
         self.live_processing = LiveProcessingRegistry(scope)
         self.rest = RESTRegistry()
@@ -1189,46 +1116,6 @@ class PluginRegistry:
             self._loaded_plugins.clear()
             self._unloaded.update(name for name, _module in out)
         return out
-
-    def attribute_exception(self, exc_tb) -> str | None:
-        """Name the loaded plugin whose code appears in a traceback, or None.
-
-        Walks the traceback frames and matches each frame's file against
-        the package directory of every loaded plugin module. Used by the
-        app-level crash guard to contain plugin exceptions (popup + log,
-        app continues) instead of letting them take down the host --
-        plugins are separately versioned and may not be ours to fix, so
-        the host cannot assume their handlers are safe.
-
-        Args:
-            exc_tb: A traceback object (``sys.exc_info()[2]``).
-
-        Returns:
-            str | None: The plugin name when any traceback frame lives
-                under a loaded plugin's package directory; None when the
-                exception is not attributable to plugin code.
-        """
-        import os
-        import traceback
-
-        with self._loaded_lock:
-            roots = []
-            for name, module in self._loaded_plugins:
-                module_file = getattr(module, '__file__', None)
-                if module_file:
-                    roots.append((name, os.path.dirname(os.path.abspath(module_file))))
-        if not roots:
-            return None
-        try:
-            frames = traceback.extract_tb(exc_tb)
-        except Exception:
-            return None
-        for frame in frames:
-            frame_path = os.path.abspath(frame.filename)
-            for name, root in roots:
-                if frame_path.startswith(root + os.sep):
-                    return name
-        return None
 
     def record_load_failure(
         self, name: str, version: str, message: str, cause: BaseException | None = None
@@ -1457,8 +1344,7 @@ class PluginRegistry:
         panel's live run is stopped for the close, then its
         unregister(host) is called for its own cleanup. The listener is the
         one registration that calls plugin code unbidden: a processor of an
-        unloaded plugin is skipped and reported by the run that reaches it,
-        and the host tears the widgets down at its close.
+        unloaded plugin is skipped and reported by the run that reaches it.
 
         The list is emptied first, so a second call unregisters nothing.
         A plugin's unregister failure is logged at WARNING and the rest are
@@ -1652,7 +1538,7 @@ class PluginRegistry:
         return answered
 
     def _namespaces(self) -> tuple[_BaseNamespace, ...]:
-        return (self.panels, self.ui, self.post_processing, self.live_processing, self.rest)
+        return (self.panels, self.post_processing, self.live_processing, self.rest)
 
     def _namespace_of(self, plugin_name: str, hook: str) -> _BaseNamespace | None:
         """The namespace a hook's failure is recorded in: the hook's own, else the first holding the plugin."""
@@ -1671,8 +1557,6 @@ _HOOK_NAMESPACES = {
     'panel_run': PanelRegistry.NAMESPACE,
     'on_stop': PanelRegistry.NAMESPACE,
     'progress': PanelRegistry.NAMESPACE,
-    'mount': UIRegistry.NAMESPACE,
-    'ui_event': UIRegistry.NAMESPACE,
     'auto_run_on_protocol_complete': PostProcessingRegistry.NAMESPACE,
     'processor': PostProcessingRegistry.NAMESPACE,
     'processor_progress': PostProcessingRegistry.NAMESPACE,

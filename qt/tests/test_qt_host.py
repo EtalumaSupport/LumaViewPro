@@ -134,33 +134,9 @@ def test_a_take_back_that_raises_at_the_close_is_shown_and_the_window_still_clos
         installation.remove()
 
 
-# A plugin that registers a panel at the one mount, installed as pip installs
-# one: its module and the entry point the session discovers it by.
-_MOUNT_PLUGIN = """
-from _lumascope.modules.plugins import PluginSpec
-
-spec = PluginSpec(
-    name='qt_test_mount_plugin',
-    version='1.0.0',
-    requires_lvp_version='>=4.0.0',
-    description='Registers a panel at the left sidebar accordion.',
-)
-built = False
-
-
-def _build():
-    global built
-    built = True
-    raise AssertionError('the Qt window called a mount builder')
-
-
-def register(ctx):
-    ctx.plugins.ui.register(spec, 'left_sidebar.accordion', _build)
-"""
-
-
-# A plugin that registers both: a panel described as data, which the window
-# draws as a left section, and a panel at the Kivy mount, which it neither builds nor names.
+# A plugin that registers a panel described as data, which the window draws as
+# a left section, installed as pip installs one: its module and the entry
+# point the session discovers it by.
 _PANEL_PLUGIN = """
 import threading
 import time
@@ -172,7 +148,7 @@ spec = PluginSpec(
     name='qt_test_panel_plugin',
     version='1.0.0',
     requires_lvp_version='>=4.0.0',
-    description='Registers a described panel and a Kivy mount.',
+    description='Registers a described panel.',
 )
 
 
@@ -181,10 +157,6 @@ started = threading.Event()
 stop_told = []
 # What each question of the asking run was answered.
 answers = []
-
-
-def _build():
-    raise AssertionError('the Qt window called a mount builder')
 
 
 def _hold(inputs):
@@ -225,21 +197,17 @@ def register(ctx):
             ),
         ),
     )
-    ctx.plugins.ui.register(spec, 'left_sidebar.accordion', _build)
 """
 
 
-def _plugins_read(*flags: str, test_plugins: bool = False) -> dict:
+def _plugins_read(*flags: str, test_plugin: bool = False) -> dict:
     """Start the window with ``flags``; the plugins its session loaded, its engineering mode, its left sections, docks and Window menu, and its warnings at the start's end.
 
-    ``test_plugins`` installs two plugins first: one that registers a panel
-    at the Kivy window's mount only, and one that registers a described
-    panel and a Kivy mount.
+    ``test_plugin`` installs a plugin that registers a described panel first.
     """
     installation = make_installation(prefix='lvp_qt_plugins_test_')
     try:
-        if test_plugins:
-            install_plugin(installation.root, 'qt_test_mount_plugin', _MOUNT_PLUGIN)
+        if test_plugin:
             install_plugin(installation.root, 'qt_test_panel_plugin', _PANEL_PLUGIN)
         done = installation.run_drive('plugins_drive', *flags, timeout_s=300)
         report = drive_report(done, 'PLUGINS_DRIVE_REPORT ')
@@ -251,8 +219,8 @@ def _plugins_read(*flags: str, test_plugins: bool = False) -> dict:
 
 @pytest.fixture(scope='module')
 def left_out() -> dict:
-    """One ``--no-engineering`` start, with the two test plugins installed: what three tests read, for one window's start."""
-    return _plugins_read('--no-engineering', test_plugins=True)
+    """One ``--no-engineering`` start, with the test plugin installed: what two tests read, for one window's start."""
+    return _plugins_read('--no-engineering', test_plugin=True)
 
 
 def test_the_window_loads_the_plugins_and_no_engineering_leaves_out_the_engineering_plugin(
@@ -276,30 +244,11 @@ def test_the_window_loads_the_plugins_and_no_engineering_leaves_out_the_engineer
     assert plain['engineering_mode'] is ('etaluma_engineering' in plain['loaded'])
 
 
-def test_a_plugin_panel_the_window_cannot_attach_is_named_once_in_the_log_and_never_built(left_out):
-    """A plugin's panel registered at the Kivy window's mount is not attached, and the log says so.
-
-    Its builder answers a Kivy widget, so the Qt window never calls it; it
-    logs one warning naming the plugin and the mount instead of dropping the
-    panel without a word, and the plugin stays loaded.
-    """
-    assert 'qt_test_mount_plugin' in left_out['loaded']
-    assert left_out['mount_built'] is False
-    # The log line is the product here: it is all the window does with the mount.
-    named = [w for w in left_out['warnings'] if 'qt_test_mount_plugin' in w]
-    assert named == [
-        '[LVP Qt    ] The qt_test_mount_plugin plugin registered a panel at '
-        "left_sidebar.accordion, the Kivy window's; this window draws only a panel "
-        'described as data (lumascope.Panel), so it is not shown.'
-    ]
-
-
-def test_a_described_panel_is_the_last_left_section_and_its_kivy_mount_is_not_named(left_out):
+def test_a_described_panel_is_the_last_left_section(left_out):
     """A plugin that registered a described panel has it as a section of the left panel, after every built-in one.
 
-    Where Kivy appended a plugin's item to its accordion. The window has no
-    dock and no Window menu for it. The same plugin's Kivy mount is never
-    built, and the log does not name it as missing: the plugin's panel is shown.
+    The window has no dock and no Window menu for it, and the log warns of
+    nothing about the plugin.
     """
     assert 'qt_test_panel_plugin' in left_out['loaded']
     assert left_out['sections'][-2:] == ['Session', 'Test Panel']
@@ -314,7 +263,7 @@ def test_the_close_stops_a_live_panel_run_for_the_close_and_names_it_while_it_wa
     The run unwinds for a moment after its stop, so the Closing box's
     progress names it by its panel's title and button while the close waits.
     """
-    report = _plugins_read('--no-engineering', '--run-at-close', test_plugins=True)
+    report = _plugins_read('--no-engineering', '--run-at-close', test_plugin=True)
     assert report['stop_told'] == [True]
     assert any('Running Test Panel: Hold' in line for line in report['close_progress']), report[
         'close_progress'
@@ -323,7 +272,7 @@ def test_the_close_stops_a_live_panel_run_for_the_close_and_names_it_while_it_wa
 
 def test_an_exit_confirmed_over_a_plugin_runs_question_answers_it_nothing_and_stops_the_run():
     """The exit question opens over a run's own question; confirmed, the run is stopped, never answered yes or no."""
-    report = _plugins_read('--no-engineering', '--question-at-close', test_plugins=True)
+    report = _plugins_read('--no-engineering', '--question-at-close', test_plugin=True)
     assert report['question_shown'] is True
     assert report['on_top'] == 'Confirm Exit'
     assert report['answers'] == []
@@ -336,7 +285,7 @@ def test_the_stop_sign_is_lit_during_a_panel_run_and_a_press_stops_it():
     Pressed in the real window, as a person presses it: the run's stop is
     told it is a Stop, not the close's, and the run ends Stopped.
     """
-    report = _plugins_read('--no-engineering', '--stop-sign', test_plugins=True)
+    report = _plugins_read('--no-engineering', '--stop-sign', test_plugin=True)
     assert report['stop_sign_lit'] is True
     assert report['stop_told'] == [False]
     assert report['run_end'] == 'stopped'

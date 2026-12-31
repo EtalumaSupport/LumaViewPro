@@ -200,17 +200,18 @@ def _raised(exc):
         return caught
 
 
-@pytest.mark.parametrize('hook', ['ui_event', 'mount'])
-def test_a_ui_crash_or_a_failed_mount_is_reported(harness_ctx, center_posts, outcome_records, hook):
+def test_a_loaded_plugins_failure_is_reported_and_kept_in_its_health(
+    harness_ctx, center_posts, outcome_records
+):
     _loaded_post_processor(harness_ctx, 'crashy', lambda *a: None)
     boom = _raised(ValueError('handler bug'))
 
-    harness_ctx.plugins.record_runtime_error('crashy', hook, boom)
+    harness_ctx.plugins.record_runtime_error('crashy', 'processor', boom)
 
     _assert_one_report(center_posts, outcome_records, PluginFailedError, 'crashy', cause=boom)
     failures = harness_ctx.plugins.post_processing.health().runtime_failures
     assert [(f.plugin_name, f.hook, f.exc_type) for f in failures] == [
-        ('crashy', hook, 'ValueError')
+        ('crashy', 'processor', 'ValueError')
     ]
 
 
@@ -223,27 +224,19 @@ def test_a_plugin_in_two_namespaces_has_each_failure_recorded_in_the_namespace_i
 
     plugins = harness_ctx.plugins
     panel = Panel('P', (Tab('Main', (RunButton('go', 'Go', lambda inputs: None),)),))
-    plugins.panels.register(_module('drawn').spec, panel)
-    plugins.ui.register(_module('drawn').spec, 'left_sidebar.accordion', lambda: None)
-    _loaded_post_processor(harness_ctx, 'processed', lambda *a: None)
-    plugins.ui.register(_module('processed').spec, 'left_sidebar.accordion', lambda: None)
+    plugins.panels.register(_module('both').spec, panel)
+    _loaded_post_processor(harness_ctx, 'both', lambda *a: None)
 
-    for name, hook in (
-        ('drawn', 'mount'),
-        ('drawn', 'facts'),
-        ('processed', 'mount'),
-        ('processed', 'auto_run_on_protocol_complete'),
-    ):
-        plugins.record_runtime_error(name, hook, RuntimeError(hook))
+    for hook in ('facts', 'auto_run_on_protocol_complete'):
+        plugins.record_runtime_error('both', hook, RuntimeError(hook))
 
     recorded = {
         ns.namespace: [(f.plugin_name, f.hook) for f in ns.runtime_failures]
         for ns in plugins.all_health()
     }
     assert recorded == {
-        'panels': [('drawn', 'facts')],
-        'ui': [('drawn', 'mount'), ('processed', 'mount')],
-        'post_processing': [('processed', 'auto_run_on_protocol_complete')],
+        'panels': [('both', 'facts')],
+        'post_processing': [('both', 'auto_run_on_protocol_complete')],
         'live_processing': [],
         'rest': [],
     }
@@ -322,7 +315,7 @@ def test_a_post_run_processor_that_succeeds_is_not_reported(harness_ctx, center_
 
 def test_a_plugin_that_never_loaded_is_in_no_namespace(harness_ctx, center_posts, outcome_records):
     # A plugin is filed under a namespace by registering, which this one
-    # never did: its record is the registry's own, not the ui namespace's.
+    # never did: its record is the registry's own, not a namespace's.
     _load(harness_ctx, _EntryPoint('no_register', _module('no_register')))
 
     not_loaded = harness_ctx.plugins.not_loaded()

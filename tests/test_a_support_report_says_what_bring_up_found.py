@@ -113,7 +113,6 @@ def test_a_plugin_that_did_not_load_is_in_the_zip(tmp_path):
         'panels',
         'post_processing',
         'rest',
-        'ui',
     ]
 
 

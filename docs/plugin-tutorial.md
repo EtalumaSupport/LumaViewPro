@@ -18,21 +18,19 @@ A plugin of yours loads only in LumaViewPro run from source: an installed
 LumaViewPro loads its built-in plugins alone
 ([Project layout and registration](#project-layout-and-registration)).
 
-Five namespaces are defined for 4.x:
+Four namespaces are defined for 4.x:
 
 | Namespace | Purpose | State in this release |
 |---|---|---|
 | `panels` | A panel in the window, described as data, and its runs | live; see [A panel](#a-panel) below |
-| `ui` | Adds widgets at the window's mount points | not published: its one mount is the Kivy window's, which the Qt window replaces |
 | `post_processing` | Operates on saved capture folders | live; this tutorial's subject |
 | `live_processing` | Per-frame listeners on the live camera stream | live; see **Live frame listeners** below |
 | `rest` | HTTP sub-routers mounted under `/plugins/<name>/` | reserved: a plugin cannot add REST routes in this release |
 
 This tutorial covers `post_processing` end-to-end, a processor that runs after
 a protocol and then one [a person runs](#a-post-processor-a-person-runs), then
-`panels` ([A panel](#a-panel)). The other three are under **Lifecycle and namespaces**: **Live frame listeners**, **The
-reserved namespace**, and **UI mounts**, which says why `ui` is not yours
-to register in this release.
+`panels` ([A panel](#a-panel)). The other two are under **Lifecycle and namespaces**: **Live frame listeners** and **The
+reserved namespace**.
 
 ---
 
@@ -845,15 +843,6 @@ that waits for the scope -- a camera, motion or file call -- is refused
 (`BlockingCallRefusedError`, `'blocking_on_worker'`); read the held state
 instead, such as `ctx.scope.camera.exposure_ms`.
 
-### UI mounts
-
-The `ui` namespace is not published in this release: its one mount, an
-item of the left sidebar's accordion, is the Kivy window's, which the Qt
-window replaces, so a widget built for it would not survive the change.
-Etaluma's own plugin mounts there; a plugin of yours does not. A mount a
-plugin may rely on comes with members of its own, as a level in
-[Plugin API levels](plugin-api-levels.md).
-
 ### Live frame listeners
 
 `ctx.plugins.live_processing.register(spec, handler)` adds `handler`
@@ -985,7 +974,7 @@ the constant if your plugin calls nothing a later level brought.
 ### Startup notification: `The "foo" plugin did not load: its register() raised <ExceptionType>: <message>`
 
 Your `register(ctx)` raised. The host removed whatever it had
-registered before the exception -- nothing of the plugin is mounted,
+registered before the exception -- nothing of the plugin is shown,
 run or called -- and then called your `unregister(ctx)` for any other
 cleanup. The notification names the exception and its message; read the
 log for the full traceback. Common causes are typos in the

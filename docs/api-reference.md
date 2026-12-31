@@ -13621,7 +13621,7 @@ One namespace's registered plugins and their failures, read once.
 **Fields**
 
 - <a id="NamespaceHealth.loaded"></a>`loaded`: `tuple[PluginStatus, ...]` -- The plugins registered in this namespace when the snapshot was taken.
-- <a id="NamespaceHealth.namespace"></a>`namespace`: `str` -- The namespace this snapshot is of: `panels`, `'ui'` (the Kivy window's widget mounts, not published), `post_processing`, `live_processing` or `rest`.
+- <a id="NamespaceHealth.namespace"></a>`namespace`: `str` -- The namespace this snapshot is of: `panels`, `post_processing`, `live_processing` or `rest`.
 - <a id="NamespaceHealth.runtime_failures"></a>`runtime_failures`: `tuple[PluginRuntimeFailure, ...]` -- Every failure of a plugin handler in this namespace since it was created, raised or returned, oldest first; never trimmed.
 
 <a id="NoWell"></a>
@@ -14494,7 +14494,7 @@ Every namespace's health and the plugins that did not load.
 
 **Fields**
 
-- <a id="PluginHealth.namespaces"></a>`namespaces`: `tuple[NamespaceHealth, ...]` -- One snapshot per namespace, in the order `panels`, `'ui'` (the Kivy window's widget mounts, not published), `post_processing`, `live_processing`, `rest`.
+- <a id="PluginHealth.namespaces"></a>`namespaces`: `tuple[NamespaceHealth, ...]` -- One snapshot per namespace, in the order `panels`, `post_processing`, `live_processing`, `rest`.
 - <a id="PluginHealth.not_loaded"></a>`not_loaded`: `tuple[PluginNotLoaded, ...]` -- Every plugin that did not load, in the order discovery met them.
 
 <a id="PluginNotLoaded"></a>
@@ -14560,7 +14560,7 @@ made to it, such as its auto-run processor. Reported once and kept in
 **Fields**
 
 - <a id="PluginRuntimeFailure.exc_type"></a>`exc_type`: `str` -- The name of the exception's class, or '' when the plugin failed by what it returned rather than by raising.
-- <a id="PluginRuntimeFailure.hook"></a>`hook`: `str` -- What the host was calling the plugin for, such as `auto_run_on_protocol_complete`, `processor`, `panel_run`, `mount` or `ui_event`.
+- <a id="PluginRuntimeFailure.hook"></a>`hook`: `str` -- What the host was calling the plugin for, such as `auto_run_on_protocol_complete`, `processor` or `panel_run`.
 - <a id="PluginRuntimeFailure.message"></a>`message`: `str` -- The account of the failure given with it (a failed ProcessorResult's message, or what the host found wrong with what the plugin returned), else the exception's text.
 - <a id="PluginRuntimeFailure.namespace"></a>`namespace`: `str` -- The namespace the plugin is registered in.
 - <a id="PluginRuntimeFailure.plugin_name"></a>`plugin_name`: `str` -- The plugin that failed.
@@ -14595,7 +14595,7 @@ A loaded plugin, for health reports.
 **Fields**
 
 - <a id="PluginStatus.name"></a>`name`: `str` -- The plugin's name, from its spec.
-- <a id="PluginStatus.namespace"></a>`namespace`: `str` -- The namespace it registered in: `panels`, `'ui'` (the Kivy window's widget mounts, not published), `post_processing`, `live_processing` or `rest`.
+- <a id="PluginStatus.namespace"></a>`namespace`: `str` -- The namespace it registered in: `panels`, `post_processing`, `live_processing` or `rest`.
 - <a id="PluginStatus.version"></a>`version`: `str` -- The plugin's version, from its spec.
 
 <a id="PositionChanged"></a>

@@ -326,20 +326,6 @@ class QtHost:
         # they are built. The session's close unloads them, as its first
         # step; no plugin widget lives on this window's thread to be let go
         # of sooner.
-        #
-        # Every mount is the Kivy window's (its builder answers a Kivy
-        # widget), so this window attaches none; a plugin that registered no
-        # described panel is named in the log so its author finds why its
-        # panel is missing, and its builder is never called.
-        described = {plugin for plugin, _panel in session.plugins.panels.panels}
-        for plugin_name, mount_point, _builder in session.plugins.ui.mounts():
-            if plugin_name in described:
-                continue
-            logger.warning(
-                f'[LVP Qt    ] The {plugin_name} plugin registered a panel at '
-                f"{mount_point}, the Kivy window's; this window draws only a panel "
-                f'described as data (lumascope.Panel), so it is not shown.'
-            )
         self.hold_watch.set_session(session)
         self._in_turns(
             session, self.window.fit(session, self.rest), then=lambda: self._window_built(session)

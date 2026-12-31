@@ -3,8 +3,7 @@
 
 Covers:
     - PluginSpec construction + immutability
-    - UIRegistry: mount-point validation, duplicate-name rejection
-    - PostProcessingRegistry: processor registration + lookup
+    - PostProcessingRegistry: processor registration + lookup, duplicate-name rejection
     - LiveProcessingRegistry: forwards to the scope's frame listeners
     - RESTRegistry: a registration is refused with what the author can do
     - PluginRegistry.all_health(): per-namespace snapshot shape
@@ -23,9 +22,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import lumascope
-from _lumascope.modules.api_surface import IN_PROCESS, fields_of, mark_of
+from _lumascope.modules.api_surface import IN_PROCESS, mark_of
 from _lumascope.modules.exceptions import (
-    ArgumentRefusedError,
     ArgumentTypeRefusedError,
     PluginNotLoadedError,
     RefusalCause,
@@ -37,7 +35,6 @@ from _lumascope.modules.plugins import (
     PluginRegistry,
     PluginSpec,
     ProcessorResult,
-    UIMountPoint,
     is_version_compatible,
     why_not_taken,
 )
@@ -45,7 +42,6 @@ from _lumascope.modules.plugins import (
     LiveProcessingRegistry,
     PostProcessingRegistry,
     RESTRegistry,
-    UIRegistry,
 )
 from _lumascope.modules.plugins.panel import Panel, RunButton, Tab
 from _lumascope.modules.scope_session import ScopeSession
@@ -117,10 +113,8 @@ def test_the_retired_record_fields_are_refused_where_the_record_is_built():
 def test_the_plugin_contract_is_declared():
     """What the tutorial teaches is API, in process: the session's ``plugins``
     and each namespace's registration members; ``rest.register``, which takes
-    a framework router, is outside the contract, and so are the window's widget
-    mounts, the Kivy window's alone, which the Qt window replaces: neither the
-    ``ui`` namespace nor its ``register`` is published. Removing a frame
-    listener is the host's, at unload."""
+    a framework router, is outside the contract. Removing a frame listener is
+    the host's, at unload."""
     taught = {
         'ScopeSession.plugins': ScopeSession.__dict__['plugins'].fget,
         'PostProcessingRegistry.register': PostProcessingRegistry.register,
@@ -131,75 +125,8 @@ def test_the_plugin_contract_is_declared():
     unmarked = sorted(name for name, member in taught.items() if mark_of(member) != IN_PROCESS)
     assert unmarked == [], unmarked
     assert mark_of(RESTRegistry.register) is None
-    assert mark_of(UIRegistry.register) is None
-    assert 'ui' not in fields_of(PluginRegistry)
     # The host removes a plugin's listener at unload; a plugin never does.
     assert mark_of(LiveProcessingRegistry.unregister) is None
-
-
-# ---------------------------------------------------------------------------
-# UIRegistry
-# ---------------------------------------------------------------------------
-
-
-def test_ui_register_known_mount(harness_ctx):
-    spec = _make_spec(name='ui_demo')
-    builder = lambda: MagicMock(name='widget')
-    harness_ctx.plugins.ui.register(spec, 'left_sidebar.accordion', builder)
-    mounts = harness_ctx.plugins.ui.mounts()
-    assert len(mounts) == 1
-    name, mp, b = mounts[0]
-    assert name == 'ui_demo'
-    assert mp == 'left_sidebar.accordion'
-    assert b is builder
-
-
-def test_ui_register_unknown_mount_is_refused_before_anything_registers(harness_ctx):
-    spec = _make_spec(name='ui_demo')
-    with pytest.raises(ArgumentRefusedError) as exc:
-        harness_ctx.plugins.ui.register(spec, 'nonexistent.mount', lambda: None)
-    assert exc.value.reason == 'not_offered'
-    assert exc.value.offered == ('left_sidebar.accordion',)
-    assert harness_ctx.plugins.ui.mounts() == ()
-
-
-def test_ui_register_duplicate_name_raises(harness_ctx):
-    spec = _make_spec(name='dup')
-    harness_ctx.plugins.ui.register(spec, 'left_sidebar.accordion', lambda: None)
-    with pytest.raises(PluginRegistrationError) as exc:
-        harness_ctx.plugins.ui.register(spec, 'left_sidebar.accordion', lambda: None)
-    assert "'dup'" in str(exc.value)
-    assert "'ui'" in str(exc.value)
-    outcome = outcome_of(exc.value)
-    assert (outcome.kind, outcome.cause, outcome.reason) == (
-        OutcomeKind.REFUSAL,
-        RefusalCause.REQUEST,
-        'name_taken',
-    )
-
-
-def test_a_registration_refusal_is_caught_as_a_plugin_outcome(harness_ctx):
-    # A plugin catches its subject by the published name, as `except
-    # lumascope.ConfigError` catches every configuration outcome.
-    spec = _make_spec(name='dup')
-    harness_ctx.plugins.ui.register(spec, 'left_sidebar.accordion', lambda: None)
-    with pytest.raises(lumascope.PluginError) as exc:
-        harness_ctx.plugins.ui.register(spec, 'left_sidebar.accordion', lambda: None)
-    assert exc.value.reason == 'name_taken'
-
-
-def test_ui_health_after_register(harness_ctx):
-    spec = _make_spec(name='healthy')
-    harness_ctx.plugins.ui.register(spec, 'left_sidebar.accordion', lambda: None)
-    health = harness_ctx.plugins.ui.health()
-    assert health.namespace == 'ui'
-    assert len(health.loaded) == 1
-    assert health.loaded[0].name == 'healthy'
-    assert harness_ctx.plugins.not_loaded() == ()
-
-
-def test_the_mount_points_are_the_ones_the_host_attaches():
-    assert [m.value for m in UIMountPoint] == ['left_sidebar.accordion']
 
 
 # ---------------------------------------------------------------------------
@@ -220,10 +147,37 @@ def test_post_processing_register_and_get(harness_ctx):
 
 
 def test_post_processing_duplicate_name_raises(harness_ctx):
-    spec = _make_spec(name='dup_pp')
+    spec = _make_spec(name='dup')
     harness_ctx.plugins.post_processing.register(spec, _trivial_processor)
-    with pytest.raises(PluginRegistrationError):
+    with pytest.raises(PluginRegistrationError) as exc:
         harness_ctx.plugins.post_processing.register(spec, _trivial_processor)
+    assert "'dup'" in str(exc.value)
+    assert "'post_processing'" in str(exc.value)
+    outcome = outcome_of(exc.value)
+    assert (outcome.kind, outcome.cause, outcome.reason) == (
+        OutcomeKind.REFUSAL,
+        RefusalCause.REQUEST,
+        'name_taken',
+    )
+
+
+def test_a_registration_refusal_is_caught_as_a_plugin_outcome(harness_ctx):
+    # A plugin catches its subject by the published name, as `except
+    # lumascope.ConfigError` catches every configuration outcome.
+    spec = _make_spec(name='dup')
+    harness_ctx.plugins.post_processing.register(spec, _trivial_processor)
+    with pytest.raises(lumascope.PluginError) as exc:
+        harness_ctx.plugins.post_processing.register(spec, _trivial_processor)
+    assert exc.value.reason == 'name_taken'
+
+
+def test_a_namespaces_health_lists_the_plugin_registered_in_it(harness_ctx):
+    spec = _make_spec(name='healthy')
+    harness_ctx.plugins.post_processing.register(spec, _trivial_processor)
+    health = harness_ctx.plugins.post_processing.health()
+    assert health.namespace == 'post_processing'
+    assert [status.name for status in health.loaded] == ['healthy']
+    assert harness_ctx.plugins.not_loaded() == ()
 
 
 def test_a_processor_that_cannot_be_called_is_refused_at_register(harness_ctx):
@@ -427,7 +381,7 @@ def test_live_processing_unregister_unknown_name_is_noop(harness_ctx):
 
 def test_live_processing_register_duplicate_name_raises(harness_ctx):
     """Re-registering with the same plugin name raises (same shape as
-    UI / post_processing registries)."""
+    the post_processing registry)."""
     spec = _make_spec(name='live_dup')
     harness_ctx.plugins.live_processing.register(spec, lambda i, t, c: None)
     with pytest.raises(PluginRegistrationError):
@@ -441,7 +395,7 @@ def test_rest_register_is_refused_with_what_the_author_can_do(harness_ctx):
     with pytest.raises(PluginRegistrationError) as exc:
         harness_ctx.plugins.rest.register(spec, MagicMock(name='router'))
     msg = str(exc.value)
-    assert 'post_processing, live_processing or ui' in msg
+    assert 'panels, post_processing or live_processing' in msg
     assert re.search(r'\.md\b', msg) is None, msg
     outcome = outcome_of(exc.value)
     assert (outcome.kind, outcome.cause, outcome.reason) == (
@@ -459,7 +413,7 @@ def test_rest_register_is_refused_with_what_the_author_can_do(harness_ctx):
 def test_all_health_returns_every_namespace_in_its_order(harness_ctx):
     h = harness_ctx.plugins.all_health()
     namespaces = [n.namespace for n in h]
-    assert namespaces == ['panels', 'ui', 'post_processing', 'live_processing', 'rest']
+    assert namespaces == ['panels', 'post_processing', 'live_processing', 'rest']
 
 
 def test_all_health_initial_state_empty(harness_ctx):
@@ -792,7 +746,7 @@ def test_a_plugin_whose_register_raises_after_registering_leaves_nothing_registe
     harness_ctx, sim_scope
 ):
     """A plugin reported as not loaded has nothing registered: what its
-    register() registered before it raised is not mounted, not handed a
+    register() registered before it raised is not shown, not handed a
     run's folder, not called on a frame, and not listed as loaded."""
     harness_ctx.scope = sim_scope
     harness_ctx.plugins = PluginRegistry(sim_scope)
@@ -804,7 +758,6 @@ def test_a_plugin_whose_register_raises_after_registering_leaves_nothing_registe
             mod.spec,
             Panel('Half', (Tab('Main', (RunButton('go', 'Go', lambda inputs: None),)),)),
         )
-        ctx.plugins.ui.register(mod.spec, 'left_sidebar.accordion', lambda: None)
         ctx.plugins.post_processing.register(mod.spec, _trivial_processor)
         ctx.plugins.live_processing.register(mod.spec, frames_seen.append)
         raise RuntimeError('half_loaded register failed after registering')
@@ -818,7 +771,6 @@ def test_a_plugin_whose_register_raises_after_registering_leaves_nothing_registe
     plugins = harness_ctx.plugins
     assert [r.name for r in plugins.not_loaded()] == ['half_loaded']
     assert plugins.panels.panels == ()
-    assert plugins.ui.mounts() == ()
     assert 'half_loaded' not in plugins.post_processing.names()
     assert plugins.live_processing.names() == ()
     for health in plugins.all_health():
@@ -922,73 +874,3 @@ def test_unload_removes_a_plugins_frame_listener_without_its_unregister(sim_scop
     registry.unload(host)
 
     assert registry.live_processing.health().loaded == ()
-
-
-class TestAttributeException:
-    """attribute_exception names the plugin whose code appears in a
-    traceback, so the app-level crash guard can contain plugin
-    exceptions (popup + log, app continues) while non-plugin crashes
-    keep their normal loud failure path. One bad plugin button handler
-    must never take down the host.
-    """
-
-    def _make_plugin_module(self, tmp_path, pkg_name):
-        import sys
-        import textwrap
-
-        pkg_dir = tmp_path / pkg_name
-        pkg_dir.mkdir()
-        (pkg_dir / '__init__.py').write_text(
-            textwrap.dedent("""
-            def boom():
-                raise RuntimeError('plugin blew up')
-            """)
-        )
-        sys.path.insert(0, str(tmp_path))
-        try:
-            import importlib
-
-            return importlib.import_module(pkg_name)
-        finally:
-            sys.path.remove(str(tmp_path))
-
-    def test_names_plugin_for_plugin_frame(self, tmp_path):
-        import sys
-
-        from _lumascope.modules.plugins import PluginRegistry
-
-        module = self._make_plugin_module(tmp_path, 'fake_bench_plugin')
-        registry = PluginRegistry(object())  # a stand-in by design: no scope member is reached
-        registry._track('fake-bench-plugin', module)
-
-        try:
-            module.boom()
-        except RuntimeError:
-            tb = sys.exc_info()[2]
-            assert registry.attribute_exception(tb) == 'fake-bench-plugin'
-
-    def test_none_for_non_plugin_frame(self):
-        import sys
-
-        from _lumascope.modules.plugins import PluginRegistry
-
-        registry = PluginRegistry(object())  # a stand-in by design: no scope member is reached
-        try:
-            raise RuntimeError('host code failure')
-        except RuntimeError:
-            tb = sys.exc_info()[2]
-            assert registry.attribute_exception(tb) is None
-
-    def test_none_when_no_plugins_loaded(self, tmp_path):
-        import sys
-
-        from _lumascope.modules.plugins import PluginRegistry
-
-        module = self._make_plugin_module(tmp_path, 'fake_unloaded_plugin')
-        # nothing tracked; a stand-in scope by design: no scope member is reached
-        registry = PluginRegistry(object())
-        try:
-            module.boom()
-        except RuntimeError:
-            tb = sys.exc_info()[2]
-            assert registry.attribute_exception(tb) is None
