@@ -8,6 +8,8 @@ Pins the box's contract:
 - leaving it unedited commits nothing;
 - a write from code while the person is in it is shown as they leave it
   unedited, and dropped when they leave it edited;
+- a write from code while another window is in front spares what they typed
+  or highlighted;
 - Esc in it edited puts back what it showed, the newest write from code
   first, commits nothing then or on leaving, and keeps the person in it;
   Esc in it unedited reaches its dialog;
@@ -127,6 +129,34 @@ def test_a_box_left_while_its_window_is_not_in_front_commits_once(form):
         assert committed == ['9']
     finally:
         elsewhere.close()
+
+
+def test_a_write_with_another_window_in_front_spares_an_entry_and_is_shown_in_a_box_with_none(form):
+    """The person comes back to what they typed or highlighted; a box they only stand in keeps showing the newest value."""
+    app, box, _other, committed = form
+    if app.platformName() != 'offscreen':
+        pytest.skip("which window is active is the window system's to grant; offscreen grants it")
+
+    def written_behind_another_window(text: str) -> None:
+        elsewhere = QWidget()
+        elsewhere.show()
+        elsewhere.activateWindow()
+        assert QTest.qWaitForWindowActive(elsewhere)
+        box.show_text(text)
+        elsewhere.close()
+        box.window().activateWindow()
+        assert QTest.qWaitForWindowActive(box.window())
+
+    into(app, box)
+    box.deselect()
+    written_behind_another_window('60')
+    assert box.text() == '60'
+    box.selectAll()
+    written_behind_another_window('70')
+    assert (box.text(), box.selectedText()) == ('60', '60')
+    QTest.keyClicks(box, '7')
+    written_behind_another_window('80')
+    assert (box.text(), committed) == ('7', [])
 
 
 def test_esc_on_an_edited_box_puts_back_what_it_showed_and_commits_nothing(form):

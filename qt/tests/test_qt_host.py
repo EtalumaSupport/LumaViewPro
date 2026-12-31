@@ -352,8 +352,10 @@ def test_a_close_always_asks_commits_the_typed_protocol_and_stops_on_a_refusal()
 
     A second request while the question is up asks nothing more, so one
     Cancel answers it; asked over a notice, the question is on top, and its
-    Cancel leaves the notice up. With a protocol unsaved the question names it. A refused interval stops the close and asks nothing; after a press on
-    the panel's background, a later input, the close asks Save, Don't Save
+    Cancel leaves the notice up. An interval half typed as a notice opens is
+    committed by the close, not by the notice. With a protocol unsaved the
+    question names it. A refused interval stops the close and asks nothing;
+    after a press on the panel's background, a later input, the close asks Save, Don't Save
     or Cancel: for a protocol with no file, a Save whose Save As is
     cancelled stops it, and Don't Save closes.
     """
@@ -401,6 +403,13 @@ def test_a_close_always_asks_commits_the_typed_protocol_and_stops_on_a_refusal()
         assert over['notice_still_up'] is True
         assert over['closing'] is False
 
+        # A notice sends nothing half typed; the close does, though the notice has the keyboard.
+        assert report['half_typed_under_a_notice'] == {
+            'period_s_under_it': 240,
+            'period_s_at_the_close': 300,
+            'asked': 1,
+        }
+
         cancelled = report['save_cancelled']
         assert len(cancelled['asked']) == 1
         assert cancelled['save_as'] == ['Save Protocol As']
@@ -421,6 +430,8 @@ def test_a_close_always_asks_commits_the_typed_protocol_and_stops_on_a_refusal()
             'Confirm Exit=CANCEL:Cancel',
             # The refused interval's box, read and dismissed as a person dismisses it.
             'Protocol Refused=OK',
+            # Asked over the notice the half-typed interval was under.
+            'Confirm Exit=CANCEL:Cancel',
             'Confirm Exit=CONFIRM:Save',
             "Confirm Exit=CONFIRM:Don't Save",
         ]

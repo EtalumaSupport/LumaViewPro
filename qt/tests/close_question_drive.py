@@ -179,6 +179,27 @@ def _drive(host, arguments) -> None:
             box.button(QMessageBox.StandardButton.Ok).click()
         app.processEvents()
 
+        # A valid interval half typed as a notice opens: not sent by the notice, committed by the close.
+        asked.clear()
+        interval = panel.period[1]
+        interval.setFocus(Qt.FocusReason.MouseFocusReason)
+        interval.selectAll()
+        QTest.keyClicks(interval, '5')
+        notice = QMessageBox(host.window)
+        modality.hold(notice, stays_on_top=True)
+        notice.show()
+        app.processEvents()
+        under_the_notice = panel.protocol.period_s
+        host.request_close()
+        answer('Cancel')
+        _report['half_typed_under_a_notice'] = {
+            'period_s_under_it': under_the_notice,
+            'period_s_at_the_close': panel.protocol.period_s,
+            'asked': len(asked),
+        }
+        notice.close()
+        app.processEvents()
+
         # A refused interval, a press on the panel's background, then the close: it goes ahead.
         asked.clear()
         type_period('-1')

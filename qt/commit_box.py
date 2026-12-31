@@ -23,6 +23,13 @@ While the person is in the box nothing written from code is shown:
 ``show_text`` holds the newest text, and the box shows it as they leave, if
 they left it unedited. Left edited, the commit's redraw writes it.
 
+The window's first held box (``qt.modality``) opening is no leaving either:
+the person comes back to the entry and the highlight as they were. One
+opening over a dialog held in the window does leave a box in that dialog. A box
+edited or highlighted without the keyboard is one they are coming back to,
+since a leaving commits the one and drops the other. Gone gray or hidden
+before they are back, it is left then, and commits.
+
 Esc in an edited box puts back the text it showed, as Esc does in a
 desktop app's field: the newest written from code, else the text it held
 when the person came in; it commits nothing, and the person stays in the
@@ -39,9 +46,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFocusEvent, QKeyEvent, QMouseEvent
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QFocusEvent, QHideEvent, QKeyEvent, QMouseEvent
+from PySide6.QtWidgets import QApplication, QWidget
 
 from qt.widths import TextBox
 
@@ -72,8 +79,8 @@ class CommitBox(TextBox):
         self.editingFinished.connect(self._commit_if_edited)
 
     def show_text(self, text: str) -> None:
-        """Show ``text``, or hold it while the person is in the box."""
-        if self.hasFocus():
+        """Show ``text``, or hold it while the person is in the box or coming back to it."""
+        if self.hasFocus() or self._to_come_back_to():
             self._held = text
             return
         self._held = None
@@ -127,6 +134,27 @@ class CommitBox(TextBox):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         self._double_click_held = False
         super().mouseReleaseEvent(event)
+
+    def _to_come_back_to(self) -> bool:
+        """Whether a held box or another window has the keyboard while the person's entry or highlight stands here."""
+        return not self.hasFocus() and (self.isModified() or self.hasSelectedText())
+
+    def _leave_if_to_come_back_to(self) -> None:
+        # The focus-out Qt sends a box that has the keyboard as it is disabled or hidden.
+        if self._to_come_back_to():
+            left = QFocusEvent(QEvent.Type.FocusOut, Qt.FocusReason.OtherFocusReason)
+            QApplication.sendEvent(self, left)
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.EnabledChange and not self.isEnabled():
+            self._leave_if_to_come_back_to()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        super().hideEvent(event)
+        # Not with its whole window, minimized or closed: a close sends only what it commits itself.
+        if not event.spontaneous() and self.window().isVisible():
+            self._leave_if_to_come_back_to()
 
     def _commit_if_edited(self) -> None:
         if self._still_in_the_box or not self.isModified():

@@ -6,7 +6,8 @@ layer, not a window of its own, so its order against the window and the
 other boxes is Qt's sibling order alone: the window system cannot put the
 main window over it, and a box cannot go behind its window. The layer is
 shown from the first box it holds coming on the screen until the last
-leaves it.
+leaves it. A text box of the window that a person was in keeps its
+highlight and its entry meanwhile, and commits nothing.
 
 A dialog drawn in the layer has no title bar, so its title is drawn at its
 top, as Kivy's popup draws its own; a message box's heading is its text
@@ -170,8 +171,13 @@ class BoxLayer(QWidget):
             return False
         if event.type() == QEvent.Type.ShowToParent and not self.isVisible():
             # The window's own focus, whether or not the window is active,
-            # taken before a box shows and takes it.
+            # taken before a box shows and takes it. The keyboard waits on the
+            # window meanwhile, moved there as for a popup: Qt gives a box's
+            # button the keyboard inside the show below, for a reason a text
+            # box takes for being left, its highlight dropped and its entry
+            # committed.
             self.focus_before = self.window().focusWidget()
+            self.window().setFocus(Qt.FocusReason.PopupFocusReason)
             # A child of a hidden widget is not shown until the widget is.
             self.show()
         elif event.type() in (QEvent.Type.Show, QEvent.Type.Resize) and isinstance(

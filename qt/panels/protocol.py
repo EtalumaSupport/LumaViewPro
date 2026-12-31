@@ -527,13 +527,13 @@ class ProtocolPanel(Panel):
         return self.disable_saving.isChecked()
 
     def commit_typed_edits(self) -> None:
-        """Leave the protocol's own typed boxes, so each commits inline: the period, the duration, the capture root and the step name.
+        """Leave each of the protocol's own typed boxes holding an entry, so it commits inline: the period, the duration, the capture root and the step name.
 
         Only these, as Kivy's: a step number left in its box would move the
         stage.
         """
         for box in (*self.period, *self.duration, self.capture_root, self.step_name):
-            if box is box.window().focusWidget():
+            if box.isModified():
                 leave_field(box)
 
     def unsaved_changes_text(self) -> str | None:

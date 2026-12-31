@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from qt import modality
+from qt.commit_box import CommitBox
 from qt.tests.in_process import inside_by, the_windows_style
 
 
@@ -332,3 +333,97 @@ def test_a_box_with_no_window_to_draw_it_in_is_refused():
     _app()
     with pytest.raises(LookupError):
         modality.hold(QMessageBox())
+
+
+@pytest.fixture
+def in_a_number():
+    """``in_a_number(first=...)``: a window of three number boxes, the person in the middle one or the first, its 50 highlighted; and what it commits."""
+    app = _app()
+    windows: list[QWidget] = []
+
+    def make(*, first: bool = False) -> tuple[QWidget, CommitBox, list[str]]:
+        window = QWidget()
+        windows.append(window)
+        window.resize(1000, 700)
+        rows = QVBoxLayout(window)
+        entries = [CommitBox() for _ in range(3)]
+        for entry in entries:
+            entry.holds_number('9')
+            entry.show_text('50')
+            rows.addWidget(entry)
+        modality.box_layer(window)
+        window.show()
+        QTest.qWaitForWindowExposed(window)
+        window.activateWindow()
+        typed_in = entries[0 if first else 1]
+        committed: list[str] = []
+        typed_in.committed.connect(committed.append)
+        typed_in.setFocus()
+        app.processEvents()
+        typed_in.selectAll()
+        return window, typed_in, committed
+
+    yield make
+    for window in windows:
+        window.close()
+
+
+def test_a_number_typed_after_a_held_box_closes_replaces_the_one_highlighted_before_it(in_a_number):
+    """Were the highlight lost, 75 typed over a 50 would join it, and the scope be sent 7550."""
+    window, entry, committed = in_a_number()
+    box = _held_box(window, 'Notice')
+    assert box.isAncestorOf(QApplication.focusWidget())
+    box.close()
+    QApplication.processEvents()
+    assert entry.hasFocus() and entry.selectedText() == '50'
+    QTest.keyClicks(entry, '75')
+    QTest.keyClick(entry, Qt.Key.Key_Return)
+    assert committed == ['75']
+
+
+def test_a_held_box_sends_nothing_half_typed_and_typing_goes_on_after_it(in_a_number):
+    """A half-typed stage position is not sent by a notice; the window's first box is no exception, though Tab reaches it first."""
+    for first in (False, True):
+        window, entry, committed = in_a_number(first=first)
+        QTest.keyClicks(entry, '7')
+        box = _held_box(window, 'Notice')
+        assert committed == [], f'first box: {first}'
+        box.close()
+        QApplication.processEvents()
+        assert entry.hasFocus()
+        QTest.keyClicks(entry, '5')
+        assert (entry.text(), committed) == ('75', []), f'first box: {first}'
+
+
+def test_a_window_closed_under_a_held_box_sends_nothing_half_typed(in_a_number):
+    window, entry, committed = in_a_number()
+    QTest.keyClicks(entry, '1234')
+    _held_box(window, 'Notice')
+    window.close()
+    QApplication.processEvents()
+    assert committed == []
+
+
+def test_a_box_gone_gray_or_hidden_under_a_held_box_commits_its_entry_then_and_once(in_a_number):
+    """At that moment, not as the held box closes: by then the entry's step or channel may be another."""
+    for leave in (lambda entry: entry.setEnabled(False), lambda entry: entry.hide()):
+        window, entry, committed = in_a_number()
+        QTest.keyClicks(entry, '7')
+        box = _held_box(window, 'Notice')
+        assert committed == []
+        leave(entry)
+        assert committed == ['7']
+        box.close()
+        QApplication.processEvents()
+        assert committed == ['7']
+
+
+def test_the_keyboard_no_control_had_goes_to_no_control_as_a_held_box_closes(in_a_number):
+    """A Space pressed next would press the control Tab reaches first."""
+    window, entry, _committed = in_a_number()
+    entry.clearFocus()
+    assert QApplication.focusWidget() is None
+    box = _held_box(window, 'Notice')
+    box.close()
+    QApplication.processEvents()
+    assert QApplication.focusWidget() in (None, window)

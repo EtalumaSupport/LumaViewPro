@@ -214,15 +214,26 @@ class _Hold(QObject):
 
     def _left(self, box: QWidget) -> None:
         layer = box.parentWidget()
+        if not layer.holds():
+            # A box hides once as it is made the layer's, before any is up.
+            return
         if any(not held.isHidden() for held in layer.boxes() if held is not box):
             top = self.top()
             if top is not None:
                 _focus_into(top)
             return
-        layer.hide()
         before, layer.focus_before = layer.focus_before, None
-        if before is not None and shiboken6.isValid(before) and before.isVisible():
-            before.setFocus(Qt.FocusReason.OtherFocusReason)
+        takes_it = (
+            before is not None
+            and shiboken6.isValid(before)
+            and before.isVisible()
+            and before.isEnabled()
+        )
+        # Before the layer hides: Qt moves the keyboard off a hidden box to the
+        # control Tab reaches first, and a text box reached so is highlighted
+        # whole. The window has it when no control is to.
+        (before if takes_it else layer.window()).setFocus(Qt.FocusReason.PopupFocusReason)
+        layer.hide()
 
     def forget(self, widget: QObject) -> None:
         for held in (self.layers, self.live):
