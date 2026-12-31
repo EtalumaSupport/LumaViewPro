@@ -2836,16 +2836,14 @@ class ImagingAPI:
         (clients read ``read_camera_temperatures_degc`` and schedule their
         own logging).
 
-        Was previously a Clock.schedule_interval registered by the App
-        and stored as a fresh attribute on the MainDisplay widget -- if
-        MainDisplay was ever recreated (LS850/LS620 scope swap), the
-        Clock event became orphaned and continued logging temps from a
-        now-disconnected camera.
+        Held here, beside the camera it reads: a schedule held by a window's
+        widget outlives it when the widget is rebuilt, and goes on logging
+        temperatures from a disconnected camera.
 
         Args:
-            schedule_interval_fn: Callable matching ``Clock.schedule_interval(func, interval)``.
+            schedule_interval_fn: Callable taking ``(func, interval)``, a scheduler's ``schedule_interval``.
                 Passed in so this module stays GUI-agnostic.
-            unschedule_fn: Callable matching ``Clock.unschedule(event)``,
+            unschedule_fn: Callable taking that schedule's event, a scheduler's ``unschedule``,
                 used by ``stop_camera_temp_logging``.
             schedule_once_fn: The scheduler's ``schedule_once``, which takes
                 the immediate sample on the scheduler's thread.

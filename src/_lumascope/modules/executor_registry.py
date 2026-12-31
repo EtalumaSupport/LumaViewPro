@@ -2,7 +2,7 @@
 
 """Central construction point for the LVP executor topology.
 
-Every entry point that boots LVP (Kivy app, REST API, headless test
+Every entry point that boots LVP (the window, REST API, headless test
 runner, future CLI tools) needs the same topology of SequentialIOExecutor
 instances. Three of them are the scope's own, one per board, built and
 stopped by the ``Lumascope`` itself so a bare scope in a script serializes

@@ -734,8 +734,8 @@ class IlluminationAPI:
         # LED change listeners -- push-based UI update mechanism. Each
         # listener is called with a reading's fields (address, channel, state,
         # illumination_ma) whenever any LED address changes state. Fires from the thread that
-        # caused the change, so listeners MUST schedule UI work via
-        # Clock.schedule_once.
+        # caused the change, so listeners MUST hand UI work to the
+        # UI thread (ScopeSession.post_to_ui).
         self._led_listeners_lock = threading.Lock()
         self._led_listeners: list = []
 

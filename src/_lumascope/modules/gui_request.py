@@ -90,7 +90,7 @@ def refused_in_this_input() -> bool:
     """Whether a request made in the input now being handled was not taken.
 
     A GUI commits a focused field in the input that leaves it, before that
-    input's button handler runs: Kivy in one frame of its Clock. A button
+    input's button handler runs. A button
     pressed straight off an edit the API refused would otherwise act on the
     value the person just tried to change, so a handler that acts on such a
     value asks this first and does nothing when it is true. The input is the
@@ -109,7 +109,7 @@ def start_pressed_off_a_refused_edit(
     would run on the stored value the person just tried to change, while
     the refusal is shown. When it is true the press is logged as starting
     nothing and the button is drawn again, ending whatever its press set
-    (a pending flag, the toggle Kivy flipped).
+    (a pending flag, the toggle the press flipped).
 
     Args:
         starter: What the button starts, as the log names it.

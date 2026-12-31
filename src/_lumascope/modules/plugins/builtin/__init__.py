@@ -13,10 +13,9 @@ plugin sharing a name keeps it and the built-in is the one reported as
 not loaded (built-ins lose name collisions, which is the right policy
 for an opt-in shim).
 
-The legacy invocation paths (UI button handlers, file_dialogs
-dispatch) keep working unchanged. The plugin registration is additive
--- it lets a plugin author call Stitcher via the platform contract
-without touching the UI handlers.
+The window's own Post Processing tools do not go through them: the
+registration is additive, and lets a plugin author call Stitcher via the
+platform contract.
 """
 
 from __future__ import annotations

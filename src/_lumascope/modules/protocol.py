@@ -78,14 +78,11 @@ def to_python_scalars(step: pd.Series) -> pd.Series:
     The step frame is declared with an explicit numpy dtype, which is what
     makes the vectorised column work possible -- so every value sitting in
     it is a numpy scalar. Those must not leave: callers copy step values
-    straight into the channel settings, and a Kivy NumericProperty does
-    EXACT type checks, so it rejects `np.float64` and takes the whole
-    application down with it.
+    straight into the channel settings, whose kind check reads exact types,
+    and into JSON, which refuses `np.int64`.
 
     No caller can defend itself against this. `isinstance(np.float64(5.0),
-    float)` is True, so a type guard cannot see it, and the sibling
-    `BoundedNumericProperty` accepts numpy silently -- one widget dies,
-    the next stores a value nothing else can read back.
+    float)` is True, so a type guard cannot see it.
 
     `Series.to_dict()` already boxes to natives, which is why only the
     callers reading by subscript were affected, and why the leak stayed
@@ -779,8 +776,8 @@ PROTOCOL_FILE_CEILING_BYTES = 16 * 1024 * 1024
 _MIN_PERIOD = datetime.timedelta(seconds=1)
 _UNITS = {'period': 'minutes', 'duration': 'hours'}
 
-# The most six decimals of a minute and of an hour can be off by. The Kivy
-# window's boxes hold a schedule so, and so do the files 4.0.0 and earlier saved.
+# The most six decimals of a minute and of an hour can be off by. The files
+# 4.0.0 and earlier saved hold a schedule so.
 _PERIOD_ROUNDING = datetime.timedelta(minutes=0.5e-6)
 _DURATION_ROUNDING = datetime.timedelta(hours=0.5e-6)
 _ROUNDING = {'period': _PERIOD_ROUNDING, 'duration': _DURATION_ROUNDING}
@@ -1473,8 +1470,7 @@ def schedule_from_units(
 ) -> datetime.timedelta | None:
     """A period in minutes or a duration in hours, as the protocol takes it.
 
-    The units the protocol file, the settings store and the Kivy window's
-    boxes all hold; ``unit='seconds'`` takes the API's. Anything that is not a
+    The units the protocol file and the settings store hold; ``unit='seconds'`` takes the API's. Anything that is not a
     finite number, or (when ``judged``) is a number the protocol cannot
     run, is refused here in the range rule's words.
 
@@ -2193,7 +2189,7 @@ class Protocol:
     def _header_text(self) -> str:
         """The file's header rows, as ``to_file`` writes them."""
         # Manual Z-Stack + single-shot capture pass period=None /
-        # duration=None into the Protocol config (ui/zstack.py:187-188).
+        # duration=None into the Protocol config.
         # The loader accepts 0 as the single-scan marker (Period < 0 and
         # Duration < 0 are hard-rejected); emit 0 for None so a Manual
         # Z-Stack TSV round-trips cleanly. Pre-fix, Apply-Z-Projection on
@@ -4071,8 +4067,7 @@ class Protocol:
 
         # Optional per-(well, channel) z map: when provided it overrides the
         # channel focus for matching steps. New Protocol does NOT populate it by
-        # default -- the carry-over was removed (see
-        # ProtocolSettings.new_protocol); this path is kept dormant for a
+        # default -- the carry-over was removed; this path is kept dormant for a
         # future opt-in. Empty / missing falls back to channel_config['focus_z_um'].
         previous_well_z = input_config.get('previous_well_z') or {}
 

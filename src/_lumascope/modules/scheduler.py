@@ -4,18 +4,17 @@
 
 Lumascope-side periodic work (metrics logging, recording health
 checks, camera-temp logging, future pollers) needs to fire on a
-cadence regardless of whether the host process is a Kivy app, a REST
+cadence regardless of whether the host process is the window, a REST
 server, a headless soak harness, or a CLI tool.
 
-This module formalizes the previously-informal "pass two callables
-matching ``Clock.schedule_interval / Clock.unschedule``" pattern into
-a real ``Scheduler`` protocol whose reference implementation is
+This module declares the ``Scheduler`` protocol, whose reference
+implementation is
 :class:`ThreadingTimerScheduler` -- plain daemon threads, one timebase
 for every host. The API layer deliberately carries NO UI-clock
 scheduler: a periodic safety bound armed on a UI loop stops ticking
 when the UI freezes, and a single implementation means the GUI,
-tests, and headless all exercise the same path. The GUI's Clock stays
-in ``ui/`` for display refresh only.
+tests, and headless all exercise the same path. The GUI's own timers
+are for display refresh only.
 
 Imports nothing GUI.
 """
@@ -130,8 +129,8 @@ class _PeriodicTimer:
 class ThreadingTimerScheduler:
     """Scheduler implementation backed by plain daemon threads.
 
-    Used by REST API, headless soak harness, CLI tools -- any
-    environment without a Kivy Clock. Each schedule gets its own daemon
+    Used by every host: the window, the REST API, a headless soak
+    harness, CLI tools. Each schedule gets its own daemon
     timer thread, which runs every callback of it, the interval waited
     out after each. Daemon threading is intentional: an unexpected
     interpreter exit must not hang on a pending timer.
@@ -154,8 +153,7 @@ class ThreadingTimerScheduler:
                 the source.
             on_callback_error: Optional hook called with the exception
                 when a callback raises. Default behavior is to swallow
-                the exception silently (matches Kivy's Clock behavior
-                for unhandled exceptions in scheduled callbacks).
+                the exception silently.
         """
         self._name_prefix = name_prefix
         self._on_callback_error = on_callback_error

@@ -1,6 +1,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 #
-# GUI-agnostic: no Kivy imports.
+# GUI-agnostic: no GUI toolkit imports.
 """AutofocusThread -- dedicated long-lived thread that runs AF requests.
 
 Replaces the queue-of-1 SequentialIOExecutor pattern that previously

@@ -1,6 +1,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 #
-# Executors must be GUI-agnostic. No Kivy imports here.
+# Executors must be GUI-agnostic. No GUI toolkit imports here.
 # UI callbacks are dispatched via ui_queue.schedule_ui(), the process's
 # one UI dispatcher, read at the moment a callback is dispatched; with
 # none set (tests, headless, REST) a callback runs on the worker.

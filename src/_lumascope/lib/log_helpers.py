@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The loggers the drivers and src/_lumascope/lib/ write to, by name, and their composition helpers.
 
-No Kivy / platformdirs / config dependencies, so the lower layers import
+No GUI toolkit / platformdirs / config dependencies, so the lower layers import
 their loggers from here without importing ``lvp_logger``, which loads the
 settings layer. A logger is a process-wide object found by its name:
 ``lvp_logger``'s start takes these same objects and attaches the handlers,

@@ -910,8 +910,8 @@ def query_windows_perf_counters() -> dict[str, float | CounterFailed] | None:
 # "pid_12345_luid_0x0..._phys_0_eng_0_engtype_3D". We add the wildcard path and
 # enumerate matching instances each collect via PdhGetFormattedCounterArray,
 # then keep THIS process's pid and aggregate; every process's instances are
-# summed only for all_3d. engtype_3D is the OpenGL /
-# Kivy render engine; on an integrated GPU there is no dedicated VRAM, so
+# summed only for all_3d. engtype_3D is the OpenGL
+# render engine; on an integrated GPU there is no dedicated VRAM, so
 # Shared Usage is the meaningful memory figure (Dedicated reads ~0).
 # ---------------------------------------------------------------------------
 

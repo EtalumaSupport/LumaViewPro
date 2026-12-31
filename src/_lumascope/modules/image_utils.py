@@ -207,22 +207,17 @@ def image_statistics(image: np.ndarray) -> ImageStatistics:
 def decimate_for_preview(
     image: np.ndarray, target_wh: tuple[int, int] | None, *, categorical: bool = False
 ) -> np.ndarray:
-    """Host-side downscale of a live-preview frame to roughly the on-screen
-    widget size, so the main-thread Kivy ``blit_buffer`` uploads fewer bytes.
+    """Shrink an image on the CPU to fit a box, for display only.
 
-    Fallback path only. The default preview path uploads the full-resolution
-    frame and lets the GPU minify it to the widget; that is cheap (the upload is
-    a small fraction of a core) and constant-cost at any zoom. This host resize
-    exists for machines where the full-res upload is not smooth: enable it with
-    the ``preview_host_downscale`` setting. It is kept because it is fast at any
-    ratio, unlike ``INTER_AREA`` which collapses to a slow per-output-pixel
-    resample at a fractional contain-fit ratio (the common case).
+    ``preview_pixels`` shrinks a preview with it, before the conversion to
+    8 bits. The window's live view does not: it uploads the full-resolution
+    frame and lets the GPU scale it. Fast at any ratio, unlike ``INTER_AREA``,
+    which collapses to a slow per-output-pixel resample at a fractional
+    contain-fit ratio (the common case).
 
-    Handles both the 2-D ``uint8`` luminance preview and the 3-D ``(H, W, 3)``
-    RGB bullseye preview -- both blit paths share the identical
-    downscale-to-widget-size need, so they share one helper (``cv2.resize``
-    preserves the channel axis). Only the channel count and the resampling
-    differ; the contain-fit math is the same.
+    Takes a 2-D luminance image and a 3-D ``(H, W, 3)`` RGB one alike:
+    ``cv2.resize`` preserves the channel axis, and the contain-fit math is
+    the same.
 
     ``categorical`` picks the resampling to match the data's meaning:
 
@@ -232,16 +227,7 @@ def decimate_for_preview(
       nearest-neighbor. The bullseye LUT is a topographic map -- mostly black
       with thin pure-color iso-intensity bands -- so area-averaging would blend
       those one-pixel contour lines toward black and erase the focus aid.
-      Nearest-neighbor keeps each sampled label's exact color (what the GPU's
-      texture minification did before the host-side downscale existed).
-
-    Live-view frame rate is bounded by the per-frame texture upload on the main
-    (Kivy) thread, which serializes against the capture and convert threads on
-    the GIL -- not by the camera or the packed-format converter. A large-sensor
-    frame (e.g. 1900x1900, ~3.6 MB) blitted at full resolution every frame
-    starves the main thread; a frame already near the displayed size does not.
-    The displayed pixels are unchanged because the GPU was downscaling the
-    oversized texture to the widget anyway.
+      Nearest-neighbor keeps each sampled label's exact color.
 
     Preview only. Capture, save, autofocus, histogram, and raw frame-listener
     paths take the full-resolution image through other code and are untouched.
@@ -311,7 +297,7 @@ def mono_to_rgb_falsecolor(
     """Map a 2D mono array to a 3-channel RGB array in ``color``.
 
     The single Phase-1 boundary helper for mono -> RGB widening. Use at
-    encode boundaries (live preview Kivy texture, MP4 / AVI encode) and
+    encode boundaries (MP4 / AVI encode) and
     legacy-display paths -- NOT in the save pipeline (mono-native save
     keeps 2D + channel metadata; widening to RGB at save bakes the false
     color into the file).

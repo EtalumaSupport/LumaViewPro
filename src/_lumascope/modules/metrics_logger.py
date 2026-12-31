@@ -1,8 +1,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 
-"""LVP-A-12 -- single owner for periodic runtime-health logging.
-
-Collects what was previously scattered across lumaviewpro.py:
+"""Single owner for periodic runtime-health logging:
 
 - System metrics (CPU, memory, handles, GC, buffer churn), hourly or at
   engineering mode's own cadence, via ``config_helpers.log_system_metrics``.
@@ -17,7 +15,7 @@ status endpoint can also call the ``snapshot_*`` building blocks
 directly to dump current state on demand without waiting for the
 next tick.
 
-Stays GUI-agnostic -- takes a ``Scheduler`` instead of importing Kivy.
+Stays GUI-agnostic -- takes a ``Scheduler`` instead of importing a GUI toolkit.
 """
 
 from __future__ import annotations

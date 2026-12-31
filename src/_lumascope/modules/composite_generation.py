@@ -394,9 +394,8 @@ class CompositeGeneration(ProtocolPostProcessor):
         else:
             # build_composite returns 8-bit RGB (a composite is a viewing
             # product; the native depth belongs to the raw single-channel
-            # captures, not the merged image). Both the manual composite
-            # path (ui/composite_capture.py) and this protocol
-            # post-processing path now save RGB-native via tifffile;
+            # captures, not the merged image). Both the live composite
+            # and this protocol post-processing path save RGB-native via tifffile;
             # no cvtColor RGB->BGR detour (which the old cv2.imwrite
             # path required and which produced the R/B channel swap
             # at the heart of #672). Save here so the base-class

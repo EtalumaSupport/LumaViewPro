@@ -4,8 +4,8 @@
 
 A numpy scalar reads as a number everywhere until a JSON writer meets it:
 ``json`` refuses ``np.int64`` and ``np.float32`` (``np.float64`` passes only
-because it subclasses ``float``), and a Kivy ``NumericProperty`` refuses
-every one of them. Each owner that takes a caller's value into what it
+because it subclasses ``float``), and the settings store's kind check,
+which reads exact types, refuses every one of them. Each owner that takes a caller's value into what it
 stores converts it here, once, so nothing downstream needs an encoder.
 
 A ``StrEnum`` member is made the plain string it holds: the settings

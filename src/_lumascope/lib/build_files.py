@@ -3,7 +3,7 @@
 
 The build's files are the code, the data it ships (``version.txt``, the
 camera timing records, the simulator's board INIs), the FX2 hex, the GUI's
-kv file and icons, and the git checkout. Their folder is computed here, from
+icons, and the git checkout. Their folder is computed here, from
 this module's own location with links followed, so a folder of links into a
 checkout runs that checkout's files. Frozen, they are in the bundle's folder
 (``sys._MEIPASS``), where the analysis collected the package by its import
@@ -41,7 +41,7 @@ def build_root() -> pathlib.Path:
 def build_file(relative: str) -> str:
     """The absolute path of one of the build's files, from its path under the build root.
 
-    A ``str``, for the GUI: a Kivy ``StringProperty`` refuses a ``Path``, and
-    a relative path handed to Kivy is looked up in the working folder first.
+    A ``str``, as a GUI toolkit's file arguments take, and absolute: a toolkit
+    looks a relative path up in the working folder.
     """
     return str(build_root() / relative)

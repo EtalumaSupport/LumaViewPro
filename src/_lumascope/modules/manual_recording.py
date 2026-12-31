@@ -9,7 +9,7 @@ edge (TIFF-per-frame or VFR MP4), registering the camera frame listener,
 the rolling disk-floor stop, the duration backstop, and the
 post-drain finish (MP4 close, optional hyperstack, drop notification).
 
-GUI-agnostic by construction: no Kivy imports; the caller polls status
+GUI-agnostic by construction: no toolkit imports; the caller polls status
 properties for titles/buttons, and dispatches its own cleanup from the
 recording's ``Operation``.
 

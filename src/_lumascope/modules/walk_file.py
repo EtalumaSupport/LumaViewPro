@@ -67,7 +67,8 @@ def take_walk_flag(
     """The walk ``--walk=<file>`` names, as (its resolved path, its steps).
 
     Every ``--walk=`` argument is removed from ``argv`` first, refused or
-    not, because Kivy exits on a flag it does not know. None when none is given.
+    not, because the launch's own parser exits on a flag it does not know.
+    None when none is given.
 
     Args:
         argv: The launch's arguments.
@@ -88,7 +89,7 @@ def take_walk_flag(
         return None
     if len(flags) > 1:
         raise WalkFileError('give --walk once')
-    # Looked up, not imported, so the flag is still read before Kivy.
+    # Looked up, not imported, so the flag is still read before the window toolkit loads.
     module, told = needs
     if importlib.util.find_spec(module) is None:
         raise WalkFileError(f'--walk needs {told}')

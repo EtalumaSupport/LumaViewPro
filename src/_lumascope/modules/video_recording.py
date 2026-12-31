@@ -14,7 +14,7 @@ and the memory left is under ``MEMORY_AVAILABLE_MARGIN_BYTES``, each new
 frame is skipped, counted, so the backlog never pushes the PC into its
 pagefile or out of commit; the recording goes on.
 
-The engine sits below the UI: no Kivy imports, callers inject the
+The engine sits below the UI: no GUI toolkit imports, callers inject the
 dispatcher, writer edge, exclusivity claim, and time source at
 construction. ``RecordingConfig`` is an immutable snapshot taken at
 record start -- the engine never re-reads live settings mid-recording.

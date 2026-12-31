@@ -23,22 +23,20 @@ def button(name, detail=''):
 def toggle(name: str, state: bool) -> None:
     """Log a toggle state change.
 
-    ``state`` must be a real ``bool``. The two toggle-ish Kivy widgets do not
-    agree on how they expose their value: a ``CheckBox`` has ``active``, which
-    is already a bool, while a ``ToggleButton`` has ``state``, which is the
-    string ``'normal'`` or ``'down'`` -- and BOTH of those strings are truthy.
-    A caller handing ``widget.state`` straight through would therefore log
-    ``ON`` for every gesture including the ones turning the control off, and a
-    record that is wrong is worse than one that is missing: nothing downstream
-    can tell it from a real press. Callers convert at the call site with
-    ``widget.state == 'down'``; this refuses the unconverted value rather than
-    relying on each new caller to remember.
+    ``state`` must be a real ``bool``. A toolkit's own state value may be
+    truthy whichever way the control is: a Qt check box's ``isChecked()`` is a
+    bool, while every member of the enum its ``checkState()`` answers is
+    truthy, ``Unchecked`` included. A caller handing that straight through
+    would log ``ON`` for every gesture including the ones turning the control
+    off, and a record that is wrong is worse than one that is missing: nothing
+    downstream can tell it from a real press. This refuses the unconverted
+    value rather than relying on each new caller to remember.
     """
     if not isinstance(state, bool):
         raise TypeError(
             f'gui_logger.toggle({name!r}, ...) needs a bool, got '
-            f'{type(state).__name__} {state!r}. A ToggleButton exposes '
-            f"'normal'/'down', both truthy -- convert with state == 'down'."
+            f'{type(state).__name__} {state!r}, which may be truthy whichever '
+            f'way the control is: pass whether it is on.'
         )
     _log.info(f'TOGGLE {name} {"ON" if state else "OFF"}')
 
@@ -51,8 +49,8 @@ def slider(name, value):
 def select(name: str, value: object) -> None:
     """Log a person's selection (spinner, dropdown, etc.).
 
-    Written from the pick itself (``PickSpinner``), never from a text-change
-    event, which an app write to the spinner fires as well.
+    Written from the pick itself, never from a changed-value event, which an
+    app write to the picker fires as well.
     """
     _log.info(f'SELECT {name} {value}')
 
@@ -60,11 +58,8 @@ def select(name: str, value: object) -> None:
 def frame_size(width: int, height: int, binning: int) -> None:
     """Log a framing change -- the displayed (post-binning) frame size + binning.
 
-    Wired from ``MicroscopeSettings._framing_applied``, the redraw both the
-    frame-field edit (``frame_size``) and the binning pick
-    (``select_binning_size``) end in, so one call covers every framing change
-    the user makes -- including the frame-box resize that was once absent
-    from the GUI log. It records the framing stored once the camera answered.
+    Called where both the frame-field edit and the binning pick end, so one
+    call covers every framing change the user makes. It records the framing stored once the camera answered.
     """
     _log.info(f'FRAME_SIZE {width}x{height} binning={binning}')
 
@@ -104,8 +99,8 @@ def notification(severity: str, title: str, message: str, source: str = '') -> N
 def dialog(title: str, body: str) -> None:
     """Log a dialog as it opens: what was on the screen.
 
-    Written from the one place every dialog opens (``ui.notification_popup``,
-    the patched ``Popup.open``), whoever built it. A dialog has no severity:
+    Written from the one place every dialog's opening passes
+    (``qt.dialog_records``), whoever built it. A dialog has no severity:
     a question asks, and a notice's level is its notification's, recorded
     by ``notification``.
     """
@@ -135,7 +130,7 @@ def popup_response(title: str, response: str) -> None:
 def text_input(name: str, value: object) -> None:
     """Log a text field's final committed value.
 
-    Call this once per commit, from the handler the box's ``on_commit`` binding
+    Call this once per commit, from the handler the box's commit
     reaches, with what the box holds BEFORE the handler transforms it. The
     emit is synchronous and unconditional: the record lands in the file ahead
     of whatever the entry goes on to do, so a bundle reads in the order the
@@ -160,7 +155,7 @@ def text_input(name: str, value: object) -> None:
 def walk_scripted(source: str) -> None:
     """Log that the presses which follow are a scripted walk's, not a person's.
 
-    A walk driver (``qt.walk``, ``ui.walk``) touches widgets through the same handlers a
+    A walk driver (``qt.walk``) touches widgets through the same handlers a
     person's touch reaches, so its presses record exactly as a person's would --
     that is what a walk checks. This one line, written before the first step, is
     what tells a reader of the log that no person made them.
@@ -200,18 +195,18 @@ def display(name: str, value: object, *, stage: str | None = None) -> None:
 
 
 def window_event(event_name: str, detail: str = '') -> None:
-    """Log a Kivy Window-level lifecycle event.
+    """Log a window-level lifecycle event.
 
     Captures the events that the OS / window manager / global keyboard
     shortcuts deliver outside any registered widget -- the events that
     would otherwise leave a gap when reading the GUI log to reconstruct
-    "what triggered shutdown / minimize / focus change?" Wired from the
-    Window.bind sites in ``lumaviewpro.py``.
+    "what triggered shutdown / minimize / focus change?" Wired from
+    ``qt.window_records`` and the window's close.
 
     Event names (kebab-cased for stable log-scraping):
-    - ``close-requested`` -- ``on_request_close`` fired; the close
-      sequence about to start. Detail includes ``protocol_running``.
-    - ``close`` -- ``on_close`` fired; the window is closing for real.
+    - ``close-requested`` -- the close was asked for; its sequence is
+      about to start. Detail names what holds it (``locked_by``).
+    - ``close`` -- the window is closing for real.
     - ``minimize`` / ``maximize`` / ``restore`` -- window-state change.
     - ``focus`` -- focus gained or lost. Detail includes ``focused``.
     - ``geometry`` -- the window settled at a new place or size
@@ -236,8 +231,8 @@ def window_geometry(
     view's box, so a display rate read from a bundle depends on both sizes;
     without this line a field box's window had to be inferred from its panel
     and how it was launched. ``position`` is the window's top left on the
-    screen, as the window system states it; ``density`` is Kivy's pixels per
-    dp, the display's scaling. Recorded only when it differs from the last
+    screen, as the window system states it; ``density`` is the display's
+    scaling, its device pixel ratio. Recorded only when it differs from the last
     one, at INFO, so every bundle carries it.
     """
     shown = (

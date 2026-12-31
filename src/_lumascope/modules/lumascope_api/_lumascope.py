@@ -1141,7 +1141,7 @@ class Lumascope:
             register_atexit: If True (default), register a Python atexit
                 hook that turns off all LEDs and disconnects on
                 interpreter shutdown. Tests that construct Lumascope
-                outside the Kivy app should leave this enabled -- the LED
+                outside the application should leave this enabled -- the LED
                 stays on if a test crashes mid-LED-on otherwise. Set to
                 False only when the caller has its own equivalent
                 shutdown path that supersedes the atexit hook.
@@ -1994,12 +1994,11 @@ class Lumascope:
 
         self._frame_validity.set_settle_check(_motion_settle_check)
 
-        # LVP-A-7: register the emergency-shutdown atexit hook so EVERY
-        # Lumascope user (Kivy app, REST server, headless tests, CLI
-        # tools) gets the LED-off-and-disconnect safety net automatically.
-        # Was previously inline in lumaviewpro.py:541-549, leaving every
-        # non-GUI entry point silently unprotected -- exactly the failure
-        # mode the comment cited (LED stays on, sample overheats).
+        # Register the emergency-shutdown atexit hook here, so EVERY
+        # Lumascope user (the window, REST server, headless tests, CLI
+        # tools) gets the LED-off-and-disconnect safety net: registered by a
+        # host, it leaves every other entry point silently unprotected (LED
+        # stays on, sample overheats).
         if register_atexit:
             try:
                 import atexit

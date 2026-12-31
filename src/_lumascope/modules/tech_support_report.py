@@ -689,7 +689,7 @@ def _collect_system_info():
     elif is_mac:
         info['power_settings'] = _run(['pmset', '-g'])
 
-    # Screen resolution and DPI scaling (Kivy rendering issues)
+    # Screen resolution and DPI scaling (rendering issues)
     if is_win:
         info['display'] = windows['display']
         # DPI scaling -- read from the registry

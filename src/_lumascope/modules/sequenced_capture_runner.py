@@ -1061,7 +1061,7 @@ class SequencedCaptureRunner:
         A Stop only asks: it records the run's ending and signals it, and
         the thread that owns the run tears it down -- the run loop's
         finally, or start() itself for a run stopped before its loop was
-        dispatched. Never on the caller: a UI Stop lands on the Kivy main
+        dispatched. Never on the caller: a UI Stop lands on the GUI's main
         thread, and a teardown there froze the GUI for the duration of the
         queued hardware work (seconds typical, minutes with wedged
         hardware); a teardown on the Stop's thread while start() was still
@@ -2587,8 +2587,6 @@ class SequencedCaptureRunner:
         Note: With the loop-based approach, most work happens in executor threads,
         so there's less to unschedule than before.
         """
-        # Legacy Clock.unschedule calls removed -- with the loop-based
-        # architecture, iterators run on executor threads, not Kivy Clock.
         self._protocol_iterator = None
         self._scan_iterator = None
 

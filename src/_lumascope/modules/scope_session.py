@@ -2,8 +2,7 @@
 """
 ScopeSession -- GUI-independent state container for a microscope session.
 
-Consolidates the shared state that was previously scattered across module-level
-globals in lumaviewpro.py.  LumaViewPro, the REST API, and standalone scripts
+Holds the shared state of a session, never a module-level global.  LumaViewPro, the REST API, and standalone scripts
 can each create (or share) a ScopeSession instance and pass it to the
 functions in config_helpers and Lumascope's executor-backed command API.
 

@@ -82,7 +82,7 @@ def take_sim_launch_value(argv: list[str], flag: str, *, simulate: bool) -> str 
     when it is not given.
 
     Every ``--<flag>=`` argument is removed from ``argv`` first, refused or
-    not, because Kivy exits on a flag it does not know.
+    not, because the launch's own parser exits on a flag it does not know.
 
     Raises:
         ValueError: the flag is given more than once, or without ``--simulate``.
@@ -438,7 +438,7 @@ def preload_camera_sdks() -> None:
     The IDS image-processing library initializes cleanly in a bare process
     (on-machine loader probes passed in every import order and environment
     variant) but its DLL initialization routine fails once the
-    application's full DLL population -- pylon, Kivy/SDL, numpy, cv2 -- is
+    application's full DLL population -- pylon, the window toolkit, numpy, cv2 -- is
     resident. Importing the stack here, before any of those load, gives it
     the process state it is known to survive. ids_peak_ipl goes first: its
     package __init__ registers the DLL directory the core binding and the

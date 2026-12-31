@@ -3,7 +3,7 @@
 GUI-independent configuration and state helper functions.
 
 These functions extract configuration data from the settings dict
-and scope objects without any Kivy/GUI dependencies. They can be
+and scope objects without any GUI dependencies. They can be
 used by LumaViewPro, the REST API, or standalone scripts.
 """
 
@@ -707,7 +707,7 @@ def _handle_line(tick: _Tick) -> str:
 
 def _thread_line(tick: _Tick) -> str:
     # Thread count. Should plateau ~20-25 (8 executors * 2 threads +
-    # camera + main + a few Kivy); growth means an executor/handler is
+    # camera + main); growth means an executor/handler is
     # spawning without joining.
     count = threading.active_count()
     # Compact name summary: dedupe by stem (e.g. "ThreadPoolExecutor-3_4")
@@ -736,7 +736,7 @@ def _thread_cpu_line(tick: _Tick) -> str | None:
 
 def _gpu_line(tick: _Tick) -> str | None:
     # GPU utilization + memory (Windows, vendor-agnostic via PDH GPU Engine
-    # counters -- AMD / Intel / NVIDIA alike). 3D is the OpenGL/Kivy render
+    # counters -- AMD / Intel / NVIDIA alike). 3D is the OpenGL render
     # engine; shared memory is the meaningful figure on an integrated GPU
     # (no dedicated VRAM). all_3d is every program's 3D use of the adapter
     # LVP uses most, own LVP's part of it: far apart, others have the card.
@@ -1083,8 +1083,8 @@ def log_system_metrics(
 # ---------------------------------------------------------------------------
 # Headless config getters
 #
-# These read from the settings dict (or scope object), never from Kivy
-# widgets, so the REST API, the GUI and any non-GUI context share them.
+# These read from the settings dict (or scope object), never from the
+# GUI's widgets, so the REST API, the GUI and any non-GUI context share them.
 # ---------------------------------------------------------------------------
 
 # The usable exposure FLOOR per channel class (ms): see
@@ -1413,9 +1413,9 @@ def get_composite_channels(settings: dict) -> list:
     refusal a run can meet is raised, so the user is told rather than given
     a composite without them.
 
-    Read from the settings snapshot rather than the open accordion: a
+    Read from the settings snapshot rather than the open drawer: a
     composite must assemble with every channel collapsed, and a headless
-    caller has no accordion at all.
+    caller has no drawer at all.
 
     Fewer than COMPOSITE_MIN_CHANNELS is returned as it is, for prepare()
     to refuse the same way.

@@ -469,8 +469,8 @@ class NotificationCenter:
     Producers call ``notify()`` (or convenience methods ``error()``, etc.)
     from any thread.  The call always logs via ``lvp_logger`` so file
     logging is never lost.  Registered listeners are invoked inline on the
-    producer's thread -- UI listeners must wrap work in
-    ``Clock.schedule_once``.
+    producer's thread -- UI listeners must hand their work to
+    the UI thread (``ScopeSession.post_to_ui``).
 
     Deduplication: a notification with the same ``(category, title)`` as
     one shown within ``dedup_window_s`` is not shown. Every listener still

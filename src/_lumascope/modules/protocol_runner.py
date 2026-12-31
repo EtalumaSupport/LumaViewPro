@@ -3,9 +3,9 @@
 GUI-independent protocol runner.
 
 Provides a clean API for running protocols (scans, full protocols, autofocus)
-without any Kivy/GUI dependencies. Used by the REST API and standalone scripts.
-The LumaViewPro GUI continues to use ProtocolSettings for UI orchestration,
-but both ultimately delegate to SequencedCaptureRunner.
+without any GUI dependencies. Used by the window, the REST API and
+standalone scripts, through ``ScopeSession.protocol_runner``; it delegates to
+SequencedCaptureRunner.
 
 Usage
 -----

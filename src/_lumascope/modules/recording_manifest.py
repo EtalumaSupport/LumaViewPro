@@ -5,7 +5,7 @@
 Both recording legs write it into their manifest's ``provenance.host``
 (``VideoRecordingEngine``'s manifest_extra). Its shape mirrors the char
 tool's manifest provenance, so manifests across LVP recordings and char
-runs are comparable. Kept Kivy-free so it can be tested directly.
+runs are comparable. Kept free of the GUI so it can be tested directly.
 """
 
 from __future__ import annotations

@@ -16223,12 +16223,12 @@ post (Tk) gives a `schedule` that stores the callable and calls it
 from the toolkit's own timer on its UI thread. A host whose loop has
 ended gives one that keeps what it is handed and runs none of it, with
 `thread` None, so its wait on its own thread for the work still in
-flight is not refused. In LVP's own window, `schedule` is the Kivy
-clock's one-shot schedule.
+flight is not refused. In LVP's own window, `schedule` emits a
+queued Qt signal, whose slot runs on the UI thread.
 
 **Fields**
 
-- <a id="UiDispatcher.input_count"></a>`input_count`: `Callable[[], int] | None = None` -- The GUI's count of the input it is handling now (Kivy: the frame count of its clock), read on the UI thread, so a button handled in the same input as a refused edit knows of the refusal and does not act on the value the person just tried to change. None for a host with no inputs: no edit is ever taken as refused in the input now being handled.
+- <a id="UiDispatcher.input_count"></a>`input_count`: `Callable[[], int] | None = None` -- The GUI's count of the input it is handling now (in LVP's own window, its mouse and key presses), read on the UI thread, so a button handled in the same input as a refused edit knows of the refusal and does not act on the value the person just tried to change. None for a host with no inputs: no edit is ever taken as refused in the input now being handled.
 - <a id="UiDispatcher.schedule"></a>`schedule`: `Callable[[Callable[[float], object], float], object]` -- Called as `schedule(func, 0)`; runs `func(0)` once on `thread` as soon as that thread is free, and never raises.
 - <a id="UiDispatcher.thread"></a>`thread`: `Thread | None` -- The thread whose waits on work not yet done are refused, since what they wait for is delivered there; None, no thread's.
 
@@ -21053,7 +21053,7 @@ Every setting a new install holds, one row each. The columns:
 | <a id="setting.video.max_duration_s"></a>`video.max_duration_s` | `300` | number | between 1 and 3600 | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | How long a manual recording runs before it stops, in seconds; a run's recording takes its step's own. |
 | <a id="setting.video.timestamp_overlay"></a>`video.timestamp_overlay` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Each frame's time burned into a recording saved as MP4, manual or a run's; frames saved as files carry none. |
 | <a id="setting.show_tooltips"></a>`show_tooltips` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The GUI shows a control's tooltip while the pointer rests on it. |
-| <a id="setting.live_view_fps"></a>`live_view_fps` | `30` | number | between 0 and 60 | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The most frames per second the Kivy window's live view draws; 0 draws every frame. The Qt window has no such limit. |
+| <a id="setting.live_view_fps"></a>`live_view_fps` | `30` | number | between 0 and 60 | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The most frames per second a live view draws; 0 draws every frame. LumaViewPro's window has no such limit. |
 | <a id="setting.capture_shown_s"></a>`capture_shown_s` | `2` | number | a whole number between 1 and 10 | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | How long the GUI shows a still or a run's composite just taken before the live view returns, in seconds. |
 | <a id="setting.auto_gain.target_fraction.transmitted"></a>`auto_gain.target_fraction.transmitted` | `0.3` | number | above 0 and at most 1 | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | The brightness auto-gain drives a frame to on a transmitted-light channel, as a fraction of full scale, in the live view and in a run alike. |
 | <a id="setting.auto_gain.target_fraction.fluorescence"></a>`auto_gain.target_fraction.fluorescence` | `0.1` | number | above 0 and at most 1 | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | The brightness auto-gain drives a frame to on a fluorescence channel, and on any channel neither transmitted nor luminescence, as a fraction of full scale, in the live view and in a run alike. |

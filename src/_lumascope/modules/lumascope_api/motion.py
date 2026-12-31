@@ -619,8 +619,8 @@ class MotionAPI:
         # A position listener is called with (axis, AxisPosition) whenever a
         # stage axis's position cache or state changes; a turret listener with
         # the TurretStatus whenever the turret's state or slot does. Both
-        # fire from the IO executor thread, so they MUST schedule UI work
-        # via Clock.schedule_once.
+        # fire from the IO executor thread, so they MUST hand UI work
+        # to the UI thread (ScopeSession.post_to_ui).
         self._position_listeners_lock = threading.Lock()
         self._position_listeners: list = []
         self._turret_listeners: list = []

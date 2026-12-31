@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """UI dispatch utilities for module-layer code.
 
-Module-layer code must not import Kivy. This module holds the process's
+Module-layer code must not import a GUI toolkit. This module holds the process's
 one UI dispatcher, which a GUI host sets at startup through
 ``ScopeSession.set_ui_dispatcher``; every lane, run delivery and listener
 that hands a callback to the UI thread reads it here at the moment it
@@ -12,8 +12,8 @@ Every post from another thread goes through one ordered queue here, drained
 on the UI thread: an event (``schedule_ui``) runs once, in the order it was
 posted; a state (``schedule_ui_latest``) keeps one entry, moved to the back
 with its newest value, so a held-up UI thread holds one entry per state
-however long it waits. The queue is LVP's, not the toolkit's: a Qt GUI gives
-a dispatcher and reuses it. A window, LVP's own and a customer's alike, posts
+however long it waits. The queue is LVP's, not the toolkit's: a GUI on any
+toolkit gives a dispatcher and reuses it. A window, LVP's own and a customer's alike, posts
 through the published doors to these two, ``ScopeSession.post_to_ui`` and
 ``ScopeSession.post_state_to_ui``; the functions here are the API's own.
 """
@@ -50,8 +50,8 @@ class UiDispatcher:
     from the toolkit's own timer on its UI thread. A host whose loop has
     ended gives one that keeps what it is handed and runs none of it, with
     ``thread`` None, so its wait on its own thread for the work still in
-    flight is not refused. In LVP's own window, ``schedule`` is the Kivy
-    clock's one-shot schedule.
+    flight is not refused. In LVP's own window, ``schedule`` emits a
+    queued Qt signal, whose slot runs on the UI thread.
 
     Attributes:
         schedule: Called as ``schedule(func, 0)``; runs ``func(0)`` once on
@@ -59,8 +59,8 @@ class UiDispatcher:
         thread: The thread whose waits on work not yet done are refused,
             since what they wait for is delivered there; None, no
             thread's.
-        input_count: The GUI's count of the input it is handling now (Kivy:
-            the frame count of its clock), read on the UI thread, so a button handled in
+        input_count: The GUI's count of the input it is handling now (in
+            LVP's own window, its mouse and key presses), read on the UI thread, so a button handled in
             the same input as a refused edit knows of the refusal and does
             not act on the value the person just tried to change. None for
             a host with no inputs: no edit is ever taken as refused in the
@@ -190,7 +190,7 @@ def schedule_ui_latest(key: Hashable, func: Callable) -> None:
     """Show the newest state posted under ``key`` on the UI thread; with no GUI, now.
 
     For an update that shows a state, posted faster than a held-up UI thread
-    may run it: one callback per post held every post in Kivy's queue until
+    may run it: one callback per post held every post in the toolkit's queue until
     the thread ran again, which for a display posting at 42 fps over a
     four-day stall was 8.7 GB, replayed in full on the return. Here a key has
     at most one waiting entry: a post moves it to the back of the queue with
