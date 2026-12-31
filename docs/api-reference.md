@@ -20309,7 +20309,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-fault_bound"></a>`fault_bound` | refusal | request | REST 422 | Not a Simulated Fault | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-fault_unknown"></a>`fault_unknown` | refusal | request | REST 422 | Not a Simulated Fault | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-faulted"></a>`faulted` | fault | -- | REST 500 | Move Did Not Complete | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) | -- |
-| <a id="reason-file_dialog_may_be_open"></a>`file_dialog_may_be_open` | notice | -- | reported, never an answer | A File Dialog May Already Be Open | caution | -- | A file dialog asked for while one has been open a long time: it may be behind the window. |
 | <a id="reason-file_exists"></a>`file_exists` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) | -- |
 | <a id="reason-file_writer_not_stuck"></a>`file_writer_not_stuck` | refusal | state | REST 409 | File Writer Not Stuck | -- | [`FileWriterNotStuckError`](#FileWriterNotStuckError) | -- |
 | <a id="reason-file_writer_replaced"></a>`file_writer_replaced` | fault | -- | reported, never an answer | File Writer Replaced | -- | -- | The file writer was replaced while this write ran, and nobody waits for it now. |
