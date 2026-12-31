@@ -23,7 +23,7 @@ import time
 
 import pytest
 
-from _lumascope.modules import app_context, config_helpers
+from _lumascope.modules import config_helpers
 from _lumascope.modules.lumascope_api.imaging import DeliveredRate, ImagingAPI
 from _lumascope.modules.scope_session import ScopeSession
 from tests.log_capture import records_of
@@ -131,7 +131,6 @@ class TestEveryHostLogsIt:
             type(session.scope.imaging), 'delivered_rate', property(lambda self: _answer())
         )
 
-        monkeypatch.setattr(app_context, 'ctx', None)
         session.set_live_folder(str(tmp_path))
 
         caplog.set_level(logging.INFO, logger='LVP.metrics')

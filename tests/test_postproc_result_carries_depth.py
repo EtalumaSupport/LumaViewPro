@@ -10,37 +10,17 @@ artifact and assert the returned result exposes the output depth, which no dict
 return satisfied. They replace the base-class stub that faked the contract.
 """
 
-import threading
-from unittest.mock import MagicMock
-
 import numpy as np
 import pandas as pd
 import pytest
 import tifffile as tf
 
-import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.composite_generation import CompositeGeneration
 from _lumascope.modules.protocol_post_processing_result import PostProcResult
 from _lumascope.modules.stitcher import Stitcher
 from _lumascope.modules.zprojector import ZProjector
 from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED1, LED2
-
-
-@pytest.fixture
-def neutral_ctx():
-    """Stub app_context.ctx so the one-shot settings read in the false-color
-    gate resolves; BF/mono inputs stay grayscale regardless of the mode. The
-    mode is one the store can hold: the writer refuses any other."""
-    fake_ctx = MagicMock()
-    fake_ctx.settings_lock = threading.Lock()
-    fake_ctx.settings = {'image_mode': '8bit'}
-    orig = _app_ctx.ctx
-    _app_ctx.ctx = fake_ctx
-    try:
-        yield fake_ctx
-    finally:
-        _app_ctx.ctx = orig
 
 
 def _write_mono_tiff(path, value, shape=(8, 8)):
@@ -72,7 +52,7 @@ class TestGroupAlgorithmsCarryDepth:
     """Each real subclass, driven to a written artifact, must return a result
     whose significant_bits is the output depth (8 for these uint8 inputs)."""
 
-    def test_zproject_result_carries_depth(self, tmp_path, neutral_ctx):
+    def test_zproject_result_carries_depth(self, tmp_path):
         slice_paths = []
         for i, val in enumerate((100, 150, 200)):
             p = tmp_path / f'slice_{i}.tiff'
@@ -91,7 +71,7 @@ class TestGroupAlgorithmsCarryDepth:
         assert result.status is True
         assert result.significant_bits == 8
 
-    def test_stitch_result_carries_depth(self, tmp_path, neutral_ctx):
+    def test_stitch_result_carries_depth(self, tmp_path):
         rows = []
         for ix, x in enumerate((0.0, 1.0)):
             for iy, y in enumerate((0.0, 1.0)):
@@ -119,7 +99,7 @@ class TestGroupAlgorithmsCarryDepth:
         assert result.status is True
         assert result.significant_bits == 8
 
-    def test_composite_result_carries_depth(self, tmp_path, neutral_ctx):
+    def test_composite_result_carries_depth(self, tmp_path):
         rows = []
         for color, val in ((LED2, 120), (LED1, 180)):
             p = tmp_path / f'{color}.tiff'

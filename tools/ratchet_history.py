@@ -73,7 +73,6 @@ DETECTORS = (
     ('private reaches', _guards._ui_private_reach_counts),
     ('except handlers', _guards._ui_except_counts),
     ('orchestration', _guards._gui_orchestration_counts),
-    ('_app_ctx reads', _guards._modules_context_read_counts),
     ('.ids[ reads', _guards._modules_widget_read_counts),
     ('fragile src pins', _source_pins._fragile_pin_counts),
     ('scope stand-ins', _scope_stand_in_counts),

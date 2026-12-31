@@ -4,17 +4,14 @@
 A run's capture depth and save encoding travel as ONE immutable
 ImageCaptureConfig from prepare() to every save inside the run. Before
 this contract, SequencedCaptureRunner.start() re-read save_encoding from
-ctx.settings (or hardcoded 8-bit when ctx was None), so a headless or
+the live settings (or hardcoded 8-bit with no window), so a headless or
 API run configured for a 12-bit mode silently saved 8-bit / right-aligned
 (dark) stills -- silent data loss. These tests pin the contract:
 
-1. Headless (ctx is None): the run's stills honor the run config's mode.
-2. One run, one encoding: stills and video legs read the same held config;
-   ctx.settings has no say.
-3. GUI-equivalent source: a live ctx.settings image_mode never overrides
-   the run's prepared config.
-4. Illegal states are unrepresentable on ImageCaptureConfig itself.
-5. AST guard: the run-pipeline modules contain no settings/UI config
+1. The run's stills honor the run config's mode.
+2. One run, one encoding: stills and video legs read the same held config.
+3. Illegal states are unrepresentable on ImageCaptureConfig itself.
+4. AST guard: the run-pipeline modules contain no settings/UI config
    re-read to regress back to.
 """
 
@@ -225,14 +222,14 @@ def _saves(recorded):
 
 
 # ---------------------------------------------------------------------------
-# 1. Headless still honors the run mode (ctx is None)
+# 1. A still honors the run mode
 # ---------------------------------------------------------------------------
 
 
 class TestHeadlessStillHonorsRunMode:
-    """With no app context, the encoding saved is the run config's encoding.
+    """The encoding saved is the run config's encoding.
 
-    The old code hardcoded 8-bit at start() when ctx was None, so a headless
+    The old code hardcoded 8-bit at start() with no window, so a headless
     12-bit run silently saved 8-bit stills.
     """
 
@@ -241,12 +238,12 @@ class TestHeadlessStillHonorsRunMode:
         [
             ('12bit_false_color_rgb', SAVE_ENCODING_RGB),
             ('12bit_scaled', SAVE_ENCODING_MSB_ALIGNED),
+            ('12bit_scientific', SAVE_ENCODING_RIGHT_ALIGNED),
         ],
     )
     def test_headless_still_saves_run_config_encoding(
         self, executor, tmp_path, monkeypatch, mode, expected_encoding
     ):
-        monkeypatch.setattr('_lumascope.modules.app_context.ctx', None)
         recorded = _spy_save_image(monkeypatch, tmp_path)
 
         _run_one_still(executor, tmp_path, ImageCaptureConfig.from_image_mode(mode))
@@ -263,8 +260,7 @@ class TestHeadlessStillHonorsRunMode:
 
 
 class TestOneRunOneEncoding:
-    """Both write_capture legs read the writer's held config -- never
-    ctx.settings, which here disagrees on purpose."""
+    """Both write_capture legs read the writer's held config."""
 
     @staticmethod
     def _writer(config):
@@ -303,12 +299,6 @@ class TestOneRunOneEncoding:
         config = ImageCaptureConfig.from_image_mode('12bit_scaled')
         writer = self._writer(config)
         writer._scope.capabilities.has_turret = False
-
-        # A live settings source that says 8-bit must have no say.
-        monkeypatch.setattr(
-            '_lumascope.modules.app_context.ctx',
-            MagicMock(settings={'image_mode': '8bit'}, settings_lock=threading.Lock()),
-        )
 
         still_saves = _spy_save_image(monkeypatch, tmp_path)
 
@@ -397,36 +387,7 @@ class TestOneRunOneEncoding:
 
 
 # ---------------------------------------------------------------------------
-# 3. GUI-equivalent source: live settings must not override the run config
-# ---------------------------------------------------------------------------
-
-
-class TestSettingsDoNotOverrideRunConfig:
-    def test_run_config_wins_over_live_settings_image_mode(self, executor, tmp_path, monkeypatch):
-        """ctx present and its settings say 8bit; the run was prepared for
-        12bit_scientific. The still must save right_aligned -- the old start()
-        re-read settings and let them win."""
-        ctx = MagicMock(
-            settings={'image_mode': '8bit', 'protocol': {}},
-            settings_lock=threading.Lock(),
-            # Real repo root so components that resolve data files from the
-            # app context (e.g. the protocol's objective loader) keep working.
-            installation_path=str(REPO_ROOT),
-        )
-        monkeypatch.setattr('_lumascope.modules.app_context.ctx', ctx)
-        recorded = _spy_save_image(monkeypatch, tmp_path)
-
-        _run_one_still(executor, tmp_path, ImageCaptureConfig.from_image_mode('12bit_scientific'))
-
-        saves = _saves(recorded)
-        assert saves[0]['save_encoding'] == SAVE_ENCODING_RIGHT_ALIGNED, (
-            'the prepared run config must win over live ctx.settings; '
-            f'got {saves[0]["save_encoding"]}'
-        )
-
-
-# ---------------------------------------------------------------------------
-# 4. Illegal states are unrepresentable
+# 3. Illegal states are unrepresentable
 # ---------------------------------------------------------------------------
 
 
@@ -482,7 +443,7 @@ class TestIllegalConfigStatesUnrepresentable:
 
 
 # ---------------------------------------------------------------------------
-# 5. AST guard: no settings/UI config re-read inside the run pipeline
+# 4. AST guard: no settings/UI config re-read inside the run pipeline
 # ---------------------------------------------------------------------------
 
 
@@ -524,7 +485,7 @@ def test_run_pipeline_has_no_config_source_but_the_run_config(module_path):
 
 
 def test_sequenced_capture_runner_has_no_8bit_fallback():
-    """The ctx-is-None hardcoded 8-bit fallback must stay dead."""
+    """The hardcoded 8-bit fallback must stay dead."""
     tree = ast.parse((REPO_ROOT / 'src/_lumascope/modules/sequenced_capture_runner.py').read_text())
     assert 'SAVE_ENCODING_8BIT' not in _referenced_names(tree), (
         'sequenced_capture_runner must not fall back to SAVE_ENCODING_8BIT; '

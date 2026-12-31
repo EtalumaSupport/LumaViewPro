@@ -13,7 +13,6 @@ gesture and shows the figure it was given.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -25,8 +24,6 @@ from _lumascope.modules.exceptions import (
     PostProcessingRefusedError,
 )
 from _lumascope.modules.graph_analysis import fit_trendline, trendline_kinds
-from _lumascope.modules.scope_session import ScopeSession
-from tests.settings_fixtures import complete_settings
 
 
 def _series(name, values):
@@ -113,14 +110,3 @@ def test_each_kind_draws_its_curve_through_data_of_its_shape(kind, y):
     curve = fit_trendline(kind, X, _series('area', y))
     assert curve.kind == kind
     np.testing.assert_allclose(curve.y, y, rtol=1e-6, atol=1e-9)
-
-
-@pytest.fixture
-def session(monkeypatch, tmp_path):
-    """A simulated session the panel asks, as the app's context holds it."""
-    import ui.post_processing as panel_module
-
-    s = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
-    monkeypatch.setattr(panel_module._app_ctx, 'ctx', SimpleNamespace(session=s))
-    yield s
-    s.shutdown()

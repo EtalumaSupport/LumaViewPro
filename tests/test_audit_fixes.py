@@ -7,7 +7,7 @@ Covers:
   2. Input validation (lumascope_api.py)
   3. Protocol file limits (src/_lumascope/modules/protocol.py)
   4. ProtocolState transitions (src/_lumascope/modules/sequenced_capture_runner.py)
-  5. Settings snapshot thread safety (src/_lumascope/modules/app_context.py)
+  5. Settings snapshot thread safety (src/_lumascope/modules/scope_session.py)
   6. FPS calculation edge case
 
 IMPORTANT: This file does NOT manipulate sys.modules at module level.
@@ -16,7 +16,6 @@ All mocking is done inside fixtures/test methods and cleaned up afterward.
 
 from tests.protocol_drives import no_post_run_builds
 import dataclasses
-import pathlib
 import inspect
 import threading
 from unittest.mock import MagicMock
@@ -219,16 +218,12 @@ class TestProtocolStateTransitions:
 
 
 # ===========================================================================
-# 5. Settings snapshot (AppContext) -- no mocks needed, pure Python dataclass
+# 5. Settings snapshot
 # ===========================================================================
-from _lumascope.modules.app_context import AppContext
-
-
 class TestSettingsSnapshot:
     """Thread-safe settings access, on the session that owns the store.
 
-    The dict and the lock live together on the session; the app context
-    forwards to it rather than holding a second pair.
+    The dict and the lock live together on the session.
     """
 
     def _session(self, settings):
@@ -266,32 +261,6 @@ class TestSettingsSnapshot:
 
         assert snap['video']['max_fps'] == 11
         assert session.settings['video']['max_fps'] == 22
-
-    def test_context_forwards_to_the_session_store(self, tmp_path):
-        """One dict and one lock -- reachable two ways, stored once.
-
-        A second store on the context would drift from the session's the
-        moment either side wrote, and nothing would report the mismatch.
-        """
-        session = self._session({'live_folder': str(tmp_path)})
-        ctx = AppContext(session=session)
-
-        assert ctx.settings_lock is session.settings_lock
-
-        ctx.set_setting('video.max_fps', 14)
-        assert session.settings['video']['max_fps'] == 14
-        live = pathlib.Path(session.settings['live_folder']) / 'chosen'
-        ctx.set_live_folder(str(live))
-        assert session.settings['live_folder'] == str(live) and live.is_dir()
-
-    def test_context_without_a_session_refuses_rather_than_defaulting(self):
-        """An empty dict here would read as "nothing configured" and be wrong."""
-        ctx = AppContext()
-
-        with pytest.raises(AttributeError, match='no session'):
-            _ = ctx.settings
-        with pytest.raises(AttributeError, match='no session'):
-            _ = ctx.settings_lock
 
 
 # ===========================================================================
@@ -779,23 +748,6 @@ from tests.protocol_drives import (
     bare_capture_runner as _bare_capture_runner,
     scr_run_kwargs as _scr_run_kwargs,
 )
-
-
-class _LockWatchingSettings(dict):
-    """Settings dict recording whether *lock* was held at each .get of
-    *watched_key* -- proves a read happened under settings_lock and
-    counts how many times it happened."""
-
-    def __init__(self, data, lock, watched_key):
-        super().__init__(data)
-        self._lock = lock
-        self._watched_key = watched_key
-        self.watched_reads = []
-
-    def get(self, key, default=None):
-        if key == self._watched_key:
-            self.watched_reads.append(self._lock.locked())
-        return super().get(key, default)
 
 
 # ---------------------------------------------------------------------------
@@ -1751,30 +1703,15 @@ class TestPIW3_FalseColor16bitCachedAtRunStart:
             'the constructor-held run config save_encoding must arrive at save_image'
         )
 
-    def test_sequenced_capture_runner_start_does_not_read_encoding_settings(self, monkeypatch):
-        """start() must not read encoding settings at all: the run's one
-        ImageCaptureConfig (fixed at prepare()) is threaded to the writer,
-        and ctx.settings has no say over the in-flight run's encoding."""
-        from types import SimpleNamespace
-
-        import _lumascope.modules.app_context as app_context
+    def test_a_started_run_hands_its_writer_the_prepared_config(self):
+        """The run's one ImageCaptureConfig, fixed at prepare(), is the one its
+        writer saves by."""
         from _lumascope.modules import image_mode
         from _lumascope.modules.image_mode import ImageCaptureConfig
 
-        lock = threading.Lock()
-        settings = _LockWatchingSettings(
-            {'use_full_pixel_depth': False, 'false_color_16bit': False}, lock, 'false_color_16bit'
-        )
-        monkeypatch.setattr(
-            app_context, 'ctx', SimpleNamespace(settings=settings, settings_lock=lock)
-        )
         runner = _bare_capture_runner()
         config = ImageCaptureConfig.from_image_mode('12bit_false_color_rgb')
         runner.start(runner.prepare(**_scr_run_kwargs(image_capture_config=config)))
-        assert settings.watched_reads == [], (
-            'the run encoding must come from the run config, never from a '
-            f'settings re-read at start(); reads: {settings.watched_reads}'
-        )
         assert runner._image_writer._config.save_encoding == image_mode.SAVE_ENCODING_RGB, (
             'the prepared run config must be threaded to ProtocolImageWriter'
         )

@@ -178,28 +178,6 @@ class TestTheWriterIsHandedTheMode:
 
 
 class TestTheSavePathReadsNoProcessGlobal:
-    def test_the_save_path_module_no_longer_imports_the_context(self):
-        """Structural: with its one read gone, the module has no reason to
-        know the application context exists. (The writer still imports it
-        for the live-display hold, a separate read with its own retirement.)
-        """
-        tree = parse_module('src/_lumascope/modules/image_save.py')
-
-        context_imports = [
-            node.lineno
-            for node in ast.walk(tree)
-            if (
-                isinstance(node, ast.Import)
-                and any(a.name == '_lumascope.modules.app_context' for a in node.names)
-            )
-            or (
-                isinstance(node, ast.ImportFrom) and node.module == '_lumascope.modules.app_context'
-            )
-        ]
-        assert not context_imports, (
-            f'src/_lumascope/modules/image_save.py imports the application context at {context_imports}'
-        )
-
     @pytest.mark.parametrize(
         'rel_path',
         ['src/_lumascope/modules/image_save.py', 'src/_lumascope/modules/protocol_image_writer.py'],

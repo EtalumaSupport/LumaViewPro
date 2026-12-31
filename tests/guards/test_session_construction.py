@@ -316,27 +316,6 @@ class TestTheGuiTakesTheFactory:
                 f'{rel}: the host passes every injection by name; missing {named - passed}'
             )
 
-    def test_the_executor_registry_reaches_no_app_context(self):
-        tree = ast_seams.parse_module('src/_lumascope/modules/executor_registry.py')
-        hits = [
-            n.lineno
-            for n in ast.walk(tree)
-            if (
-                isinstance(n, ast.Import)
-                and any(a.name == '_lumascope.modules.app_context' for a in n.names)
-            )
-            or (isinstance(n, ast.ImportFrom) and n.module == '_lumascope.modules.app_context')
-        ]
-        assert hits == [], (
-            f'executor_registry imports _lumascope.modules.app_context at {hits}; the provider is handed in'
-        )
-
-    def test_the_context_has_no_field_only_the_dead_handler_read(self):
-        from _lumascope.modules.app_context import AppContext
-
-        fields = set(AppContext.__dataclass_fields__)
-        assert 'simulate_mode' not in fields and 'disable_homing' not in fields
-
 
 # ===========================================================================
 # One factory: create(settings, ..., simulate=...) for every host. Reading

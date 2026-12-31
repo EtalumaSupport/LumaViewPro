@@ -12,16 +12,13 @@ on another counts by the class it is read from.
 
 The receiver is followed through annotations, read from the AST so a name
 imported only under ``TYPE_CHECKING`` resolves (``typing.get_type_hints``
-raises ``NameError`` there): ``app_context.ctx``'s, ``AppContext``'s
-fields and its forwarders (a read of ``ctx.settings`` is a read of what
-the forwarder reads, ``ScopeSession.settings``), each API object's own
+raises ``NameError`` there): each API object's own
 fields, properties and return annotations, a parameter's annotation, a
 local function's return annotation, a name or a ``self`` attribute
 assigned within the file, and a class a client file defines: its annotated
 fields and what it inherits, its base read from the client file that
 defines it (a Qt panel's ``self.session`` is ``qt.panels.Panel``'s). It cannot follow a ``getattr`` with a string,
-a widget field (``AppContext``'s widgets are ``object``: their classes
-live in the GUI, which ``src/_lumascope/modules/`` may not import), or anything typed
+anything typed
 ``object`` or not at all; what it cannot type it does not count.
 
 The count is an equality ratchet per member: a new read fails, and a read
@@ -48,8 +45,7 @@ import pytest
 from tests import ratchets as _ratchets
 from tests.ast_seams import REPO_ROOT, Packages, gui_files, tracked_files
 
-from _lumascope.modules import app_context
-from _lumascope.modules.api_surface import HOST_WIRING_ATTRIBUTE, fields_of, host_wiring_of, mark_of
+from _lumascope.modules.api_surface import fields_of, host_wiring_of, mark_of
 
 # The clients walked: each a directory of them, or one module.
 _CLIENTS = Packages({'qt', 'tools', 'scripts', 'docs/api_examples', 'lumaviewpro_qt'})
@@ -57,10 +53,6 @@ _CLIENTS = Packages({'qt', 'tools', 'scripts', 'docs/api_examples', 'lumaviewpro
 # module's name: the API's and its public face, which the examples import
 # from; a client's own modules (qt, tools) are never imported here.
 _PROJECT = Packages({'_lumascope', 'lumascope'}, under='src')
-# The classes whose members are read through as forwarders: the GUI's
-# context holds the session and forwards to it.
-_FORWARDERS = (app_context.AppContext,)
-
 # The reads at the pin, by receiver: each a member a client reaches round
 # the surface for. The four single builds are the GUI's until its builds
 # move onto ``build`` (NEXT_DOCS "A combined post-processing option").
@@ -425,10 +417,7 @@ class Walk:
             return None
         if is_api_object(cls):
             self.typed_reads += 1
-        if cls in _FORWARDERS:
-            for owner, member in forwarded(cls, name):
-                self.record(node.lineno, owner, member)
-        elif is_api_object(cls) and has_member(cls, name) and not declared(cls, name):
+        if is_api_object(cls) and has_member(cls, name) and not declared(cls, name):
             self.record(node.lineno, cls, name)
         return member_of(cls, name)
 
@@ -554,19 +543,6 @@ def _root_name(node: ast.expr) -> str | None:
     while isinstance(node, ast.Attribute):
         node = node.value
     return node.id if isinstance(node, ast.Name) else None
-
-
-@functools.cache
-def forwarded(cls: type, name: str) -> tuple[tuple[type, str], ...]:
-    """What a forwarder's member reads, on API objects, that is neither API nor host wiring."""
-    member = vars(cls).get(name)
-    function = member.fget if isinstance(member, property) else member
-    if not inspect.isfunction(function):
-        return ()
-    node = _parse_def(function)
-    walk = Walk(cls.__name__, sys.modules[cls.__module__])
-    walk.body(node.body, {'self': Instance(cls)})
-    return tuple((r.owner_class, r.member) for r in walk.reaches)
 
 
 def _client_module(label: str, tree: ast.Module) -> types.ModuleType:
@@ -720,17 +696,16 @@ def _reads(source: str) -> list[str]:
     ]
 
 
-def test_the_walk_counts_a_read_through_the_context_and_an_alias():
+def test_the_walk_counts_a_read_through_a_member_and_an_alias():
     assert _reads(
         """
-        import _lumascope.modules.app_context as _app_ctx
+        from _lumascope.modules.scope_session import ScopeSession
 
-        def through_the_context():
-            _app_ctx.ctx.scope.motion.get_current_position('Z')
+        def through_a_member(session: ScopeSession):
+            session.scope.motion.get_current_position('Z')
 
-        def through_an_alias():
-            ctx = _app_ctx.ctx
-            motion = ctx.session.scope.motion
+        def through_an_alias(session: ScopeSession):
+            motion = session.scope.motion
             motion.get_current_position('Z')
         """
     ) == ['MotionAPI.get_current_position', 'MotionAPI.get_current_position']
@@ -759,38 +734,13 @@ def test_the_walk_resolves_a_name_imported_from_the_public_module():
     ) == ['CameraAPI.active']
 
 
-def test_the_walk_counts_what_a_forwarder_reads(monkeypatch):
-    """``ctx.settings`` is a read of ``ScopeSession.settings``: counted once the
-    session no longer declares it host wiring, and not while it does."""
-    from _lumascope.modules.scope_session import ScopeSession
-
-    planted = """
-        import _lumascope.modules.app_context as _app_ctx
-
-        def f():
-            _app_ctx.ctx.settings['live_folder']
-        """
-    assert _reads(planted) == []
-    forwarded.cache_clear()
-    monkeypatch.setattr(
-        ScopeSession,
-        HOST_WIRING_ATTRIBUTE,
-        tuple(n for n in host_wiring_of(ScopeSession) if n != 'settings'),
-    )
-    try:
-        assert _reads(planted) == ['ScopeSession.settings']
-    finally:
-        forwarded.cache_clear()
-
-
 def test_the_walk_counts_nothing_marked_or_host_wired():
     assert (
         _reads(
             """
-        import _lumascope.modules.app_context as _app_ctx
+        from _lumascope.modules.scope_session import ScopeSession
 
-        def f():
-            session = _app_ctx.ctx.session
+        def f(session: ScopeSession):
             session.executor_bundle.diagnostics_executor
             session.scope.motion.axis_limits('Z')
             session.capture_still()

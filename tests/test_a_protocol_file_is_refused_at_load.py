@@ -18,12 +18,11 @@ without knowing which surface it came from.
 
 from __future__ import annotations
 
-import ast
 import dataclasses
 
 import pytest
 
-from tests.ast_seams import gui_modules, parse_module, production_modules, walk_defs
+from tests.ast_seams import gui_modules, walk_defs
 
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from tests.test_protocol_execution import (  # noqa: F401 -- pytest fixtures
@@ -91,43 +90,4 @@ class TestTheGuiNoLongerKeepsItsOwnCopy:
         ]
         assert copies == [], (
             f'the GUI is holding its own version of the admissibility rule again: {copies}'
-        )
-
-    @pytest.mark.slow
-    def test_nothing_reads_or_writes_the_dead_protocol_field(self):
-        """app_context.protocol had two writers and no readers at all.
-
-        It was documented as the canonical owner of the current protocol
-        while the live store was the panel's own attribute, so a reader who
-        believed the comment would have got None. Swept as an ATTRIBUTE
-        rather than as text: `ctx.protocol` and `ctx.protocols` differ by
-        one character, and only one of them is the dead one.
-        """
-        offenders = []
-        for rel_path, tree in production_modules():
-            for node in ast.walk(tree):
-                if not (isinstance(node, ast.Attribute) and node.attr == 'protocol'):
-                    continue
-                base = node.value
-                # `ctx.protocol` reached either through a module alias
-                # (_app_ctx.ctx.protocol) or a local name (ctx.protocol).
-                named_ctx = (isinstance(base, ast.Attribute) and base.attr == 'ctx') or (
-                    isinstance(base, ast.Name) and base.id == 'ctx'
-                )
-                if named_ctx:
-                    offenders.append(f'{rel_path}:{node.lineno}')
-
-        assert not offenders, 'app_context.protocol is referenced again: ' + ', '.join(offenders)
-
-    def test_the_field_is_gone_from_the_context(self):
-        """The declaration itself, not just its uses."""
-        tree = parse_module('src/_lumascope/modules/app_context.py')
-        declared = {
-            node.target.id
-            for node in ast.walk(tree)
-            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
-        }
-
-        assert 'protocol' not in declared, (
-            'AppContext declares a protocol field again; the panel owns the live protocol'
         )

@@ -454,12 +454,6 @@ class TestOneEngineeringMode:
             assert token in name, f'{name} carries no turret position; expected {token}'
         assert token in still[0].file.name, f'{still[0].file.name} carries no turret position'
 
-    def test_the_application_context_holds_no_engineering_flag(self):
-        from _lumascope.modules.app_context import AppContext
-
-        with pytest.raises(TypeError):
-            AppContext(engineering_mode=True)
-
 
 class TestNoEngineering:
     def test_the_engineering_plugin_is_left_out_as_if_not_installed(self, tmp_path):

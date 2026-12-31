@@ -24,7 +24,7 @@ from _lumascope.modules.protocol_image_writer import RunWriteBatch
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.protocol_image_writer import ProtocolImageWriter
 from _lumascope.modules.run_events import RunEvents
-from tests.ast_seams import gui_modules, parse_module, production_modules
+from tests.ast_seams import gui_modules, production_modules
 from tests.stock_channels import LED0
 from tests.scope_fakes import spec_scope
 
@@ -103,18 +103,10 @@ def _capture_one_still(writer, channel='BF'):
     )
 
 
-@pytest.fixture
-def no_context(monkeypatch):
-    import _lumascope.modules.app_context as _app_ctx
-
-    monkeypatch.setattr(_app_ctx, 'ctx', None)
-
-
 class TestFrameCapturedCarriesTheSavedFrame:
-    def test_a_saved_frame_reaches_the_event_with_no_context_in_the_process(self, no_context):
+    def test_a_saved_frame_reaches_the_event(self):
         """The writer hands the frame, its sum count, its depth and the
-        step's channel to the event, after the frame's write was submitted,
-        with nothing in the process for it to read a display from."""
+        step's channel to the event, after the frame's write was submitted."""
         seen = []
         writer = _writer(None)
 
@@ -139,7 +131,7 @@ class TestFrameCapturedCarriesTheSavedFrame:
         assert (frames_summed, bits, channel) == (1, 8, LED0)
         assert submitted, 'frame_captured must follow the write being handed to the batch'
 
-    def test_the_handler_holds_the_captures_own_read_only_frame(self, no_context):
+    def test_the_handler_holds_the_captures_own_read_only_frame(self):
         """The handler holds the array the file is written from: the
         capture's own image, read-only (capture_still makes every image
         it returns read-only), never a writeable copy a handler could
@@ -154,7 +146,7 @@ class TestFrameCapturedCarriesTheSavedFrame:
         with pytest.raises(ValueError):
             image[0, 0] = 1
 
-    def test_no_handler_no_event_and_no_error(self, no_context):
+    def test_no_handler_no_event_and_no_error(self):
         """A headless run subscribes nothing; the writer saves and moves on."""
         writer = _writer(RunEvents())
 
@@ -162,9 +154,7 @@ class TestFrameCapturedCarriesTheSavedFrame:
 
         assert writer._write_batch._executor.put.called, 'the save itself must still run'
 
-    def test_a_failed_handler_is_reported_once_as_itself_and_the_save_goes_on(
-        self, no_context, monkeypatch
-    ):
+    def test_a_failed_handler_is_reported_once_as_itself_and_the_save_goes_on(self, monkeypatch):
         """A frame the handler cannot show -- here one deeper than its declared
         depth -- is reported once, unasked, as the exception it is, under the
         event's name, and the capture's write is still submitted."""
@@ -267,31 +257,6 @@ class TestEveryGuiRunStarterSubscribesTheHandler:
 
         hits = [rel for rel, tree in production_modules() if _names_it(tree)]
         assert not hits, f'update_scope_display survives in {hits}'
-
-    def test_the_writer_reads_no_context(self):
-        """Structural: the display hold was the writer's last context read."""
-        tree = parse_module('src/_lumascope/modules/protocol_image_writer.py')
-        offenders = [
-            node.lineno
-            for node in ast.walk(tree)
-            if (
-                isinstance(node, ast.Import)
-                and any(a.name == '_lumascope.modules.app_context' for a in node.names)
-            )
-            or (
-                isinstance(node, ast.ImportFrom)
-                and (
-                    node.module == '_lumascope.modules.app_context'
-                    or (
-                        node.module == '_lumascope.modules'
-                        and any(a.name == 'app_context' for a in node.names)
-                    )
-                )
-            )
-        ]
-        assert not offenders, (
-            f'src/_lumascope/modules/protocol_image_writer.py imports the application context at {offenders}'
-        )
 
 
 class TestTheEventCarriesASumWithItsCount:

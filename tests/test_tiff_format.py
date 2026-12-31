@@ -432,28 +432,21 @@ class TestTiff16BitFluorescenceDefault:
 class TestTiff16BitFalseColorOn:
     """16-bit fluorescence with a false-color image mode: 3-channel RGB."""
 
-    def _mock_settings(self):
-        """Mock app_context so write_tiff resolves the false-color RGB mode."""
-        mock_ctx = mock.MagicMock()
-        mock_ctx.settings = {'image_mode': '12bit_false_color_rgb'}
-        return mock.patch('_lumascope.modules.app_context.ctx', mock_ctx)
-
     @pytest.mark.parametrize('color', [LED2, LED1, LED0, 'Lumi'])
     def test_widens_to_three_channel_rgb(self, img_16bit, metadata, tmp_tiff, color):
         # save_encoding='rgb' drives the false-color widening: 16-bit
         # fluorescence widens to 3-channel RGB for Windows-Preview color.
         path = tmp_tiff()
-        with self._mock_settings():
-            image_utils.write_tiff(
-                data=img_16bit,
-                file_loc=path,
-                metadata=metadata,
-                ome=False,
-                color=release_color(color),
-                significant_bits=16,
-                save_encoding='rgb',
-                white_bits=None,
-            )
+        image_utils.write_tiff(
+            data=img_16bit,
+            file_loc=path,
+            metadata=metadata,
+            ome=False,
+            color=release_color(color),
+            significant_bits=16,
+            save_encoding='rgb',
+            white_bits=None,
+        )
         info = _read_tiff(path)
         assert info['shape'] == (100, 100, 3), (
             f'{color}: false-color mode must widen to RGB, got {info["shape"]}'
@@ -464,17 +457,16 @@ class TestTiff16BitFalseColorOn:
     def test_bf_not_affected(self, img_16bit, metadata, tmp_tiff):
         """BF should remain single-channel even in a false-color mode."""
         path = tmp_tiff()
-        with self._mock_settings():
-            image_utils.write_tiff(
-                data=img_16bit,
-                file_loc=path,
-                metadata=metadata,
-                ome=False,
-                color=release_color('BF'),
-                significant_bits=16,
-                save_encoding='rgb',
-                white_bits=None,
-            )
+        image_utils.write_tiff(
+            data=img_16bit,
+            file_loc=path,
+            metadata=metadata,
+            ome=False,
+            color=release_color('BF'),
+            significant_bits=16,
+            save_encoding='rgb',
+            white_bits=None,
+        )
         info = _read_tiff(path)
         assert info['shape'] == (100, 100), 'BF should stay single-channel'
 

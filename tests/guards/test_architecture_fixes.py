@@ -533,48 +533,13 @@ def _gui_orchestration_counts():
     return counts
 
 
-# Proxy 4: the lower layer reaching UP into the GUI's context. A `src/_lumascope/modules/`
-# file that reads `_app_ctx.ctx` is orchestration code that only works when
-# a window has been built around it -- the mirror of proxy 3, and the
-# other half of what a headless caller trips over. Counted per file.
-
-
-def _modules_context_read_counts():
-    """{'src/_lumascope/modules/<file>.py': number of `_app_ctx.ctx` attribute reads}."""
-    counts = {}
-    for path in _list_py_files('src/_lumascope/modules'):
-        with open(path, encoding='utf-8') as fh:
-            tree = _ast.parse(fh.read())
-        n = 0
-        for node in _ast.walk(tree):
-            if (
-                isinstance(node, _ast.Attribute)
-                and node.attr == 'ctx'
-                and isinstance(node.value, _ast.Name)
-                and node.value.id == '_app_ctx'
-            ):
-                n += 1
-        if n:
-            counts[_relpath(path)] = n
-    return counts
-
-
 # Pinned at 38f9a81c. Lower a value in the same commit that moves the step
 # into the Session; never raise one.
 _GUI_ORCHESTRATION_PIN = {}
 
-_MODULES_CONTEXT_READ_PIN = {
-    'src/_lumascope/modules/executor_registry.py': 0,
-    'src/_lumascope/modules/metrics_logger.py': 0,
-    'src/_lumascope/modules/scope_session.py': 0,
-}
-
-
 # Proxy 5: the lower layer reading WIDGETS. A `src/_lumascope/modules/` file that subscripts
 # `.ids[...]` is answering a question about the instrument by looking at a
-# widget -- the API reading its settings off the GUI. Pin 4 counts the
-# context reads that open the door; this counts every widget read behind
-# them, alias or not.
+# widget -- the API reading its settings off the GUI.
 
 
 def _modules_widget_read_counts():
@@ -676,16 +641,6 @@ class TestGuiIsDisplayOnly:
         )
         assert report == [], '\n'.join(report)
 
-    def test_modules_context_reads_match_the_pin(self):
-        report = _ratchet_report(
-            'GUI: _app_ctx.ctx reads in src/_lumascope/modules/',
-            _MODULES_CONTEXT_READ_PIN,
-            _modules_context_read_counts(),
-            '_app_ctx.ctx reads',
-            _MODULES_REMEDY,
-        )
-        assert report == [], '\n'.join(report)
-
     def test_modules_widget_reads_match_the_pin(self):
         report = _ratchet_report(
             'GUI: widget .ids[ reads in src/_lumascope/modules/',
@@ -698,14 +653,13 @@ class TestGuiIsDisplayOnly:
 
 
 def test_the_modules_guards_read_every_file_at_every_depth(monkeypatch, tmp_path):
-    """A context read or a widget read in a subpackage, or in a package's
-    __init__.py, is counted: the lower layer reaching up is the same defect
-    one folder down."""
+    """A widget read in a subpackage, or in a package's __init__.py, is
+    counted: the lower layer reaching up is the same defect one folder down."""
     import subprocess
 
     from tests import ast_seams
 
-    reads = 'def f(_app_ctx):\n    return _app_ctx.ctx.ids["w"]\n'
+    reads = 'def f(panel):\n    return panel.ids["w"]\n'
     (tmp_path / 'src/_lumascope/modules' / 'pkg').mkdir(parents=True)
     (tmp_path / 'src/_lumascope/modules' / 'pkg' / 'x.py').write_text(reads)
     (tmp_path / 'src/_lumascope/modules' / 'pkg' / '__init__.py').write_text(reads)
@@ -716,7 +670,6 @@ def test_the_modules_guards_read_every_file_at_every_depth(monkeypatch, tmp_path
     monkeypatch.setattr(sys.modules[__name__], 'REPO_ROOT', str(tmp_path))
 
     expected = {'src/_lumascope/modules/pkg/__init__.py': 1, 'src/_lumascope/modules/pkg/x.py': 1}
-    assert _modules_context_read_counts() == expected
     assert _modules_widget_read_counts() == expected
 
 
