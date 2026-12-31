@@ -51,8 +51,8 @@ class TestRollingWindow:
 def test_the_window_is_a_fraction_of_full_scale_whatever_the_bit_depth():
     """A 12-bit frame and its 8-bit copy are given one window, as fractions of each one's full scale.
 
-    The Qt live view stretches a frame of its own bit depth on the GPU from
-    these two points; Kivy's view stretches the 8-bit copy.
+    The live view stretches a frame of any bit depth on the GPU from these
+    two points.
     """
     rng = np.random.default_rng(3)
     twelve = rng.integers(400, 3200, (200, 200), dtype=np.uint16)
@@ -65,107 +65,39 @@ def test_the_window_is_a_fraction_of_full_scale_whatever_the_bit_depth():
     assert 0.0 < deep_points[0] < deep_points[1] < 1.0
 
 
-class TestUpdateReturnsArray:
-    def test_update_returns_uint8_array_same_shape(self):
-        cs = ContrastStretcher(window_len=3, bottom_pct=2, top_pct=2)
-        img = np.random.randint(0, 256, size=(100, 100), dtype=np.uint8)
-        out = cs.update(img)
-        assert out.shape == img.shape
-        assert out.dtype == np.uint8
-
-
-def _display_stretcher() -> ContrastStretcher:
-    """The live view's own stretcher (``ui/scope_display.py``)."""
-    return ContrastStretcher(window_len=3, bottom_pct=0.3, top_pct=0.3)
-
-
-def _shown(levels: tuple[int, int], frames: int = 3) -> tuple[np.ndarray, np.ndarray]:
-    """(the last frame, what the display shows of it) after ``frames`` frames
-    spread evenly over ``levels``, enough to fill the 3-frame window."""
+def _window_on(levels: tuple[int, int], frames: int = 3) -> tuple[float, float]:
+    """The live view's window, in 8-bit levels, after ``frames`` frames spread
+    evenly over ``levels``, enough to fill the 3-frame average."""
     lo, hi = levels
     rng = np.random.default_rng(0)
-    cs = _display_stretcher()
+    # As ``qt/live_view.py`` makes its own.
+    stretcher = ContrastStretcher(window_len=3, bottom_pct=0.3, top_pct=0.3)
     for _ in range(frames):
         frame = rng.integers(lo, hi + 1, (200, 200), dtype=np.uint8)
-        shown = cs.update(frame).copy()
-    return frame, shown
-
-
-def _gain(frame: np.ndarray, shown: np.ndarray) -> float:
-    """The display levels per input level across the frame's spread."""
-    lo, hi = int(frame.min()), int(frame.max())
-    return (float(shown[frame == hi].mean()) - float(shown[frame == lo].mean())) / (hi - lo)
+        black, white = stretcher.window(frame, 255.0)
+    return black * 255.0, white * 255.0
 
 
 class TestGainCap:
     """The stretch multiplies by at most x10; a capped window sits on the
-    frame's center, held inside 0-255."""
+    frame's center, held inside full scale."""
 
-    def test_a_near_flat_frame_is_stretched_by_at_most_ten(self):
+    def test_a_near_flat_frame_is_stretched_by_ten_about_its_center(self):
         # The field report's frame: BF 2 mA / 1 ms, pixels 58-67, stretched
         # x28 before the cap.
-        frame, shown = _shown((58, 67))
-        assert _gain(frame, shown) <= 10.2
-
-    def test_a_capped_frame_keeps_its_brightness_at_the_ends(self):
-        # Mirror images of each other about mid-grey, shown mirrored.
-        _, dark = _shown((0, 6))
-        _, bright = _shown((249, 255))
-        assert dark.mean() < 64
-        assert bright.mean() > 191
-
-    def test_a_capped_mid_grey_frame_is_shown_mid_grey(self):
-        _, shown = _shown((58, 67))
-        assert abs(float(shown.mean()) - 127.5) < 8
+        black, white = _window_on((58, 67))
+        assert white - black == pytest.approx(25.5)
+        assert (black + white) / 2 == pytest.approx(62.5, abs=1)
 
     def test_a_flat_frame_is_shown_through_the_capped_window(self):
-        cs = _display_stretcher()
-        frame = np.full((50, 50), 128, dtype=np.uint8)
-        for _ in range(3):
-            shown = cs.update(frame)
-        assert shown is not frame
-        assert set(np.unique(shown)) <= {127, 128}
+        black, white = _window_on((128, 128))
+        assert (black, white) == pytest.approx((128 - 12.75, 128 + 12.75))
 
-    def test_a_frame_with_content_fills_the_display(self):
+    def test_a_capped_frame_keeps_its_brightness_at_the_ends(self):
+        # A window past either end would draw a dark frame mid-grey.
+        assert _window_on((0, 6)) == pytest.approx((0.0, 25.5))
+        assert _window_on((249, 255)) == pytest.approx((229.5, 255.0))
+
+    def test_a_frame_with_content_is_stretched_to_its_own_range(self):
         # 33-199: a 4x BF capture, x1.5, far under the cap.
-        frame, shown = _shown((33, 199))
-        assert shown[frame <= 33].max() <= 1
-        assert shown[frame >= 199].min() >= 254
-        assert _gain(frame, shown) > 1.5
-
-
-class TestLutApplyBufferReuse:
-    """The LUT is applied into a reused scratch instead of a fresh per-frame
-    array. The result must still equal fancy-indexing the built LUT, for a
-    frame of any memory layout, and the scratch must resize when the frame
-    shape changes."""
-
-    def test_output_equals_lut_applied(self):
-        cs = ContrastStretcher(window_len=3, bottom_pct=2, top_pct=2)
-        img = np.random.default_rng(0).integers(0, 256, (64, 48), dtype=np.uint8)
-        out = cs.update(img)
-        assert np.array_equal(out, cs._lut[img])
-
-    def test_scratch_resizes_on_shape_change(self):
-        cs = ContrastStretcher(window_len=3, bottom_pct=2, top_pct=2)
-        a = np.random.default_rng(1).integers(0, 256, (64, 48), dtype=np.uint8)
-        b = np.random.default_rng(2).integers(0, 256, (80, 100), dtype=np.uint8)
-        assert cs.update(a).shape == a.shape
-        out_b = cs.update(b)
-        assert out_b.shape == b.shape
-        assert np.array_equal(out_b, cs._lut[b])
-
-    def test_a_view_of_any_layout_is_stretched_as_its_pixels(self):
-        frame = np.random.default_rng(3).integers(0, 256, (61, 47), dtype=np.uint8)
-        views = {
-            'strided': frame[::2, ::3],
-            'reversed': frame[::-1],
-            'fortran': np.asfortranarray(frame),
-            'one pixel': frame[:1, :1],
-        }
-        wrong = []
-        for name, view in views.items():
-            cs = ContrastStretcher(window_len=3, bottom_pct=2, top_pct=2)
-            if not np.array_equal(cs.update(view), cs._lut[view]):
-                wrong.append(name)
-        assert wrong == []
+        assert _window_on((33, 199)) == pytest.approx((33, 199), abs=1)

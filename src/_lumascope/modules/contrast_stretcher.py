@@ -2,7 +2,6 @@
 
 from collections import deque
 
-import cv2
 import numpy as np
 
 # The most the stretch multiplies an image by. A near-flat frame (a field
@@ -35,18 +34,12 @@ class ContrastStretcher:
             'range': deque([1.0], maxlen=window_len),
         }
 
-        self._lut = np.arange(256, dtype=np.uint8)
-        # Reused output scratch for the LUT apply in update(); sized lazily to
-        # the frame on first use and whenever the frame shape changes.
-        self._out_buf = None
-
     def window(self, image: np.ndarray, full_scale: float) -> tuple[float, float]:
         """The stretch's black and white points for ``image``, as fractions of ``full_scale``.
 
         The image's percentiles at each end, averaged with the frames before
         it in the window, and widened to at most ``MAX_GAIN`` about its center.
-        A drawer that stretches on the GPU takes the two points; ``update``
-        builds its table from them.
+        The live view's shader stretches the frame between the two points.
 
         Args:
             image: One frame, its values from 0 to ``full_scale``.
@@ -69,29 +62,3 @@ class ContrastStretcher:
             black = min(max(center - _MIN_RANGE / 2, 0.0), 1.0 - _MIN_RANGE)
             span = _MIN_RANGE
         return black, black + span
-
-    def update(self, image: np.ndarray) -> np.ndarray:
-        """``image``, 8-bit, stretched through ``window``'s points."""
-        black, white = self.window(image, 255.0)
-        min_val_avg = black * 255.0
-
-        # Build a 256-entry uint8 LUT: avoids all per-pixel float math and
-        # eliminates the float32 buffer + astype allocation entirely.
-        scale = 1.0 / (white - black)
-        lut = self._lut
-        vals = np.arange(256, dtype=np.float64)
-        np.subtract(vals, min_val_avg, out=vals)
-        np.multiply(vals, scale, out=vals)
-        np.clip(vals, 0, 255, out=vals)
-        lut[:] = vals.astype(np.uint8)
-
-        # Apply the LUT into a reused scratch instead of allocating a fresh
-        # full-frame array each display tick (~3.6 MB at 1900x1900, ~108 MB/s
-        # at 30 fps when histogram-eq is on). Reuse is safe: the sole consumer
-        # (scope_display) copies the result to bytes before the next update()
-        # overwrites it, and update() runs on a single thread. OpenCV's table
-        # lookup gives the same pixels as indexing the LUT at about a fortieth
-        # of the cost, on every displayed frame while histogram-eq is on.
-        if self._out_buf is None or self._out_buf.shape != image.shape:
-            self._out_buf = np.empty(image.shape, dtype=np.uint8)
-        return cv2.LUT(image, lut, dst=self._out_buf)
