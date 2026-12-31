@@ -57,8 +57,6 @@ class _Tree:
         for path, text in {
             'pytest.ini': _INI,
             'version.txt': '4.1.0-dev\n',
-            'lumaviewpro_qt.py': '',
-            'startup_window.py': '',
             'qt/panel.py': '',
             'src/module.py': '',
             'tests/test_a.py': _THREE_KINDS,
@@ -130,16 +128,9 @@ def test_a_changed_file_that_is_a_cases_parameter_brings_back_that_case_alone(tr
     assert tree.collected() == _QUICK | {'tests/test_probes.py::test_probe[p2]'}
 
 
-@pytest.mark.parametrize('path', ['qt/panel.py', 'lumaviewpro_qt.py', 'startup_window.py'])
-def test_a_change_to_the_qt_window_brings_back_every_slow_qt_test(tree: _Tree, path: str) -> None:
-    tree.touch(path)
-    tree.commit()
-
-    assert tree.collected() == _QUICK | {'qt/tests/test_q.py::test_slow'}
-
-
 def test_a_change_to_production_code_alone_brings_nothing_back(tree: _Tree) -> None:
     tree.touch('src/module.py')
+    tree.touch('qt/panel.py')
     tree.commit()
 
     assert tree.collected() == _QUICK
@@ -172,17 +163,13 @@ def test_the_workers_leave_out_what_the_run_does_and_its_last_lines_say_so(
 ) -> None:
     monkeypatch.delenv('PYTEST_XDIST_WORKER', raising=False)
     tree.touch('tests/test_a.py')
-    tree.touch('qt/panel.py')
     tree.commit()
 
     result = tree.run('-p', 'xdist', '-n', '2', '-v')
 
-    result.assert_outcomes(passed=5)
+    result.assert_outcomes(passed=4)
     passed = {m[1] for line in result.outlines if (m := re.search(r'PASSED (\S+)', line))}
-    assert passed == _QUICK | {'tests/test_a.py::test_slow', 'qt/tests/test_q.py::test_slow'}
+    assert passed == _QUICK | {'tests/test_a.py::test_slow'}
     result.stdout.fnmatch_lines(
-        [
-            'left out 9 tests; taken back for this change: 1 in a file it touches, 1 Qt. '
-            '--every-test runs them all'
-        ]
+        ['left out 10 tests; taken back for this change: 1. --every-test runs them all']
     )

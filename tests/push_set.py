@@ -4,13 +4,9 @@ A run that names no test (no target, or ``tests/`` alone, and no ``-m`` or
 ``-k``) leaves out the tests marked ``slow`` and ``needs_display``: it is what
 a session runs before a push, and GitHub runs every test at every push
 (``.github/workflows/tests.yml``). It takes back the slow ones that belong to
-the tree's change, which is every file that differs from where the tree left
-the trunk, committed or not:
-
-- a test in a file the change touches, or a case whose parameter is such a
-  file (a capability probe is one);
-- every Qt test, when the change touches the Qt window or the startup
-  window it shows a refusal in.
+the tree's change: a test in a file the change touches, or a case whose
+parameter is such a file (a capability probe is one). The change is every file
+that differs from where the tree left the trunk, committed or not.
 
 A window test is not taken back, so a push opens no window. Nothing is left
 out of a tree that cannot say what its change is (no git, or not exactly one
@@ -21,7 +17,6 @@ Registered by ``tests/conftest.py``; a plugin of its own so a ``pytester``
 run can load it alone.
 """
 
-import collections
 import pathlib
 import subprocess
 
@@ -31,8 +26,8 @@ _LEFT_OUT = ('slow', 'needs_display')
 
 # The files the tree's change touches; None where the run leaves nothing out.
 _CHANGE = pytest.StashKey[list[str] | None]()
-# How many tests were left out, and how many each rule took back.
-_COUNTS = pytest.StashKey[tuple[int, dict[str, int]]]()
+# How many tests were left out, and how many were taken back.
+_COUNTS = pytest.StashKey[tuple[int, int]]()
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -86,35 +81,27 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if change is None:
         return
     kept, left_out = [], []
-    taken_back = collections.Counter()
+    taken_back = 0
     for item in items:
         if not any(item.get_closest_marker(mark) for mark in _LEFT_OUT):
             kept.append(item)
-        elif rule := _belongs_by(item, config.rootpath, change):
-            taken_back[rule] += 1
+        elif _belongs(item, config.rootpath, change):
+            taken_back += 1
             kept.append(item)
         else:
             left_out.append(item)
     config.hook.pytest_deselected(items=left_out)
     items[:] = kept
-    config.stash[_COUNTS] = (len(left_out), dict(taken_back))
+    config.stash[_COUNTS] = (len(left_out), taken_back)
 
 
-def _belongs_by(item: pytest.Item, root: pathlib.Path, change: list[str]) -> str | None:
-    """The rule by which a test left out belongs to the change, or None."""
+def _belongs(item: pytest.Item, root: pathlib.Path, change: list[str]) -> bool:
+    """Whether a test left out belongs to the change, so it is taken back."""
     if item.get_closest_marker('needs_display'):
-        return None
+        return False
     files = {root / name for name in change}
     cases = item.callspec.params.values() if hasattr(item, 'callspec') else ()
-    if item.path in files or any(isinstance(c, pathlib.Path) and c in files for c in cases):
-        return 'in a file it touches'
-    touches_qt = any(
-        name.startswith('qt/') or name in ('lumaviewpro_qt.py', 'startup_window.py')
-        for name in change
-    )
-    if touches_qt and item.path.is_relative_to(root / 'qt' / 'tests'):
-        return 'Qt'
-    return None
+    return item.path in files or any(isinstance(c, pathlib.Path) and c in files for c in cases)
 
 
 def pytest_sessionfinish(session: pytest.Session) -> None:
@@ -135,8 +122,7 @@ def pytest_terminal_summary(terminalreporter, config: pytest.Config) -> None:
     if _COUNTS not in config.stash:
         return
     left_out, taken_back = config.stash[_COUNTS]
-    back = ', '.join(f'{n} {rule}' for rule, n in sorted(taken_back.items(), reverse=True))
     terminalreporter.line(
-        f'left out {left_out} tests; taken back for this change: {back or "none"}. '
+        f'left out {left_out} tests; taken back for this change: {taken_back}. '
         '--every-test runs them all'
     )
