@@ -437,16 +437,8 @@ class TestABrokenListenerIsLoud:
                     LedReading(2, LED2, LedState.LIT, 10.0)
                 ),
             ),
-            (
-                lambda s, cb: s.scope.camera.add_gain_listener(cb),
-                lambda s: s.scope.camera._fire_gain_listeners(1.0),
-            ),
-            (
-                lambda s, cb: s.scope.camera.add_exposure_listener(cb),
-                lambda s: s.scope.camera._fire_exposure_listeners(1.0),
-            ),
         ],
-        ids=['position', 'led', 'gain', 'exposure'],
+        ids=['position', 'led'],
     )
     def test_a_raising_scope_listener_is_reported_once(self, session, add, fire):
         heard = _listening(session)

@@ -1478,8 +1478,7 @@ class Lumascope:
         # _led_state_lock, _led_listeners_lock, _led_lock) live on
         # IlluminationAPI.
 
-        # Camera state slots (_gain_listeners, _exposure_listeners + lock,
-        # _camera_cache + lock) live on CameraAPI;
+        # Camera state slots (_camera_cache + lock) live on CameraAPI;
         # the capture's (_focusing_event, _camera_temp_event,
         # _camera_temp_unschedule_fn) on ImagingAPI; frame_validity here.
 

@@ -2,8 +2,8 @@
 """CameraAPI -- sub-API for the camera's settings and their stores.
 
 CameraAPI owns the camera's state: the camera cache, the held-channel record
-and the auto-gain arm (under _state_lock), the camera lock, the camera
-change listeners and the dispatch of camera commands onto the camera lane.
+and the auto-gain arm (under _state_lock), the camera lock and the
+dispatch of camera commands onto the camera lane.
 It writes the camera and saves the stored camera settings through the
 writer a session binds (``Lumascope.bind_settings``). The capture
 (``ImagingAPI``) holds a reference to it and calls its private hold, lock,
@@ -1161,28 +1161,6 @@ def _describe_geometry(snapshot: dict) -> str:
     return ' '.join(f'{key}={snapshot[key]}' for key in _GEOMETRY_ORDER if key in snapshot)
 
 
-@dataclasses.dataclass(frozen=True)
-class GainChanged:
-    """A gain event.
-
-    Attributes:
-        gain_db: The gain now in effect, in dB.
-    """
-
-    gain_db: float
-
-
-@dataclasses.dataclass(frozen=True)
-class ExposureChanged:
-    """An exposure event.
-
-    Attributes:
-        exposure_ms: The exposure now in effect, in ms.
-    """
-
-    exposure_ms: float
-
-
 class CameraAPI:
     """The camera's settings: each one's setter, its property and its read.
 
@@ -1215,15 +1193,6 @@ class CameraAPI:
         # driver itself is serialized by the camera lane: every read and
         # write of the camera runs there.
         self._state_lock = threading.Lock()
-
-        # Camera change listeners -- push-based UI update mechanism.
-        # A gain listener is called with the gain in dB, an exposure listener
-        # with the exposure in ms, whenever the camera's changes. Fires from
-        # the thread that caused the change, so listeners MUST schedule UI
-        # work via Clock.schedule_once.
-        self._camera_listeners_lock = threading.Lock()
-        self._gain_listeners: list = []
-        self._exposure_listeners: list = []
 
         # The commanded continuous auto-gain arm, or None. Only the API
         # commands the auto mode and no driver reads it back, so this is
@@ -1379,18 +1348,6 @@ class CameraAPI:
 
         return write
 
-    def _fire_gain_listeners(self, gain_db: float) -> None:
-        """Notify all gain listeners of the gain now in effect."""
-        with self._camera_listeners_lock:
-            listeners = list(self._gain_listeners)
-        notifications.tell_listeners(listeners, gain_db, category='Camera')
-
-    def _fire_exposure_listeners(self, exposure_ms: float) -> None:
-        """Notify all exposure listeners of the exposure now in effect."""
-        with self._camera_listeners_lock:
-            listeners = list(self._exposure_listeners)
-        notifications.tell_listeners(listeners, exposure_ms, category='Camera')
-
     def _frame_under_the_arm(self) -> Frame | None:
         """The camera's newest frame taken under the standing auto-gain arm.
 
@@ -1538,7 +1495,7 @@ class CameraAPI:
 
         Returns:
             The driver write's result, so the caller can read the value the
-            driver applied and fire its listeners.
+            driver applied.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -1819,8 +1776,7 @@ class CameraAPI:
         # applied is recorded as the chunk target and cached only when the
         # write was not rejected. The driver compares against live hardware and
         # skips a truly redundant SDK write; the cache-equality check here gates
-        # only the UI listener + info log, where a missed redundant update is
-        # harmless.
+        # only the log line, where a missed redundant update is harmless.
         prior = self.gain_db
 
         def _write_gain():
@@ -1841,7 +1797,6 @@ class CameraAPI:
             self._tell_clamped(('gain_db', asked, gain_db), solicited=True)
         if applied is not None and (prior is None or abs(applied - prior) >= 0.001):
             _api_log.log(VERBOSE, f'set_gain_db {applied}dB')
-            self._fire_gain_listeners(applied)
         return applied
 
     def _set_exposure_ms_impl(
@@ -1881,7 +1836,7 @@ class CameraAPI:
         # The validity invalidate must never be gated by the software cache:
         # a cache desynced from hardware once short-circuited it, capturing a
         # frame at a stale exposure as valid. Always invalidate + drive the
-        # setter; the cache-equality check gates only the UI listener + log.
+        # setter; the cache-equality check gates only the log line.
         prior = self.exposure_ms
 
         # Record the applied exposure for chunk-match. ChunkExposureTime is
@@ -1907,7 +1862,6 @@ class CameraAPI:
             self._tell_clamped(('exposure_ms', asked, exposure_ms), solicited=True)
         if applied is not None and (prior is None or abs(applied - prior) >= 0.001):
             _api_log.log(VERBOSE, f'set_exposure {applied}ms')
-            self._fire_exposure_listeners(applied)
         return applied
 
     def _tell_clamped(self, *writes: tuple[str, float, float], solicited: bool) -> None:
@@ -5698,76 +5652,3 @@ class CameraAPI:
         # SDK toggled back to Off internally; hardware holds the
         # converged value while LVP's cache is still pre-auto.
         self._refresh_cache_from_hardware_after_auto()
-
-    # --- Frame-flow listeners ---
-    def add_gain_listener(self, listener: Callable[[float], None]) -> None:
-        """Register a callback for each change of the camera's gain.
-
-        The listener is called with the gain now in effect, in dB, whenever
-        a write changes it, whoever made the write: ``set_gain_db``,
-        ``apply``, a channel's settings put on for a capture, an auto-gain
-        lock, a restore. It never fires per frame. It is called from the
-        thread that made the change, so a GUI listener schedules its drawing
-        on its UI thread.
-
-        Args:
-            listener: ``callable(gain_db: float)``
-
-        Raises:
-            Nothing.
-        """
-        with self._camera_listeners_lock:
-            self._gain_listeners.append(listener)
-
-    def remove_gain_listener(self, listener: Callable[[float], None]) -> None:
-        """Unregister a gain listener.
-
-        Args:
-            listener: A callable previously passed to
-                ``add_gain_listener``. Silently ignores listeners that
-                are not currently registered.
-
-        Raises:
-            Nothing.
-        """
-        with self._camera_listeners_lock:
-            try:
-                self._gain_listeners.remove(listener)
-            except ValueError:
-                pass
-
-    def add_exposure_listener(self, listener: Callable[[float], None]) -> None:
-        """Register a callback for each change of the camera's exposure.
-
-        The listener is called with the exposure now in effect, in ms,
-        whenever a write changes it, whoever made the write:
-        ``set_exposure_ms``, ``apply``, a channel's settings put on for a
-        capture, an auto-gain lock, a restore. It never fires per frame. It
-        is called from the thread that made the change, so a GUI listener
-        schedules its drawing on its UI thread.
-
-        Args:
-            listener: ``callable(exposure_ms: float)``
-
-        Raises:
-            Nothing.
-        """
-        with self._camera_listeners_lock:
-            self._exposure_listeners.append(listener)
-
-    def remove_exposure_listener(self, listener: Callable[[float], None]) -> None:
-        """Unregister an exposure listener.
-
-        Args:
-            listener: A callable previously passed to
-                ``add_exposure_listener``. Silently ignores listeners that
-                are not currently registered.
-
-        Raises:
-            Nothing.
-        """
-        with self._camera_listeners_lock:
-            try:
-                self._exposure_listeners.remove(listener)
-            except ValueError:
-                pass
