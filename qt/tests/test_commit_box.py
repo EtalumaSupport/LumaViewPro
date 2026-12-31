@@ -10,12 +10,14 @@ Pins the box's contract:
   unedited, and dropped when they leave it edited;
 - Esc in it edited puts back what it showed, the newest write from code
   first, commits nothing then or on leaving, and keeps the person in it;
-  Esc in it unedited reaches its dialog.
+  Esc in it unedited reaches its dialog;
+- a double click highlights a whole number, or the word of a name under the
+  mouse, and the highlight stays though the mouse moves before the release.
 No session: the offscreen platform carries the widgets.
 """
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QVBoxLayout, QWidget
 
@@ -168,3 +170,104 @@ def test_esc_on_an_unedited_box_reaches_its_dialog(form):
     QTest.keyClick(box, Qt.Key.Key_Escape)
     assert dialog.isVisible() and box.text() == '3'
     dialog.close()
+
+
+LEFT = Qt.MouseButton.LeftButton
+NO_KEY = Qt.KeyboardModifier.NoModifier
+
+
+@pytest.fixture
+def mouse_on():
+    """``mouse_on(text, name=...)``: a box in a shown window, with the mouse sent through the window as a real one's is."""
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    windows: list[QWidget] = []
+
+    class Mouse:
+        def __init__(self, text: str, *, name: bool = False) -> None:
+            root = QWidget()
+            root.resize(300, 80)
+            windows.append(root)
+            self.box = CommitBox(root)
+            self.box.setAlignment(Qt.AlignmentFlag.AlignRight)
+            if name:
+                self.box.holds_name()
+            else:
+                self.box.holds_number('9')
+            self.box.setGeometry(50, 20, 72, 30)
+            self.box.show_text(text)
+            root.show()
+            QTest.qWaitForWindowExposed(root)
+            root.activateWindow()
+            self.box.setFocus()
+            app.processEvents()
+            self._surface = root.windowHandle()
+
+        def at(self, x: int) -> QPoint:
+            return self.box.mapTo(self.box.window(), QPoint(x, self.box.height() // 2))
+
+        def press(self, x: int) -> None:
+            QTest.mousePress(self._surface, LEFT, NO_KEY, self.at(x), 1)
+
+        def move(self, x: int) -> None:
+            QTest.mouseMove(self._surface, self.at(x))
+
+        def release(self, x: int) -> None:
+            QTest.mouseRelease(self._surface, LEFT, NO_KEY, self.at(x), 1)
+
+        def double_click(self, x: int) -> None:
+            """A double click whose mouse moves one pixel before the second release."""
+            self.press(x)
+            self.release(x)
+            self.press(x)
+            self.move(x + 1)
+            self.release(x + 1)
+
+    yield Mouse
+    for window in windows:
+        window.close()
+
+
+@pytest.mark.parametrize('x', [20, 58], ids=['left of the number', 'middle of the number'])
+def test_a_number_typed_after_a_double_click_replaces_the_old_one(mouse_on, x):
+    mouse = mouse_on('50')
+    mouse.double_click(x)
+    QTest.keyClicks(mouse.box, '75')
+    assert mouse.box.text() == '75'
+
+
+@pytest.mark.parametrize('text', ['12.50', '-5.25'])
+def test_a_double_click_highlights_a_number_with_its_sign_and_decimals(mouse_on, text):
+    mouse = mouse_on(text)
+    mouse.double_click(40)
+    assert mouse.box.selectedText() == text
+
+
+def test_a_double_click_in_a_name_keeps_the_word_under_the_mouse_highlighted(mouse_on):
+    mouse = mouse_on('my step', name=True)
+    mouse.double_click(58)
+    assert mouse.box.selectedText() == 'step'
+
+
+def test_a_drag_highlights_after_a_double_click_whose_release_never_came(mouse_on):
+    mouse = mouse_on('50')
+    mouse.press(20)
+    mouse.release(20)
+    mouse.press(20)
+    # A box disabled while the button is down gets no release.
+    mouse.box.setEnabled(False)
+    mouse.release(20)
+    mouse.box.setEnabled(True)
+    mouse.press(70)
+    mouse.move(5)
+    mouse.release(5)
+    assert mouse.box.selectedText() == '50'
+    # The drag did it, not what the double click left highlighted.
+    assert mouse.box.cursorPosition() == 0
+
+
+def test_a_triple_click_highlights_everything_in_a_name(mouse_on):
+    mouse = mouse_on('my step', name=True)
+    mouse.double_click(58)
+    mouse.press(59)
+    mouse.release(59)
+    assert mouse.box.selectedText() == 'my step'

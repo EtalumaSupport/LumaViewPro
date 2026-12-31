@@ -27,6 +27,12 @@ Esc in an edited box puts back the text it showed, as Esc does in a
 desktop app's field: the newest written from code, else the text it held
 when the person came in; it commits nothing, and the person stays in the
 box. Esc in an unedited box is not the box's: its dialog takes it.
+
+A double click highlights the whole of a number, its sign and decimals
+included, and the word under the mouse in a name. The highlight stays until
+the button is let go, however the mouse moves: Qt's own line edit takes a
+move of one pixel for a drag and pulls the highlight to the pointer, so the
+number typed next would join the old one.
 """
 
 from __future__ import annotations
@@ -34,7 +40,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFocusEvent, QKeyEvent
+from PySide6.QtGui import QFocusEvent, QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QWidget
 
 from qt.widths import TextBox
@@ -61,6 +67,8 @@ class CommitBox(TextBox):
         self._still_in_the_box = False
         # The text the box showed as the person came in, which Esc puts back.
         self._shown_at_entry = ''
+        # True from a double click until its button is let go.
+        self._double_click_held = False
         self.editingFinished.connect(self._commit_if_edited)
 
     def show_text(self, text: str) -> None:
@@ -97,6 +105,28 @@ class CommitBox(TextBox):
             self.committed.emit(text)
             return
         super().keyPressEvent(event)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        # Qt's own first: it starts the count that makes a third press a triple click.
+        super().mouseDoubleClickEvent(event)
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        self._double_click_held = True
+        if self.holds == 'number':
+            self.selectAll()
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if not self._double_click_held:
+            super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        # A box disabled or covered while the button was down got no release.
+        self._double_click_held = False
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        self._double_click_held = False
+        super().mouseReleaseEvent(event)
 
     def _commit_if_edited(self) -> None:
         if self._still_in_the_box or not self.isModified():
