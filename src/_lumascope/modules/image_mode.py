@@ -131,8 +131,6 @@ VALID_SAVE_ENCODINGS = frozenset(
 # configured for a hyperstack quietly produces per-step files and no stack.
 LIVE_OUTPUT_FORMATS = (OutputFormat.TIFF, OutputFormat.OME_TIFF, OutputFormat.JPG)
 
-DEFAULT_IMAGE_MODE = ImageMode.EIGHT_BIT
-
 # The depth every full-depth mode asks the camera for; the capability that
 # states what such a mode keeps selects at this depth too.
 FULL_DEPTH_CAPTURE_BITS = 12
