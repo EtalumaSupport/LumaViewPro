@@ -67,6 +67,7 @@ from qt.panels.rows import (
     DEPTH_TRUNCATION_HINT,
     advisory,
     section_box,
+    signals_blocked,
     stacked,
     wrap_long_rows,
 )
@@ -516,9 +517,8 @@ class MicroscopeSettingsPanel(Panel):
         run = session.setting('image_output_format.run')
         jpg_chosen = 'JPG' in (live, run)
         show_row(self._jpg_quality_row, jpg_chosen)
-        self._jpg_quality.blockSignals(True)
-        self._jpg_quality.setValue(int(session.setting('jpg_quality')))
-        self._jpg_quality.blockSignals(False)
+        with signals_blocked(self._jpg_quality):
+            self._jpg_quality.setValue(int(session.setting('jpg_quality')))
         self._jpg_quality_value.setText(str(session.setting('jpg_quality')))
         self._scale_bar.setChecked(session.scale_bar_enabled)
 

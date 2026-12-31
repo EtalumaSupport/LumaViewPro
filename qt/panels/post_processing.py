@@ -71,8 +71,8 @@ from qt.panels import Panel, PanelContext, close_row, held_frames, show_kept_dia
 from qt.panels.described_controls import add_control, controls_form
 from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_graphing import GraphingPanel
-from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
-from qt.panels.rows import centered, section_box, stacked, wrap_long_rows
+from qt.panels.post_processing_work import ask_folder, ask_image, run_build
+from qt.panels.rows import centered, push_button, section_box, stacked, wrap_long_rows
 
 if TYPE_CHECKING:
     from lumascope import DescribedProcessor, SettingsChanged
@@ -193,7 +193,7 @@ class PostProcessingPanel(Panel):
         zproject_page = _page(
             'Z-Projection',
             centered(
-                button(
+                push_button(
                     'Z-Project Folder...',
                     'Creates single image from Z-stacks',
                     'RUN_ZPROJECTION',
@@ -207,7 +207,7 @@ class PostProcessingPanel(Panel):
             'Stitch',
             stacked(
                 *(
-                    button(
+                    push_button(
                         _STITCH_WORDS.get(mode, str(mode)),
                         _STITCH_TIPS.get(mode, ''),
                         f'RUN_STITCHER_{mode.upper()}',
@@ -221,7 +221,7 @@ class PostProcessingPanel(Panel):
         composite_page = _page(
             'Composite Generation',
             centered(
-                button(
+                push_button(
                     'Create Composites...',
                     'Combine fluorescence images and one transmitted image in Protocol data folder',
                     'RUN_COMPOSITE_GEN',
@@ -250,7 +250,7 @@ class PostProcessingPanel(Panel):
         video_page = _page(
             'Create Video',
             centered(
-                button(
+                push_button(
                     'Create Video...',
                     'Combines sequential images into a video file',
                     'RUN_VIDEO_GEN',
@@ -273,8 +273,8 @@ class PostProcessingPanel(Panel):
         enhance_page = _page(
             'Quick Enhance',
             stacked(
-                button('Enhance image...', '', 'QUICK_ENHANCE_IMAGE', self._enhance_image),
-                button('Enhance folder...', '', 'QUICK_ENHANCE_FOLDER', self._enhance_folder),
+                push_button('Enhance image...', '', 'QUICK_ENHANCE_IMAGE', self._enhance_image),
+                push_button('Enhance folder...', '', 'QUICK_ENHANCE_FOLDER', self._enhance_folder),
             ),
             centered(_column(*switch_rows)),
         )
@@ -291,13 +291,13 @@ class PostProcessingPanel(Panel):
         analysis_page = _page(
             'Object Analysis',
             stacked(
-                button(
+                push_button(
                     'Analyze',
                     'Count and measure objects in images',
                     'OPEN_CELL_COUNT',
                     self.open_cell_count,
                 ),
-                button('Plot', '', 'OPEN_GRAPHING', self.open_graphing),
+                push_button('Plot', '', 'OPEN_GRAPHING', self.open_graphing),
             ),
         )
         # Each tool's box by its title, in Kivy's order.
@@ -460,7 +460,7 @@ class PostProcessingPanel(Panel):
         """A plugin's post-processor, framed as the tools are: its controls, then the button that starts it."""
         readers: dict[str, Callable[[], object]] = {}
         start = centered(
-            button(
+            push_button(
                 processor.button,
                 '',
                 f'{processor.plugin_name}.RUN_PROCESSOR',

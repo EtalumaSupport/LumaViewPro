@@ -50,7 +50,7 @@ from qt.armed_slider import ArmedSlider
 from qt.commit_box import CommitBox
 from qt.control_names import name_control
 from qt.panels import close_row
-from qt.panels.rows import WrappedText
+from qt.panels.rows import WrappedText, signals_blocked
 from qt.panels.settings_controls import (
     GENERAL_ROWS,
     PROTOCOL_ROWS,
@@ -99,9 +99,8 @@ class _CapSlider(QWidget):
         return 0 if position > self.limit else position
 
     def show_cap(self, stored: int) -> None:
-        self.slider.blockSignals(True)
-        self.slider.setValue(self.limit + 1 if stored == 0 else int(stored))
-        self.slider.blockSignals(False)
+        with signals_blocked(self.slider):
+            self.slider.setValue(self.limit + 1 if stored == 0 else int(stored))
         self.value_label.setText(self._words(self.slider.value()))
 
 
@@ -248,9 +247,8 @@ class _FanRows:
         if pct is None:
             self.pwm_value.setText('--')
             return
-        self.pwm_slider.blockSignals(True)
-        self.pwm_slider.setValue(pct)
-        self.pwm_slider.blockSignals(False)
+        with signals_blocked(self.pwm_slider):
+            self.pwm_slider.setValue(pct)
         self.pwm_value.setText(str(pct))
 
 
@@ -766,9 +764,8 @@ class AdvancedSettingsDialog(QDialog):
             self._model.setToolTip('This microscope reports its own model')
 
         show_row(self._accel_row, caps.has_xy_stage)
-        self._accel_slider.blockSignals(True)
-        self._accel_slider.setValue(session.acceleration_limit_pct)
-        self._accel_slider.blockSignals(False)
+        with signals_blocked(self._accel_slider):
+            self._accel_slider.setValue(session.acceleration_limit_pct)
         self._accel_text.show_text(str(session.acceleration_limit_pct))
 
         self._fans.show_fitted()
@@ -791,9 +788,8 @@ class AdvancedSettingsDialog(QDialog):
             box.setChecked(bool(offered and held))
 
         self._recording_fps.show_cap(session.setting('video.max_fps'))
-        self._capture_shown.blockSignals(True)
-        self._capture_shown.setValue(int(session.setting('capture_shown_s')))
-        self._capture_shown.blockSignals(False)
+        with signals_blocked(self._capture_shown):
+            self._capture_shown.setValue(int(session.setting('capture_shown_s')))
         self._capture_shown_value.setText(str(session.setting('capture_shown_s')))
         self._video_limit.show_text(str(session.setting('video.max_duration_s')))
 

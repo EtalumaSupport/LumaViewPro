@@ -74,8 +74,8 @@ from qt import gestures
 from qt.control_names import name_control
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.illumination_histogram import Histogram
-from qt.panels.illumination_rows import Gesture, ValueRow, signals_blocked
-from qt.panels.rows import DEPTH_TRUNCATION_HINT, advisory
+from qt.panels.illumination_rows import Gesture, ValueRow
+from qt.panels.rows import DEPTH_TRUNCATION_HINT, advisory, signals_blocked
 from qt.style import CHANNEL_BAR_NAME, SECTION_HEADERS, crowded
 
 if TYPE_CHECKING:

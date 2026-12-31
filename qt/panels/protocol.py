@@ -39,7 +39,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QPushButton,
     QTableView,
     QVBoxLayout,
     QWidget,
@@ -56,7 +55,7 @@ from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.protocol_runs import ProtocolRuns
 from qt.panels.protocol_steps import StepTableModel
-from qt.panels.rows import centered, heading
+from qt.panels.rows import centered, heading, push_button
 from qt.widths import TextBox
 
 if TYPE_CHECKING:
@@ -91,13 +90,6 @@ def _label(text: str, tooltip: str, width: int = 75) -> QLabel:
     label.setToolTip(tooltip)
     label.setFixedWidth(width)
     return label
-
-
-def _button(text: str, tip: str, name: str, pressed: Callable[[], None]) -> QPushButton:
-    button = name_control(QPushButton(text), name)
-    button.setToolTip(tip)
-    button.clicked.connect(lambda _checked=False: pressed())
-    return button
 
 
 def _schedule_name(label: str, part: int) -> str:
@@ -160,18 +152,18 @@ class ProtocolPanel(Panel):
             self.labware.hide()
 
         # ---- the file ----
-        self.new_button = _button(
+        self.new_button = push_button(
             'New',
             'Create a New Protocol with the existing current Labware, Objective, and Channels '
             'set to acquire',
             'NEW_PROTOCOL',
             self._new_pressed,
         )
-        self.load_button = _button(
+        self.load_button = push_button(
             'Load', 'Load saved Protocol', 'LOAD_PROTOCOL', self._load_pressed
         )
-        self.save_button = _button('Save', 'Save Protocol', 'SAVE_PROTOCOL', self._save_pressed)
-        self.save_as_button = _button(
+        self.save_button = push_button('Save', 'Save Protocol', 'SAVE_PROTOCOL', self._save_pressed)
+        self.save_as_button = push_button(
             'Save As',
             'Save Protocol with a new filename',
             'SAVE_PROTOCOL_AS',
@@ -276,17 +268,17 @@ class ProtocolPanel(Panel):
                     self.step_focus,
                 )
             )
-        self.delete_button = _button(
+        self.delete_button = push_button(
             'Delete', 'Delete current Step', 'DELETE_STEP', self._delete_pressed
         )
-        self.change_button = _button(
+        self.change_button = push_button(
             'Change',
             'Update settings for current Step including XYZ location,AF,AG/AE,Channel,turret '
             'position, and Step label',
             'MODIFY_STEP',
             self._change_pressed,
         )
-        self.add_button = _button(
+        self.add_button = push_button(
             'Add', 'Add Step after current Step', 'INSERT_STEP', self._add_pressed
         )
         outer.addWidget(_row(self.delete_button, self.change_button, self.add_button))
@@ -298,7 +290,7 @@ class ProtocolPanel(Panel):
         self.tiling.addItems(list(tiling_config.available))
         self.tiling.setCurrentText(tiling_config.default)
         self.tiling.activated.connect(self._tiling_picked)
-        self.apply_tiling_button = _button(
+        self.apply_tiling_button = push_button(
             'Apply', 'Tile the steps not yet tiled', 'APPLY_TILING', self._apply_tiling_pressed
         )
         tiling_row = _row(
@@ -312,7 +304,7 @@ class ProtocolPanel(Panel):
             # No stage to tile with: the row is hidden, as Kivy's, and New makes untiled steps.
             tiling_row.hide()
             self.tiling.setCurrentText('1x1')
-        self.apply_zstack_button = _button(
+        self.apply_zstack_button = push_button(
             'Apply',
             'Create Z-stack around unstacked Steps',
             'APPLY_ZSTACKING',

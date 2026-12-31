@@ -43,7 +43,6 @@ session's controls lock says so, and checks nothing else.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QLocale, QSize, Qt, QTimer
@@ -69,7 +68,7 @@ from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.motion_autofocus import FOCUS_KINDS, FocusButton
 from qt.panels.motion_zstack import ZStack
-from qt.panels.rows import centered, heading, stacked
+from qt.panels.rows import centered, heading, push_button, signals_blocked, stacked
 from qt.style import crowded
 
 if TYPE_CHECKING:
@@ -115,13 +114,6 @@ def _jog_name(axis: str, direction: int, coarse: bool) -> str:
         return f'Z_{size}_{"UP" if direction > 0 else "DOWN"}'
     names = {('X', 1): 'RIGHT', ('X', -1): 'LEFT', ('Y', 1): 'FWD', ('Y', -1): 'BACK'}
     return f'XY_{size}_{names[(axis, direction)]}'
-
-
-def _button(text: str, tooltip: str, name: str, pressed: Callable[[], None]) -> QPushButton:
-    button = name_control(QPushButton(text), name)
-    button.setToolTip(tooltip)
-    button.clicked.connect(lambda _checked=False: pressed())
-    return button
 
 
 class MotionPanel(Panel):
@@ -245,7 +237,7 @@ class MotionPanel(Panel):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(
             centered(
-                _button(
+                push_button(
                     'Home Stage',
                     'Home every axis,\nthen center the stage',
                     'HOME_XY',
@@ -297,13 +289,13 @@ class MotionPanel(Panel):
             column.addWidget(box, 0, Qt.AlignmentFlag.AlignHCenter)
             column.addWidget(
                 stacked(
-                    _button(
+                    push_button(
                         f'Set {axis}',
                         f'Save current {axis} position',
                         f'SET_{axis}_BOOKMARK',
                         lambda a=axis: self._set_bookmark((a,)),
                     ),
-                    _button(
+                    push_button(
                         f'Go to {axis}',
                         f'Return to saved {axis} position',
                         f'GOTO_{axis}_BOOKMARK',
@@ -408,14 +400,14 @@ class MotionPanel(Panel):
         stored.addWidget(centered(self._z_box))
         buttons = QHBoxLayout()
         z_buttons = (
-            _button('Home', 'Lower focus completely', 'HOME_Z', self._home_z),
-            _button(
+            push_button('Home', 'Lower focus completely', 'HOME_Z', self._home_z),
+            push_button(
                 'Set Z',
                 'Store this Z;\none stored Z is shared\nby every channel',
                 'SET_Z_BOOKMARK',
                 lambda: self._set_bookmark(('Z',)),
             ),
-            _button(
+            push_button(
                 'Set All Z',
                 'Store Z-value\nfor all channels',
                 'SET_ALL_BOOKMARKS',
@@ -427,7 +419,7 @@ class MotionPanel(Panel):
             buttons.addWidget(button)
         stored.addLayout(buttons)
         stored.addWidget(
-            _button(
+            push_button(
                 'Go to Set Z',
                 'Go to stored Z-value',
                 'GOTO_Z_BOOKMARK',
@@ -534,9 +526,8 @@ class MotionPanel(Panel):
             and self._z_slider_value is None
             and (request is None or request.done())
         ):
-            blocked = self._z_slider.blockSignals(True)
-            self._z_slider.setValue(round(target * _Z_SLIDER_STEPS_PER_UM))
-            self._z_slider.blockSignals(blocked)
+            with signals_blocked(self._z_slider):
+                self._z_slider.setValue(round(target * _Z_SLIDER_STEPS_PER_UM))
 
     # -- requests ----------------------------------------------------------------
 

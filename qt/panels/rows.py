@@ -1,11 +1,13 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The panels' shared row shapes: a section heading, a framed section under it, a fold, a form whose long rows wrap, a centered row, a stack of buttons, an advisory, and text that wraps anywhere."""
+"""The panels' shared row shapes: a section heading, a framed section under it, a fold, a form whose long rows wrap, a centered row, a push button, a stack of buttons, an advisory, and text that wraps anywhere; and the block on a widget's signals while a panel draws it."""
 
 from __future__ import annotations
 
+import contextlib
 import math
+from collections.abc import Callable, Iterator
 
-from PySide6.QtCore import QSize, QSizeF, Qt
+from PySide6.QtCore import QObject, QSize, QSizeF, Qt
 from PySide6.QtGui import QPalette, QTextOption, QWheelEvent
 from PySide6.QtWidgets import (
     QFormLayout,
@@ -120,6 +122,24 @@ def centered(widget: QWidget) -> QWidget:
     layout.addWidget(widget)
     layout.addStretch(1)
     return row
+
+
+def push_button(text: str, tip: str, name: str, pressed: Callable[[], None]) -> QPushButton:
+    """The push button ``name`` that calls ``pressed`` with no arguments."""
+    button = name_control(QPushButton(text), name)
+    button.setToolTip(tip)
+    button.clicked.connect(lambda _checked=False: pressed())
+    return button
+
+
+@contextlib.contextmanager
+def signals_blocked(widget: QObject) -> Iterator[None]:
+    """Block ``widget``'s signals for a display write, restoring what they were."""
+    was = widget.blockSignals(True)
+    try:
+        yield
+    finally:
+        widget.blockSignals(was)
 
 
 def stacked(*buttons: QPushButton) -> QWidget:

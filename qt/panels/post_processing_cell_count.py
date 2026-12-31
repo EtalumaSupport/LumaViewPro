@@ -60,10 +60,10 @@ from qt.armed_slider import ArmedSlider
 from qt.commit_box import CommitBox
 from qt.control_names import name_control
 from qt.fitted_image import FittedImage, qimage_of
-from qt.panels.rows import centered, stacked
+from qt.panels.rows import centered, push_button, stacked
 from qt.range_slider import RangeSlider
 from qt.panels import Panel, PanelContext
-from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
+from qt.panels.post_processing_work import ask_folder, ask_image, run_build
 from qt.widths import WordsButton
 
 # The channel choice that counts every channel: no channel asked.
@@ -183,7 +183,7 @@ class CellCountPanel(Panel):
         self._source: CellCountImage | None = None
 
         column = QVBoxLayout()
-        self._load_image_button = button(
+        self._load_image_button = push_button(
             'Load Image',
             'Select example image to configure analysis settings',
             'LOAD_CELL_COUNT_IMAGE',
@@ -266,7 +266,7 @@ class CellCountPanel(Panel):
         self._apply_button = name_control(WordsButton(_APPLY, _COUNTING), 'APPLY_METHOD_TO_PREVIEW')
         self._apply_button.setToolTip('Re-analyze image with new settings')
         self._apply_button.clicked.connect(lambda checked=False: self.apply_method_to_preview())
-        self._load_method_button = button(
+        self._load_method_button = push_button(
             'Load Method',
             'Retrieve a saved analysis Method',
             'LOAD_CELL_COUNT_METHOD',
@@ -275,7 +275,7 @@ class CellCountPanel(Panel):
         column.addWidget(
             stacked(
                 self._apply_button,
-                button(
+                push_button(
                     'Save Method As...',
                     'Store analysis settings in a Method file',
                     'SAVE_CELL_COUNT_METHOD_AS',
@@ -295,7 +295,7 @@ class CellCountPanel(Panel):
         column.addWidget(centered(self._channel))
         column.addWidget(
             centered(
-                button(
+                push_button(
                     'Apply Method to Folder',
                     'Analyze all images in a folder according to the current Method',
                     'APPLY_METHOD_TO_FOLDER',

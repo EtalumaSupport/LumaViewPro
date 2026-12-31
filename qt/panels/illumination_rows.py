@@ -16,11 +16,9 @@ mistaken for a person's gesture; the box emits only the person's commit.
 
 from __future__ import annotations
 
-import contextlib
 import enum
-from collections.abc import Iterator
 
-from PySide6.QtCore import QLocale, QObject, Qt, Signal
+from PySide6.QtCore import QLocale, Qt, Signal
 from PySide6.QtGui import QDoubleValidator, QIntValidator
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
@@ -28,6 +26,7 @@ from _lumascope.modules.channel_record import SliderSpan
 from qt.armed_slider import ArmedSlider
 from qt.commit_box import CommitBox, typed_number
 from qt.control_names import name_control
+from qt.panels.rows import signals_blocked
 
 
 # PgUp and PgDn move this many presses, Qt's own ratio of page to step.
@@ -200,13 +199,3 @@ class ValueRow(QWidget):
     def typed_text(self) -> str:
         """The box's text as the person left it."""
         return self._box.text()
-
-
-@contextlib.contextmanager
-def signals_blocked(widget: QObject) -> Iterator[None]:
-    """Block ``widget``'s signals for a display write, restoring what they were."""
-    was = widget.blockSignals(True)
-    try:
-        yield
-    finally:
-        widget.blockSignals(was)
