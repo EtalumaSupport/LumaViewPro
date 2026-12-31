@@ -1,5 +1,5 @@
 """``tools/slow_marks.py`` judges a ``slow`` mark by what deselecting the test
-saves (the marker's text in ``pyproject.toml``): 1 s or more of its own, 5 s
+saves (the marker's text in ``pyproject.toml``): 1 s or more of its own, 45 s
 for a guard, or a module or class fixture that costs as much; ``apply`` writes
 a function's own mark and lists every other for a hand edit."""
 
@@ -64,7 +64,7 @@ def test_a_fixture_is_charged_to_every_test_that_needs_it_and_to_none_that_build
     assert verdicts['test_timed.py::test_long'].fixture is None
 
 
-def test_a_test_is_slow_from_1_s_a_guard_from_5_and_a_marked_one_down_to_half_its_line() -> None:
+def test_a_test_is_slow_from_1_s_a_guard_from_45_and_a_marked_one_down_to_half_its_line() -> None:
     def timed(seconds: float, *declared: str) -> slow_marks._Test:
         phases = {
             'setup': ('passed', 0.0),
@@ -79,10 +79,10 @@ def test_a_test_is_slow_from_1_s_a_guard_from_5_and_a_marked_one_down_to_half_it
             'tests/test_a.py::test_at': timed(1.0),
             'tests/test_a.py::test_marked_over_half': timed(0.6, 'function'),
             'tests/test_a.py::test_marked_under_half': timed(0.4, 'function'),
-            'tests/guards/test_g.py::test_under': timed(4.9),
-            'tests/guards/test_g.py::test_at': timed(5.0),
-            'tests/guards/test_g.py::test_marked_over_half': timed(2.6, 'function'),
-            'tests/guards/test_g.py::test_marked_under_half': timed(2.4, 'function'),
+            'tests/guards/test_g.py::test_under': timed(44.9),
+            'tests/guards/test_g.py::test_at': timed(45.0),
+            'tests/guards/test_g.py::test_marked_over_half': timed(22.6, 'function'),
+            'tests/guards/test_g.py::test_marked_under_half': timed(22.4, 'function'),
         },
         {},
         timed='alone',

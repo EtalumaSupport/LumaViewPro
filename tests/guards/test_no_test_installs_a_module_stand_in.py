@@ -30,8 +30,6 @@ from __future__ import annotations
 
 import ast
 
-import pytest
-
 from tests.ast_seams import Packages, iter_package_modules
 
 # The head of a production module's name: the API's package, and the clients
@@ -134,7 +132,6 @@ def _found_in_tests():
             yield f'{rel_path}:{lineno} {form} {key!r}'
 
 
-@pytest.mark.slow
 def test_no_test_installs_a_stand_in_for_a_production_module():
     found = list(_found_in_tests())
     assert found == [], (

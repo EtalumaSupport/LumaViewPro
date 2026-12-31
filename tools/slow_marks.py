@@ -6,10 +6,11 @@ class fixture that takes 1 s or more to build and tear down (an autouse
 fixture excepted: it is built beside the test whether the test runs or not).
 That is what a run saves by leaving the test out; a fixture's cost charged to
 whichever test happens to build it first is not. For a guard
-(``tests/guards/``) the line is 5 s: the guards find far more of the faults a
-push brings for the time they take. A marked test keeps its mark down to half
-its line, so a test near the line is not marked one night and unmarked the
-next.
+(``tests/guards/``) the line is 45 s: the guards find far more of the faults a
+push brings for the time they take, and the runner that judges them takes
+about four times as long over one as a development machine does. A marked test
+keeps its mark down to half its line, so a test near the line is not marked one
+night and unmarked the next.
 
 The judge is the nightly's runner; a timing from a development machine reads,
 it never decides.
@@ -53,7 +54,7 @@ import pytest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 LINE_S = 1.0
-GUARD_LINE_S = 5.0
+GUARD_LINE_S = 45.0
 # The inner runs' records; set by `measure`, and the plugin records nothing
 # without it.
 RECORDS_ENV = 'LVP_SLOW_MARKS_RECORDS'

@@ -15,8 +15,6 @@ keeps, is not this read.
 
 import ast
 
-import pytest
-
 from tests.ast_seams import parse_module, tracked_files
 
 
@@ -53,7 +51,6 @@ def namespace_reads(tree: ast.Module) -> list[int]:
     return sorted([*by_key, *by_get])
 
 
-@pytest.mark.slow
 def test_no_module_reads_a_class_annotations_out_of_its_namespace():
     offenders = [
         f'{path}:{line}' for path in tracked_files() for line in namespace_reads(parse_module(path))

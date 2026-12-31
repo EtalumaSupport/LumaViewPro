@@ -22,8 +22,6 @@ from __future__ import annotations
 
 import ast
 
-import pytest
-
 from tests.ast_seams import REPO_ROOT, Packages, gui_files, tracked_files
 
 _SCANNED = Packages({'src', 'tools', 'tests'})
@@ -116,7 +114,6 @@ def test_every_spelling_of_a_wall_clock_duration_is_found():
         assert offences(ast.parse(clean)) == [], clean
 
 
-@pytest.mark.slow
 def test_no_duration_or_timeout_reads_the_wall_clock():
     offenders = []
     for path in _scanned_files():
