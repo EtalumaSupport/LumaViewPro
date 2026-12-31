@@ -83,6 +83,8 @@ def _panel(session, live_view):
     window.setCentralWidget(panel)
     # Its boxes are held inside it, as the main window holds them.
     box_window(window)
+    # No box holds the keyboard until a person is in one, as LumaViewPro's window opens.
+    window.setFocus()
     _WINDOWS.append(window)
     return panel, window
 
@@ -192,6 +194,8 @@ def _held_reframes(camera, monkeypatch):
     import threading
 
     real = camera.set_frame_size
+    # A frame no test types: a side the camera already delivers asks for nothing.
+    real(800, 600)
     asked: list[tuple[int, int]] = []
     release = threading.Event()
 
@@ -769,6 +773,75 @@ def test_a_return_in_an_advanced_settings_box_stores_its_value_and_keeps_the_dia
         panel.close_panel()
         session.set_acceleration_limit_pct(acceleration_before)
         session.set_setting('video.max_duration_s', limit_before)
+
+
+def test_esc_in_an_edited_advanced_settings_box_puts_the_stored_value_back_and_stores_nothing(
+    session,
+):
+    """Esc drops what was typed, as in the window's other boxes: the stored value shows again and the dialog stays open."""
+    app, session = session
+    from _lumascope.modules.sequential_io_executor import IOTask
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    acceleration_before = session.acceleration_limit_pct
+    limit_before = session.setting('video.max_duration_s')
+    panel, _window = _panel(session, _LiveViewStandIn())
+    try:
+        panel.open_advanced_settings()
+        dialog = panel._advanced
+        pump_until(app, lambda: dialog._accel_text.text() != '' and dialog.isActiveWindow())
+        for box, typed, before in (
+            (dialog._accel_text, '61', acceleration_before),
+            (dialog._video_limit, '91', limit_before),
+        ):
+            assert before != int(typed)
+            box.setFocus()
+            box.selectAll()
+            QTest.keyClicks(box, typed)
+            QTest.keyClick(box, Qt.Key.Key_Escape)
+            assert dialog.isVisible()
+            assert box.text() == str(before)
+        # A box left edited commits as its dialog closes, on the lane its setting is written on.
+        dialog.close()
+        drain_redraws(app)
+        session.motion_executor.submit(IOTask(action=lambda: None), 'the drain').result(20)
+        assert session.acceleration_limit_pct == acceleration_before
+        assert session.setting('video.max_duration_s') == limit_before
+    finally:
+        panel._advanced.close()
+        panel.close_panel()
+        session.set_acceleration_limit_pct(acceleration_before)
+        session.set_setting('video.max_duration_s', limit_before)
+
+
+def test_return_in_a_frame_box_nobody_typed_in_leaves_the_saved_frame_as_it_was(session):
+    """The box shows the binned side; sent back it would save a region rounded to the binning."""
+    app, session = session
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    camera = session.scope.camera
+    frame_before = camera.frame_size
+    factor = max(session.scope.capabilities.camera_binning_sizes)
+    panel, window = _panel(session, _LiveViewStandIn())
+    window.show()
+    try:
+        camera.set_binning(1)
+        camera.set_frame_size(1010, 1010)
+        camera.set_binning(factor)
+        assert camera.frame_size.width * factor != 1010
+        pump_until(app, lambda: panel._frame_width.text() == str(camera.frame_size.width))
+        panel._frame_width.setFocus()
+        QTest.keyClick(panel._frame_width, Qt.Key.Key_Return)
+        pump_until(app, lambda: not panel._frame_edits.busy)
+        unbinned = camera.frame_at_binning(1)
+        assert (unbinned.width, unbinned.height) == (1010, 1010)
+    finally:
+        panel.close_panel()
+        window.close()
+        camera.set_binning(1)
+        camera.set_frame_size(frame_before.width, frame_before.height)
 
 
 def test_advanced_settings_closed_maximized_opens_again_fitted_to_its_rows(session):

@@ -47,6 +47,7 @@ from _lumascope.modules.exceptions import FirmwareUpdateRecordError
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
+from qt.commit_box import CommitBox
 from qt.control_names import name_control
 from qt.panels import close_row
 from qt.panels.rows import WrappedText
@@ -62,7 +63,6 @@ from qt.panels.settings_controls import (
     show_row,
     slider_ends,
 )
-from qt.widths import TextBox
 
 if TYPE_CHECKING:
     from _lumascope.rest.served import ServedBeside
@@ -488,12 +488,12 @@ class AdvancedSettingsDialog(QDialog):
         )
         self._accel_slider.setRange(*slider_ends(self.session, 'motion.acceleration_max_pct'))
         self._accel_slider.set_by_hand.connect(self._accel_released)
-        self._accel_text = name_control(TextBox(), 'ACCELERATION')
+        self._accel_text = name_control(CommitBox(), 'ACCELERATION')
         self._accel_text.holds_number('100')
         self._accel_text.setValidator(QRegularExpressionValidator(_DIGITS))
         self._accel_text.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self._accel_text.editingFinished.connect(self._accel_typed)
-        self._accel_slider.valueChanged.connect(lambda v: self._accel_text.setText(str(v)))
+        self._accel_text.committed.connect(self._accel_typed)
+        self._accel_slider.valueChanged.connect(lambda v: self._accel_text.put_back(str(v)))
         accel_row.addWidget(self._accel_slider, 1)
         accel_row.addWidget(self._accel_text)
         self._labeled(
@@ -561,11 +561,11 @@ class AdvancedSettingsDialog(QDialog):
             'protocol video steps. Max keeps every frame the camera delivers.',
             self._recording_fps,
         )
-        self._video_limit = name_control(TextBox(), 'VIDEO_MAX_DURATION_S')
+        self._video_limit = name_control(CommitBox(), 'VIDEO_MAX_DURATION_S')
         self._video_limit.holds_number('3600')
         self._video_limit.setValidator(QRegularExpressionValidator(_DIGITS))
         self._video_limit.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self._video_limit.editingFinished.connect(self._video_limit_typed)
+        self._video_limit.committed.connect(self._video_limit_typed)
         self._labeled(
             form,
             'Video time limit (s)',
@@ -667,16 +667,11 @@ class AdvancedSettingsDialog(QDialog):
         gui_logger.slider('ACCELERATION', value)
         self._set_acceleration(value)
 
-    def _accel_typed(self) -> None:
-        # Left without an edit (focus passing through): nothing was asked.
-        if not self._accel_text.isModified():
-            return
-        typed = self._accel_text.text()
+    def _accel_typed(self, typed: str) -> None:
         gui_logger.text_input('ACCELERATION', typed)
-        self._accel_text.setModified(False)
         limit_pct = whole_number_in(typed)
         if limit_pct is None:
-            self.redraw()
+            self._accel_text.put_back(str(self.session.acceleration_limit_pct))
             gui_logger.text_input('ACCELERATION_APPLIED', self._accel_text.text())
             return
         self._set_acceleration(limit_pct)
@@ -715,16 +710,11 @@ class AdvancedSettingsDialog(QDialog):
         gui_logger.slider(record, value)
         self._write(path, value, record)
 
-    def _video_limit_typed(self) -> None:
-        # Left without an edit (focus passing through): nothing was asked.
-        if not self._video_limit.isModified():
-            return
-        typed = self._video_limit.text()
+    def _video_limit_typed(self, typed: str) -> None:
         gui_logger.text_input('VIDEO_MAX_DURATION_S', typed)
-        self._video_limit.setModified(False)
         limit_s = whole_number_in(typed)
         if limit_s is None:
-            self.redraw()
+            self._video_limit.put_back(str(self.session.setting('video.max_duration_s')))
             gui_logger.text_input('VIDEO_MAX_DURATION_S_APPLIED', self._video_limit.text())
             return
         self._write('video.max_duration_s', limit_s, 'VIDEO_MAX_DURATION_S')
@@ -779,8 +769,7 @@ class AdvancedSettingsDialog(QDialog):
         self._accel_slider.blockSignals(True)
         self._accel_slider.setValue(session.acceleration_limit_pct)
         self._accel_slider.blockSignals(False)
-        if not self._accel_text.isModified():
-            self._accel_text.setText(str(session.acceleration_limit_pct))
+        self._accel_text.show_text(str(session.acceleration_limit_pct))
 
         self._fans.show_fitted()
 
@@ -806,8 +795,7 @@ class AdvancedSettingsDialog(QDialog):
         self._capture_shown.setValue(int(session.setting('capture_shown_s')))
         self._capture_shown.blockSignals(False)
         self._capture_shown_value.setText(str(session.setting('capture_shown_s')))
-        if not self._video_limit.isModified():
-            self._video_limit.setText(str(session.setting('video.max_duration_s')))
+        self._video_limit.show_text(str(session.setting('video.max_duration_s')))
 
         for row in STAGE_ROWS:
             show_row(self._rows.widget(row), caps.has_xy_stage)

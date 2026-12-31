@@ -36,7 +36,6 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMainWindow,
     QMenu,
     QPushButton,
@@ -50,6 +49,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.scope_parts import Board
 from qt.armed_slider import ArmedSlider
 from qt.box_layer import BoxLayer
+from qt.commit_box import CommitBox
 from qt.control_names import name_control
 from qt.panels import Panel, PanelContext, show_kept_dialog
 from qt.panels.settings_controls import (
@@ -71,7 +71,6 @@ from qt.panels.rows import (
     wrap_long_rows,
 )
 from qt.panels.settings_support import SupportActions
-from qt.widths import TextBox
 
 if TYPE_CHECKING:
     from lumascope import OpticsChanged, SettingsChanged
@@ -83,9 +82,9 @@ _FRAME_DIGITS = 6
 _DIGITS = rf'\d{{0,{_FRAME_DIGITS}}}'
 
 
-def _frame_box() -> TextBox:
+def _frame_box() -> CommitBox:
     """A frame side's box, as wide as its most digits."""
-    box = TextBox()
+    box = CommitBox()
     box.setValidator(QRegularExpressionValidator(_DIGITS))
     box.setAlignment(Qt.AlignmentFlag.AlignRight)
     box.holds_number('9' * _FRAME_DIGITS)
@@ -233,8 +232,8 @@ class MicroscopeSettingsPanel(Panel):
             (self._frame_height, 'FRAME_HEIGHT', 'height'),
         ):
             name_control(edit, record)
-            edit.editingFinished.connect(
-                lambda e=edit, r=record, a=axis: self._frame_committed(e, r, a)
+            edit.committed.connect(
+                lambda typed, e=edit, r=record, a=axis: self._frame_committed(e, r, a, typed)
             )
         frame_row.addWidget(self._frame_width)
         frame_row.addWidget(QLabel('x'))
@@ -389,21 +388,20 @@ class MicroscopeSettingsPanel(Panel):
 
     # ---- what a person does ----
 
-    def _frame_committed(self, edit: QLineEdit, record: str, axis: str) -> None:
-        # Left without an edit (focus passing through): nothing was asked.
-        if not edit.isModified():
-            return
-        typed = edit.text()
+    def _frame_committed(self, edit: CommitBox, record: str, axis: str, typed: str) -> None:
         gui_logger.text_input(record, typed)
-        # Committed: from here the box shows what the camera answers. The
-        # other box is not read: a side not retyped is the camera's.
-        edit.setModified(False)
+        if not self._frame_edits.busy and typed == self._camera_side(axis):
+            # The side the camera delivers asks for no change. Sent, it would
+            # save the region again rounded to the binning, a smaller one.
+            return
+        # From here the box shows what the camera answers. The other box is
+        # not read: a side not retyped is the camera's.
         side_px = whole_number_in(typed)
         if side_px is None:
             # An empty box is no request: the box goes back to the frame
             # the camera delivers, and the record says so. Its own side
             # only, so an apply running keeps the other box as typed.
-            self._show_camera_side(edit, axis)
+            edit.put_back(self._camera_side(axis))
             gui_logger.text_input(f'{record}_APPLIED', edit.text())
             return
         self._frame_edits.ask(axis, side_px)
@@ -542,13 +540,12 @@ class MicroscopeSettingsPanel(Panel):
         if self._frame_edits.busy:
             return
         for edit, axis in ((self._frame_width, 'width'), (self._frame_height, 'height')):
-            if not edit.isModified():
-                self._show_camera_side(edit, axis)
+            edit.show_text(self._camera_side(axis))
 
-    def _show_camera_side(self, edit: QLineEdit, axis: str) -> None:
-        # One box shows the camera's side as it is now, empty when unknown.
+    def _camera_side(self, axis: str) -> str:
+        """The camera's side as a frame box shows it now, empty when unknown."""
         frame = self.session.scope.camera.frame_size
-        edit.setText('' if frame is None else str(getattr(frame, axis)))
+        return '' if frame is None else str(getattr(frame, axis))
 
     def _show_binning(self) -> None:
         labels = [f'{s}x{s}' for s in self.session.scope.capabilities.camera_binning_sizes]
