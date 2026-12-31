@@ -296,6 +296,41 @@ def test_a_save_question_offers_save_dont_save_and_cancel_and_greys_save_when_it
     app.processEvents()
 
 
+def test_escape_and_enter_cancel_a_save_question_whose_save_is_grey(monkeypatch, window):
+    """Asked as the window closes during a run: a grey button takes no keyboard, so the question opens on Cancel.
+
+    A control behind holds the keyboard as it opens, as a panel's does: left
+    there, every key would go to the window the box holds, and be dropped.
+    """
+    app = QApplication.instance()
+    records = _records(monkeypatch)
+    behind = QLineEdit(window)
+    behind.show()
+    answers: list[str] = []
+    unanswered = []
+    for key in (Qt.Key.Key_Escape, Qt.Key.Key_Return):
+        records.clear()
+        behind.setFocus()
+        box = questions.ask_to_save(
+            window,
+            'Unsaved Changes',
+            'Save them first?',
+            on_save=lambda: answers.append('save'),
+            on_discard=lambda: answers.append('discard'),
+            can_save=False,
+        )
+        app.processEvents()
+        QTest.keyClick(window.windowHandle(), key)
+        # Escape animates its button's click, which lands after a short timer.
+        _pump_until(app, lambda: len(records) == 3)
+        if records[1:] != [('Unsaved Changes', 'CANCEL:Cancel'), ('closed', 'Unsaved Changes')]:
+            unanswered.append((key.name, list(records)))
+            box.reject()
+            app.processEvents()
+    assert unanswered == []
+    assert answers == []
+
+
 def test_a_question_closed_without_a_button_gives_its_cancel_or_later_once(monkeypatch, window):
     """A close with no button pressed (an offer replaced by a newer outcome) answers as Kivy's dismissed popup does.
 

@@ -159,7 +159,10 @@ def _confirm_or_cancel(
     *,
     stays_on_top: bool,
 ) -> QMessageBox:
-    """Ask ``message`` with a button per confirm, each ``(words, role, on_confirm, enabled)``, and a cancel button."""
+    """Ask ``message`` with a button per confirm, each ``(words, role, on_confirm, enabled)``, and a cancel button.
+
+    The first confirm is the default; the cancel is when that confirm is gray.
+    """
     buttons: list[tuple[QAbstractButton, str, Callable[[], None]]] = []
 
     def answered(button: QAbstractButton | None) -> None:
@@ -181,6 +184,10 @@ def _confirm_or_cancel(
         buttons.append((confirm, words, on_confirm))
     cancel = box.addButton(cancel_text, QMessageBox.ButtonRole.RejectRole)
     box.setEscapeButton(cancel)
+    if not confirms[0][3]:
+        # A gray button takes no keyboard: left the default, the keyboard
+        # would stay behind the box, where every key is dropped.
+        box.setDefaultButton(cancel)
     box.show()
     return box
 
