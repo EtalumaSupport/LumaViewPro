@@ -6,8 +6,7 @@ REST server, a script and a probe alike, and it writes the banner, so each
 one's log names its host, build and camera SDKs. The banner describes the
 process, so a second session in it writes no second banner. The build's own
 files are read from the script root, never from the data folder the
-session is built on, which on an installed build has no version.txt, and a
-host without the UI is not made to import Kivy for its version.
+session is built on, which on an installed build has no version.txt.
 
 Run in a subprocess: the suite replaces ``lvp_logger`` with a mock, and the
 real module is the banner's writer.
@@ -41,7 +40,7 @@ _lumascope.lvp_logger.logger.addHandler(handler)
 for _ in range(2):
     session = ScopeSession.create(complete_settings(), installation_path=sys.argv[1], simulate=True)
     session.shutdown()
-print(json.dumps({'lines': lines, 'sdk': camera_sdk_probe(), 'kivy': 'kivy' in sys.modules}))
+print(json.dumps({'lines': lines, 'sdk': camera_sdk_probe()}))
 """
 
 
@@ -72,10 +71,6 @@ def test_two_sessions_in_one_process_log_one_banner_from_the_script_root(tmp_pat
     )
     missing = [sdk for sdk in heard['sdk'] if f'[LVP Main  ] {sdk}' not in lines]
     assert not missing, f'the banner left out camera SDK lines: {missing}'
-    # A host without the UI writes the banner too, and the banner must not
-    # load the UI for it.
-    assert not heard['kivy'], 'writing the banner imported Kivy into a headless process'
-    assert not [line for line in lines if line.startswith('[LVP Main  ] Kivy:')]
 
 
 # Every level is open before the drivers import: a record a level check drops

@@ -2,7 +2,7 @@
 
 Bug shape (pre-fix): the same RotatingFileHandler instances that write the
 shared bundle (lvpmain.log / errors.log) were attached to the root logger AND
-to the LVP loggers AND to `kivy`. A record that
+to the LVP loggers AND to a library's own logger. A record that
 propagated up to root was then written to the bundle a SECOND time through
 root's copy of the same handler. This was masked only by disabling propagation
 in non-debug, so a debug run -- exactly when the bundle matters for diagnosis --
@@ -13,7 +13,7 @@ them by propagation. A LumaViewPro program's start hangs them on root; a
 session's start in an integrator's process hangs them on LumaViewPro's one
 logger root, `LVP`, which still propagates to the integrator's root. In both,
 a warning from `LVP` itself, from a logger under it and (for a program) from
-`kivy` lands once in the main log and once in the errors log.
+a library's own logger lands once in the main log and once in the errors log.
 
 Run in a child per shape: logging is process-wide, and the suite's process
 has started its own, with no files (``tests/conftest.py``).
@@ -34,7 +34,7 @@ _CHILD = """
 import json, logging, sys
 from _lumascope import lvp_logger
 getattr(lvp_logger, sys.argv[1])()
-names = ['LVP.some_module', 'LVP'] + (['kivy'] if sys.argv[1] == 'start_program_logging' else [])
+names = ['LVP.some_module', 'LVP'] + (['a_library'] if sys.argv[1] == 'start_program_logging' else [])
 for name in names:
     logging.getLogger(name).warning(f'once from {name}')
 for handler in (lvp_logger.file_handler, lvp_logger.error_file_handler):

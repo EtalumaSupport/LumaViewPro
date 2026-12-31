@@ -12,10 +12,9 @@ the bundle by propagating to root instead of holding their own copies of the
 handlers). The console handler is added only in debug and only when the
 process has a stderr (a packaged windowed build has none, and a StreamHandler
 over a missing stream raises on emit). It writes to ``sys.__stderr__``, never
-to ``sys.stderr``: Kivy replaces ``sys.stderr`` with a stream that logs each
-line, so a console made after Kivy loaded logged its own output until the
-recursion limit (the walk harness imports Kivy first; with debug on, every
-one of its tests died in a RecursionError).
+to ``sys.stderr``: a library may replace ``sys.stderr`` with a stream that logs
+each line, and a console writing into that logs its own output until the
+recursion limit.
 
 Source-level structural lock: the suite mocks ``lvp_logger`` at import
 (conftest installs a MagicMock), so the real module is asserted on by source

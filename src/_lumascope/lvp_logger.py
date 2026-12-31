@@ -193,9 +193,8 @@ def custom_except_hook(exc_type, exc_value, exc_traceback):
     # The process is stopping: whoever started it from a terminal is told
     # why in the exception's own words, the message the installed build's
     # bootloader dialog shows; the traceback stays in the log. Written to the
-    # stream the program set, so a probe's console record keeps it; under
-    # Kivy, whose stream logs each line, that line is logged once more after
-    # the crash record. A windowed build has no stream.
+    # stream the program set, so a probe's console record keeps it. A
+    # windowed build has no stream.
     if sys.stderr is not None:
         sys.stderr.write(''.join(_traceback.format_exception_only(exc_type, exc_value)))
         sys.stderr.flush()
@@ -300,7 +299,6 @@ protocol_logger = logging.getLogger('LVP.protocol')
 af_logger = logging.getLogger('LVP.autofocus')
 api_logger = logging.getLogger('LVP.api')
 gui_logger = logging.getLogger('LVP.gui_interactions')
-kivy_logger = logging.getLogger('kivy')
 
 
 class _MainLogFloor(logging.Filter):
@@ -355,8 +353,8 @@ def start_program_logging() -> None:
     The GUI, the headless REST server, the tools, the Scripts and the bench
     harnesses own their process, so the bundle's files hang on the root
     logger: a third-party library's and the program's own root records reach
-    the bundle, Kivy's warnings with them, the debug console echoes them, and
-    on Windows the console window is minimized. The program takes
+    the bundle, the debug console echoes them, and on Windows the console
+    window is minimized. The program takes
     LumaViewPro's crash policy with it: an uncaught exception on any thread
     is logged as a crash, an exception raised where Python can only ignore it
     (an object's cleanup) is logged as an error, and a fatal error in native
@@ -606,9 +604,9 @@ def _open_the_files(*, take_root: bool) -> None:
 # root, so a non-debug console would surface all LVP + framework output as
 # terminal noise (the reason the old non-debug path stripped root's stream
 # handlers). It writes to the process's own stderr, never to whatever
-# sys.stderr is at the start: Kivy replaces sys.stderr with a stream that logs
-# each line, so a handler made after Kivy loaded wrote into it and logged its
-# own output until the recursion limit. It is also gated on that stream -- a
+# sys.stderr is at the start: a program or a library may have replaced
+# sys.stderr with a stream that logs each line, and a handler writing into that
+# logs its own output until the recursion limit. It is also gated on that stream -- a
 # packaged windowed build has none, and a StreamHandler over a missing stream
 # raises on emit.
 def _hang_the_bundle_on_root() -> None:
@@ -621,14 +619,6 @@ def _hang_the_bundle_on_root() -> None:
     # the bundle line twice, masked only by disabling propagation in non-debug,
     # which left debug runs -- when the bundle matters most -- double-logged.)
     logger.propagate = True
-
-    # Kivy reaches the bundle by propagating to root (the single handler owner);
-    # its level is Kivy's, set at its import from the environment
-    # (app_environment.KIVY_ENVIRONMENT), so its INFO startup block stays out.
-    # It previously held its own copies of the bundle handlers and set
-    # propagate False to avoid writing the bundle twice through root's copies --
-    # the same shared-handler duplication the LVP loggers carried.
-    kivy_logger.propagate = True
 
     # LVP.* records reach the bundle by propagating through 'LVP' to root
     # (the single handler owner); no per-logger bundle handler is attached here.
@@ -768,8 +758,8 @@ def log_environment_banner(
     place a support bundle gets them.
 
     Logs git hash, the process ID, run time, host/OS, Python interpreter +
-    version, Kivy in the window that runs it, the camera-SDK lines and the driver lines, so a support bundle identifies
-    the exact environment that produced the log. The PID ties the banner to
+    version, the camera-SDK lines and the driver lines, so a support bundle
+    identifies the exact environment that produced the log. The PID ties the banner to
     its process: every process that starts its log files writes to the same
     log, and the CPU profiler finds the build it profiles by it.
 
@@ -894,11 +884,6 @@ def log_environment_banner(
     except Exception as e:
         logger.info(f'[LVP Main  ] OS: unavailable ({e})')
     logger.info(f'[LVP Main  ] Python: {_sys.version.split()[0]} ({_sys.executable})')
-    # The developers' Kivy window alone runs Kivy; its version is read from
-    # the module that window loaded, and no other host has the line.
-    _kivy = _sys.modules.get('kivy')
-    if _kivy is not None:
-        logger.info(f'[LVP Main  ] Kivy: {getattr(_kivy, "__version__", "unknown")}')
 
     # Camera SDKs -- log both the Python binding version AND the
     # underlying SDK runtime. Binding/SDK mismatch has bitten us before.

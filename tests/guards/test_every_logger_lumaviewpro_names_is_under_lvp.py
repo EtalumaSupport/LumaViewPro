@@ -11,17 +11,14 @@ know to capture LumaViewPro's records.
 
 The walk reads every ``getLogger`` call in LumaViewPro's code: ``src``, ``tools``,
 the GUI and the root's ``.py`` files. A name is a string literal or a
-module-level string constant of the same file; root (no argument) and Kivy's
-own ``kivy`` are not LumaViewPro's names and pass by name; any other argument
-is refused, since the walk cannot judge it.
+module-level string constant of the same file; root (no argument) is not
+LumaViewPro's name and passes; any other argument is refused, since the walk
+cannot judge it.
 """
 
 import ast
 
-from tests.ast_seams import REPO_ROOT, Words, gui_files, tracked_files
-
-# Names that are not LumaViewPro's to choose: the framework's own logger.
-_NOT_OURS = Words({'kivy'})
+from tests.ast_seams import REPO_ROOT, gui_files, tracked_files
 
 
 def _sources():
@@ -63,7 +60,7 @@ def _calls(tree):
 
 
 def _is_allowed(name):
-    return name == '' or name in _NOT_OURS or name == 'LVP' or name.startswith('LVP.')
+    return name == '' or name == 'LVP' or name.startswith('LVP.')
 
 
 def test_every_logger_lumaviewpro_names_is_under_lvp():
