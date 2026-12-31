@@ -128,6 +128,7 @@ def test_a_5_0_board_whose_adc_cannot_be_trusted_is_said_so_with_what_it_cannot_
     assert unsaid == []
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_channel_the_board_will_not_measure_says_why_and_the_others_are_measured(tmp_path):
     session = _on_a_5_0_board(tmp_path, **_ONE_MISREAD_ONE_OFF_NOMINAL)
@@ -155,6 +156,7 @@ def _leakage_file(session, tmp_path) -> str:
     return (tmp_path / 'hardware_checks' / 'led_leakage.txt').read_text(encoding='utf-8')
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 @pytest.mark.parametrize(
     ('spec', 'channel_2', 'overall'),
@@ -193,6 +195,7 @@ def test_a_5_0_boards_leakage_check_is_its_own_dark_verdict(tmp_path, spec, chan
         assert text.count('[PASS]') == 7
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_leakage_verdict_the_board_did_not_state_is_the_checks_error(on_5_0, tmp_path):
     on_5_0.scope.simulation.drop_replies('led')
@@ -217,6 +220,7 @@ def _selftest_file(session, folder) -> str:
     return (folder / 'firmware_tests' / 'led_selftest.txt').read_text(encoding='utf-8')
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_boards_selftest_is_written_channel_by_channel(on_5_0, tmp_path):
     text = _selftest_file(on_5_0, tmp_path / 'report')
@@ -226,6 +230,7 @@ def test_a_5_0_boards_selftest_is_written_channel_by_channel(on_5_0, tmp_path):
     assert text.endswith('\nEnded: every channel was reached\n')
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_selftest_that_ended_early_says_why_and_what_it_did_not_test(
     on_5_0, tmp_path, monkeypatch
@@ -253,6 +258,7 @@ def test_a_selftest_that_ended_early_says_why_and_what_it_did_not_test(
     )
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_selftest_the_board_did_not_answer_is_written_in_its_words(on_5_0, tmp_path):
     on_5_0.scope.simulation.drop_replies('led')

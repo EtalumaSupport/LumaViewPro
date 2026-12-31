@@ -81,6 +81,7 @@ def _steady_at(frames: list[tuple[float, float]]) -> int:
     raise AssertionError(f'never steady: {product}')
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(('before_ma', 'after_ma'), [(100.0, 25.0), (25.0, 100.0)])
 def test_a_light_change_is_followed_over_the_frames_a_camera_takes(watched, before_ma, after_ma):
     watched.cam.set_illumination(before_ma)
@@ -180,6 +181,7 @@ def late_host(monkeypatch):
     cam.disconnect()
 
 
+@pytest.mark.slow
 def test_a_late_host_does_not_change_the_loops_path(late_host):
     """Held past a frame's start by less and by more than a whole frame, the
     loop still holds each value it moves through for no more than the two

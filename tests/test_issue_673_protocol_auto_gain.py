@@ -228,6 +228,7 @@ class TestProtocolAutoGainFires:
     Auto_Gain branch, leaving the camera at inherited gain/exposure.
     """
 
+    @pytest.mark.slow
     def test_auto_gain_step_fires_set_auto_gain(self, executor, tmp_path):
         protocol = _build_single_step_ag_protocol(color='BF', auto_gain=True)
 
@@ -283,6 +284,7 @@ class TestProtocolAutoGainFires:
             + '\n'.join(f'  [{i}] {capture.records[i][1]}' for i in range(save_idx, restore_idx))
         )
 
+    @pytest.mark.slow
     def test_led_lit_before_auto_gain_armed(self, executor, tmp_path):
         """The channel LED must be lit BEFORE AG is armed, so hardware AG
         settles against the lit scene rather than a dark frame (the #673 root

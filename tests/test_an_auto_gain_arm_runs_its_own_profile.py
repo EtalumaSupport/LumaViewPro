@@ -122,6 +122,7 @@ def _arms_recorded(camera, monkeypatch):
     return targets
 
 
+@pytest.mark.slow
 def test_a_run_arms_each_step_at_its_own_kinds_target(tmp_path, monkeypatch):
     """One run, a brightfield then a fluorescence auto-gain step: the camera
     is armed at 0.3, then at 0.1, from the block the run was prepared with."""

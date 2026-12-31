@@ -58,6 +58,7 @@ print(json.dumps({'sdk': True, 'connected': True, 'stalled': stalled,
 
 
 # parametrize-justified: each pool is its own process and its own camera
+@pytest.mark.slow
 @pytest.mark.parametrize('pool', [4, 10])
 def test_the_camera_still_delivers_while_the_frame_worker_is_stalled(pool):
     done = subprocess.run(

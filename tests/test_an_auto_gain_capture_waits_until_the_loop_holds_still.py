@@ -14,6 +14,8 @@ Driven on the simulated scope through the camera and imaging members.
 
 import threading
 
+import pytest
+
 from _lumascope.modules.frame_validity import FrameValidity, FrameValiditySource, MetBy
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 from _lumascope.modules.lumascope_api.simulation import FrameChunk
@@ -41,6 +43,7 @@ def _arms_judgment(record):
     return next(j for j in record.judgments if j.change.source == 'auto_gain')
 
 
+@pytest.mark.slow
 def test_a_capture_under_a_held_loop_waits_its_steady_window_not_its_ceiling(sim_scope):
     _arm_where_the_loop_holds(sim_scope)
 
@@ -53,6 +56,7 @@ def test_a_capture_under_a_held_loop_waits_its_steady_window_not_its_ceiling(sim
     assert arm.fields()['steady_after'] == arm.change.credits[-1].seq - arm.change.at_seq
 
 
+@pytest.mark.slow
 def test_a_loop_whose_frames_report_no_exposure_is_waited_to_its_ceiling(sim_scope):
     """A frame that cannot say what the loop held cannot say it held still."""
     sim_scope.simulation.withhold_chunk(FrameChunk.EXPOSURETIME, 1_000)
@@ -65,6 +69,7 @@ def test_a_loop_whose_frames_report_no_exposure_is_waited_to_its_ceiling(sim_sco
     assert 'steady_after' not in arm.fields()
 
 
+@pytest.mark.slow
 def test_the_lock_says_the_loop_held_still(sim_scope):
     """The lock reads how the settle ended once it has turned the loop off.
 

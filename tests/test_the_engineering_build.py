@@ -171,6 +171,7 @@ def _ask_the_build(plugin_folder: pathlib.Path) -> subprocess.CompletedProcess:
     )
 
 
+@pytest.mark.slow
 def test_the_build_asks_lumaviewpro_whether_it_takes_the_plugin(tmp_path):
     taken = _ask_the_build(_plugin_folder(tmp_path / 'taken', 'PLUGIN_API_LEVEL_NEEDED = 1'))
     assert (taken.returncode, taken.stdout.strip()) == (0, '99.0.0'), taken.stderr

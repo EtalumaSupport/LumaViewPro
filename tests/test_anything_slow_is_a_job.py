@@ -416,6 +416,7 @@ def test_a_start_that_outlives_the_clients_wait_is_one_job_its_operation(
     assert [j['id'] for j in client.get('/api/v1/jobs').json()] == [job['id']]
 
 
+@pytest.mark.slow
 def test_a_run_started_past_the_clients_wait_is_stopped_by_the_job_it_answered(
     client, session, monkeypatch
 ):
@@ -787,7 +788,6 @@ def test_a_stop_the_scope_refuses_is_the_stops_answer(tmp_path, monkeypatch):
         session.shutdown()
 
 
-@pytest.mark.slow
 def test_a_call_past_the_live_limit_is_refused_before_it_runs(client, held, monkeypatch):
     monkeypatch.setattr(_lumascope.rest.jobs, 'LIVE_LIMIT', 0)
 

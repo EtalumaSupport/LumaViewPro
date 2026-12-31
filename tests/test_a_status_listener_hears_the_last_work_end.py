@@ -161,6 +161,7 @@ def test_a_plugins_processing_after_a_protocol(session):
     kept.ends_with_none()
 
 
+@pytest.mark.slow
 def test_a_support_report(session, tmp_path, monkeypatch):
     # The report lists the host's serial ports; the suite touches no real one.
     monkeypatch.setattr('serial.tools.list_ports.comports', lambda include_links: [])
@@ -225,6 +226,7 @@ def test_a_still_refused_as_another_change_is_told(session, monkeypatch):
     kept.ends_with_none()
 
 
+@pytest.mark.slow
 def test_the_event_stream_after_a_composite(session):
     with _serving(session) as client, _reading(client) as stream:
         assert stream.until('status')[-1]['data']['live_work']['work'] == []

@@ -346,7 +346,6 @@ def _black_level_waiting(session, count: int) -> None:
     session.scope.camera.set_black_level(4.0)
 
 
-@pytest.mark.slow
 def test_a_wire_client_is_told_a_change_is_not_in_force_while_its_frames_are_owed(client, session):
     """``changes_in_force`` on the wire is the capture's own answer: a
     change is in force once its count of frames has come, so a REST client
@@ -567,7 +566,6 @@ def test_a_number_that_is_not_finite_put_to_a_setting_is_422_and_writes_nothing(
     assert session.scope.camera.gain_db == before
 
 
-@pytest.mark.slow
 def test_a_member_route_takes_no_query_string(client):
     assert client.get('/api/v1/status?verbose=1').status_code == 422
 
@@ -667,6 +665,7 @@ def test_a_body_record_left_without_a_field_its_record_defaults_takes_the_record
     )
 
 
+@pytest.mark.slow
 def test_a_body_record_left_without_a_field_its_record_requires_is_refused(client, session):
     answer = client.post(
         '/api/v1/scope/camera/set_auto_gain',

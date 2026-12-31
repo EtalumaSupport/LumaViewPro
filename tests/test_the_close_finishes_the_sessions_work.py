@@ -365,6 +365,7 @@ def test_a_run_that_passed_its_checks_before_the_close_finished_is_refused_when_
     assert not runner.run_live
 
 
+@pytest.mark.slow
 def test_a_close_waits_for_a_composites_run_ended_handler(tmp_path):
     """The merge has answered, and what its answer set off is still going:
     the close returns once the handler has, not before."""

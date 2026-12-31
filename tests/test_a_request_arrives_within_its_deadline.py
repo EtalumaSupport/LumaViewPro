@@ -166,6 +166,7 @@ def test_a_connection_that_sends_nothing_is_closed_at_the_header_deadline(port):
     assert _until_closed(_connected(port)) == b''
 
 
+@pytest.mark.slow
 def test_headers_sent_a_byte_at_a_time_past_the_deadline_are_closed(port):
     connection = _connected(port)
     _trickled(connection, b'GET /api HTTP/1.1\r\nHost: x\r\n' + b'X-Slow: y\r\n' * 20)
@@ -173,6 +174,7 @@ def test_headers_sent_a_byte_at_a_time_past_the_deadline_are_closed(port):
     assert _until_closed(connection) == b''
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ('head', 'status'),
     [

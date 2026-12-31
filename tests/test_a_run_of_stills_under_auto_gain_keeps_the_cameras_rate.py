@@ -78,6 +78,7 @@ def _wait_for_the_loop(session):
         session.scope.imaging.remove_frame_listener(watch)
 
 
+@pytest.mark.slow
 def test_stills_with_nothing_changed_between_them_wait_for_no_frame(session):
     first = _still(session)
     for _ in range(9):
@@ -87,6 +88,7 @@ def test_stills_with_nothing_changed_between_them_wait_for_no_frame(session):
         assert record.exposure_ms == first.exposure_ms
 
 
+@pytest.mark.slow
 def test_a_light_change_inside_a_run_is_settled_on_before_the_next_still(session):
     _still(session)
     _still(session)
@@ -98,6 +100,7 @@ def test_a_light_change_inside_a_run_is_settled_on_before_the_next_still(session
     assert abs(_off_pct(record, _settled_exposure_ms(session))) < SETTLED_PCT
 
 
+@pytest.mark.slow
 def test_a_gain_written_inside_a_run_is_auto_gains_to_take_back(session):
     first = _still(session)
     session.scope.camera.set_gain_db(6.0)
@@ -108,6 +111,7 @@ def test_a_gain_written_inside_a_run_is_auto_gains_to_take_back(session):
     assert abs(_off_pct(record, first.exposure_ms)) < SETTLED_PCT
 
 
+@pytest.mark.slow
 def test_a_light_the_scope_is_not_told_of_is_followed_during_a_run(session):
     """The lock is renewed with age, so a run never outlives the scene it was locked on."""
     session.scope.illumination.leds_off()
@@ -121,6 +125,7 @@ def test_a_light_the_scope_is_not_told_of_is_followed_during_a_run(session):
     assert abs(_off_pct(followed, locked.exposure_ms / 4)) < 2 * SETTLED_PCT
 
 
+@pytest.mark.slow
 def test_the_loop_is_back_on_after_a_quiet_spell_under_a_held_session_and_nothing_is_told(
     session, center_posts
 ):
@@ -134,6 +139,7 @@ def test_the_loop_is_back_on_after_a_quiet_spell_under_a_held_session_and_nothin
     assert [post.reason for post in center_posts] == []
 
 
+@pytest.mark.slow
 def test_a_still_that_did_not_settle_keeps_no_lock(session):
     """Frames that report no exposure cannot say the loop held still."""
     session.scope.simulation.withhold_chunk(FrameChunk.EXPOSURETIME, 1_000)
@@ -149,6 +155,7 @@ def test_a_still_that_did_not_settle_keeps_no_lock(session):
     assert abs(_off_pct(record, _settled_exposure_ms(session))) < SETTLED_PCT
 
 
+@pytest.mark.slow
 def test_a_camera_state_saved_during_a_run_restores_auto_gain_on(session):
     camera = session.scope.camera
     _still(session)
@@ -160,6 +167,7 @@ def test_a_camera_state_saved_during_a_run_restores_auto_gain_on(session):
     assert camera.auto_gain is CameraAutoMode.CONTINUOUS
 
 
+@pytest.mark.slow
 def test_turning_auto_gain_off_during_a_run_answers_what_the_stills_were_taken_at(session):
     record = _still(session)
 
@@ -169,6 +177,7 @@ def test_turning_auto_gain_off_during_a_run_answers_what_the_stills_were_taken_a
     assert session.scope.camera.lock_auto_gain().state is None
 
 
+@pytest.mark.slow
 def test_a_recording_started_during_a_run_has_auto_gain_running_from_its_first_frame(session):
     _still(session)
     seen = []
@@ -191,6 +200,7 @@ def test_a_recording_started_during_a_run_has_auto_gain_running_from_its_first_f
     assert seen == [CameraAutoMode.CONTINUOUS]
 
 
+@pytest.mark.slow
 def test_the_callers_wait_allows_for_the_settle_a_still_may_owe(session, monkeypatch):
     """The settle is owed only once the still is on the lane, after the wait is sized."""
     imaging = session.scope.imaging

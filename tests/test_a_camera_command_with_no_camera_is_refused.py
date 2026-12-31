@@ -699,6 +699,7 @@ def test_a_camera_removed_as_the_run_takes_the_auto_gain_arm_ends_the_run_camera
     assert _wait(run) == ('failed', 'camera_disconnected')
 
 
+@pytest.mark.slow
 def test_a_camera_removed_as_live_view_re_arms_auto_gain_keeps_the_frame_and_tells_nothing(
     make_session, monkeypatch, center_posts
 ):

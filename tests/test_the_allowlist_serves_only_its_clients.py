@@ -79,7 +79,6 @@ def test_a_client_in_no_entry_is_refused_on_every_route(guarded):
     assert wrong == []
 
 
-@pytest.mark.slow
 def test_a_client_named_or_inside_a_named_network_is_served(guarded):
     for peer in (_ALLOWED, '10.20.4.7'):
         with TestClient(guarded, client=(peer, 50000)) as client:

@@ -116,6 +116,7 @@ class TestTheStillIsHandedBackWithItsRecord:
         assert still == still
         assert still != session.capture_still('BF')
 
+    @pytest.mark.slow
     def test_a_locked_auto_gain_states_where_it_landed(self, session):
         session.set_channel_settings('BF', auto_gain=True)
 

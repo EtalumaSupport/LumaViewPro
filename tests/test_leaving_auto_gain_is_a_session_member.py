@@ -79,6 +79,7 @@ def test_turning_off_stores_what_the_lock_reached(sim_session, light_ma, state):
     }
 
 
+@pytest.mark.slow
 def test_the_stored_values_carry_the_settings_resolution(sim_session):
     sim_session.set_setting('auto_gain.min_gain_db', 2.06)
     sim_session.set_setting('auto_gain.max_gain_db', 2.5)
@@ -236,6 +237,7 @@ def _lock_read(client, layer):
     return answer.json()
 
 
+@pytest.mark.slow
 def test_over_rest_the_lock_a_turning_off_took_is_its_own_read(client):
     """``PUT channel_settings`` answers the channel's record; what the
     camera reached is ``GET channel_auto_gain_lock``, the lock the turning off

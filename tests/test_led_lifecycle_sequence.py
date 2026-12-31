@@ -430,6 +430,7 @@ def _assert_only_lit(sub, *colors):
             )
 
 
+@pytest.mark.slow
 def test_s1_single_channel_keep_off_offs_between_each_step(scope, runner, tmp_path):
     """3 same-color steps, keep_led_between_steps=False: the LED lights once per
     step and goes off at every step boundary -- one on + one off per step, no

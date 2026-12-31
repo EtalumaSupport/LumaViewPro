@@ -102,6 +102,7 @@ def test_an_auto_gain_arm_holds_auto_gain_and_auto_exposure_and_its_lock_holds_b
     assert (camera.auto_gain, camera.auto_exposure) == (CameraAutoMode.OFF, CameraAutoMode.OFF)
 
 
+@pytest.mark.slow
 def test_a_one_shot_is_held_running_until_a_read_finds_it_ended(session):
     camera = session.scope.camera
     session.scope.simulation.light_outside(10.0)

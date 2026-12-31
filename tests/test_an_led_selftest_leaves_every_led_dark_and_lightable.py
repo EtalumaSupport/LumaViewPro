@@ -43,6 +43,7 @@ def on_5_0(tmp_path):
     session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_selftest_states_what_it_found_and_leaves_every_led_dark_and_lightable(on_5_0):
     illumination, diagnostics = on_5_0.scope.illumination, on_5_0.scope.diagnostics
@@ -65,6 +66,7 @@ def test_a_selftest_states_what_it_found_and_leaves_every_led_dark_and_lightable
     assert diagnostics.measure_led_currents_ma()[address].current_ma == pytest.approx(99.8, abs=0.1)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_selftest_the_board_stops_answering_is_ended_with_every_led_dark(on_5_0):
     """The board's answer to the start is lost and it goes on testing, so the

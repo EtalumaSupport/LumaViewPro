@@ -157,6 +157,7 @@ print(json.dumps([peak, frame_bytes]))
 """
 
 
+@pytest.mark.slow
 def test_a_sum_holds_its_total_not_every_frame(tmp_path):
     """A sum adds each frame as it is kept, so the capture's memory does not
     grow with the count: a 30-frame sum peaks near one frame's total and two

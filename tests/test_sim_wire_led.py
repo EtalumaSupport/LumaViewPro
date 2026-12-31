@@ -691,6 +691,7 @@ def test_a_multiline_exchange_ends_when_the_reply_ends():
         board.disconnect()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_motor_boards_multiline_exchange_ends_at_its_marker():
     # The motor board's port waits up to 5 s for a first answer, and that wait

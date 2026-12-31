@@ -40,6 +40,8 @@ import threading
 from unittest.mock import MagicMock
 
 
+import pytest
+
 from tests.disk_fakes import PLENTY_MB, free_space_is
 from tests.settings_fixtures import complete_settings
 from tests.camera_fakes import bare_pylon_camera
@@ -204,6 +206,7 @@ def test_protocol_caller_injects_per_class_cap():
     )
 
 
+@pytest.mark.slow
 def test_a_run_arms_the_camera_at_the_ceiling_the_settings_hold(tmp_path, monkeypatch):
     """A run reads the ceilings from its session's settings at prepare,
     and a fluorescence step with auto-gain arms the camera at that class's

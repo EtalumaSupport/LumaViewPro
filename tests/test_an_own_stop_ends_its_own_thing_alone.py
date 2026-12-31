@@ -154,6 +154,7 @@ def test_a_home_stopped_between_its_moves_after_home_drives_no_further_one(turre
     assert [c for c in sent[stopped[0] :] if c.startswith('TARGET_W')] == []
 
 
+@pytest.mark.slow
 def test_a_turret_change_stopped_while_it_waits_leaves_a_moving_axis_moving(turret_session):
     """Nothing of the change drives, so its stop sends the board no STOP."""
     motion = turret_session.scope.motion

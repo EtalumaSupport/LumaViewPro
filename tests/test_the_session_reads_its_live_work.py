@@ -717,6 +717,7 @@ def test_a_panels_run_with_its_diagnostic_and_autofocus_is_one_line(sim_session)
     assert read.exit_warning.splitlines()[1:] == ['- Running Hello: Go. Exiting stops it.']
 
 
+@pytest.mark.slow
 def test_a_support_report_with_its_diagnostic_is_one_line(sim_session, tmp_path, monkeypatch):
     # The report lists the host's serial ports; the suite touches no real one.
     monkeypatch.setattr('serial.tools.list_ports.comports', lambda include_links: [])

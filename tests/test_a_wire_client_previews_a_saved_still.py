@@ -75,6 +75,7 @@ def test_a_summed_still_previews_as_bright_as_it_is_shown(summed):
     )
 
 
+@pytest.mark.slow
 def test_the_preview_is_no_wider_than_asked_and_half_the_image_by_default(summed):
     session, client, (still,) = summed
     width = image_utils.load_pixels(still.file)[0].shape[1]
@@ -199,6 +200,7 @@ print(json.dumps([list(shown.shape), peak, mosaic.nbytes]))
 """
 
 
+@pytest.mark.slow
 def test_a_mosaic_previews_without_the_server_holding_the_whole_image(tmp_path):
     shape, peak, image = measured_alone(tmp_path, _MOSAIC_PREVIEW_PEAK, str(tmp_path))
 

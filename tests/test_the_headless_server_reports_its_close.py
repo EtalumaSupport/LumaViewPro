@@ -22,6 +22,7 @@ from _lumascope.modules.exceptions import RestServerNotStartedError, ScopeDiscon
 from tests.settings_fixtures import complete_settings, installation_of_its_own
 
 
+@pytest.mark.slow
 def test_a_close_that_failed_is_reported_once_with_its_traceback(
     monkeypatch, caplog, a_host_in_this_process
 ):

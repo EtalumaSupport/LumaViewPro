@@ -108,6 +108,7 @@ def _install(package=None, *, uid=None, backup_to, port='mpy://led'):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_field_board_ends_holding_the_build_and_its_own_files_with_everything_backed_up(
     board, tmp_path
@@ -170,6 +171,7 @@ def test_a_running_5_0_build_is_entered_by_mpremote_and_its_files_read(board):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 @pytest.mark.parametrize(
     'recorded',
@@ -380,6 +382,7 @@ def test_a_unit_folder_whose_unit_file_the_board_could_not_take_is_refused(tmp_p
     assert 'Nothing on the board was changed' in str(told.value)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_bare_motor_board_ends_holding_the_build_and_the_unit_file_alone(board, tmp_path):
     """The unit's folder is a backup's: of its code, markers, other unit

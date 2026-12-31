@@ -400,11 +400,13 @@ class TestSingleScanBasicImage:
 class TestSingleScanAutoGain:
     """Test 2: Single scan with auto-gain enabled."""
 
+    @pytest.mark.slow
     def test_completes_with_auto_gain(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(color='BF', auto_gain=True)
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
+    @pytest.mark.slow
     def test_enables_then_disables_auto_gain(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(color='BF', auto_gain=True)
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
@@ -413,6 +415,7 @@ class TestSingleScanAutoGain:
         # from the initial value by the auto-gain convergence logic
         assert scope._camera_driver.get_gain() > 0
 
+    @pytest.mark.slow
     def test_does_not_set_manual_gain_when_auto(self, executor, scope, tmp_path):
         """When auto_gain=True, manual set_gain_db should NOT be called in _scan_iterate."""
         protocol = _make_single_step_protocol(color='BF', auto_gain=True, gain=5.0)
@@ -609,6 +612,7 @@ class TestAutofocusFailureDoesNotHaltProtocol:
 class TestSingleScanAutoGainAndAutoFocus:
     """Test 4: Single scan with both auto-gain and auto-focus."""
 
+    @pytest.mark.slow
     def test_completes_with_both_auto_features(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(color='BF', auto_gain=True, auto_focus=True)
 
@@ -1422,6 +1426,7 @@ class TestFullProtocolMultiScanMultiChannel:
 class TestAutoGainWithTiling:
     """Auto-gain across a tile grid."""
 
+    @pytest.mark.slow
     def test_1x3_tiles_with_auto_gain(self, executor, scope, tmp_path):
         steps = _make_tile_grid_steps(rows=1, cols=3, auto_gain=True)
         protocol = _make_multi_step_protocol(steps)
@@ -2068,6 +2073,7 @@ class TestCameraStateRestoration:
         assert scope.camera.read_gain_db() == pytest.approx(original_gain, abs=0.1)
         assert scope.camera.read_exposure_ms() == pytest.approx(original_exposure, abs=0.1)
 
+    @pytest.mark.slow
     def test_gain_restored_with_auto_gain(self, executor, scope, tmp_path):
         """Even with auto_gain enabled, original gain is restored after cleanup."""
         scope.camera.set_gain_db(5.0)

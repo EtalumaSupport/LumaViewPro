@@ -43,6 +43,7 @@ def test_the_clock_is_mapped_before_the_frame_the_capture_returns(sim_scope):
     assert record.clock_mapping.host_ns < arrived_ns
 
 
+@pytest.mark.slow
 def test_a_latch_failing_on_a_later_cycle_leaves_the_arm_re_armed(sim_scope, monkeypatch):
     """A standing auto-gain arm is locked on the first cycle, which then runs
     again; a latch failing at the top of that cycle fails the capture with

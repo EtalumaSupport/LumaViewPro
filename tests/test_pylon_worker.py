@@ -396,7 +396,6 @@ class TestRunLoop(unittest.TestCase):
 
 
 class TestStopReleasesWhatIsPending(unittest.TestCase):
-    @pytest.mark.slow
     def test_stop_releases_every_pending_item(self):
         """Stop must release whatever Stage A enqueued before SDK teardown.
 
@@ -433,7 +432,6 @@ class TestGrabResultRelease(unittest.TestCase):
     Python side.
     """
 
-    @pytest.mark.slow
     def test_processed_grabresult_is_dereferenced(self):
         worker, _, _base = _make_worker()
 
@@ -640,7 +638,6 @@ def test_frames_the_worker_cannot_read_are_counted_not_logged_each(caplog):
     assert lines[1].endswith('(RuntimeException x100)'), lines[1]
 
 
-@pytest.mark.slow
 def test_a_defect_met_on_every_frame_is_one_traceback_and_a_count(caplog):
     worker, _, base = _make_worker(queue_depth=500)
     base._store_frame.side_effect = ValueError('no such row')

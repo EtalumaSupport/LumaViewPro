@@ -58,6 +58,7 @@ def _status(cls: type, reason: str) -> str:
     return str(problems._CAUSE_STATUS[cls.causes[reason]])
 
 
+@pytest.mark.slow
 def test_each_reason_an_entry_quotes_is_described_under_the_status_it_answers(described):
     refusals = _refusals(described, '/api/v1/scope/motion/start_move_xy_by')
 
@@ -73,6 +74,7 @@ def test_each_reason_an_entry_quotes_is_described_under_the_status_it_answers(de
     assert set(refusals['500']['MoveFaultError']) == set(MoveFaultError.causes)
 
 
+@pytest.mark.slow
 def test_a_well_move_names_the_stop_it_could_not_send(described):
     """A move to a well drives X and Y as one request, as ``start_move_xy`` does, so a Y
     that fails after X was driven stops X, and a STOP the board does not take is raised."""
@@ -81,6 +83,7 @@ def test_a_well_move_names_the_stop_it_could_not_send(described):
     assert 'MotorStopFailedError' in refusals['500']
 
 
+@pytest.mark.slow
 def test_a_step_move_names_every_fault_of_the_turret_move_it_waits_on(described):
     """Going to a step turns the turret to the step's slot and waits for it, so any way that
     move fails reaches the call, not only a command the board did not take."""
@@ -89,6 +92,7 @@ def test_a_step_move_names_every_fault_of_the_turret_move_it_waits_on(described)
     assert set(refusals['500']['MoveFaultError']) == set(MoveFaultError.causes)
 
 
+@pytest.mark.slow
 def test_a_bench_read_has_no_route(described):
     """The limit switches are read on the bench, not by a client: a home holds the read for minutes."""
     assert not [p for p in described['paths'] if 'read_limit_switches' in p]
@@ -108,6 +112,7 @@ def test_an_entry_that_quotes_no_reason_is_described_with_every_reason_of_its_cl
     assert said == {r: _status(ProtocolRunRefusedError, r) for r in ProtocolRunRefusedError.causes}
 
 
+@pytest.mark.slow
 def test_a_run_start_is_described_with_what_a_run_can_be_refused_for(described):
     """Not every reason of the class: a third of them belong to building or editing a protocol."""
     refusals = _refusals(described, '/api/v1/protocol_runner/start_single_scan')
@@ -116,6 +121,7 @@ def test_a_run_start_is_described_with_what_a_run_can_be_refused_for(described):
     assert said == set(RUN_REFUSAL_REASONS)
 
 
+@pytest.mark.slow
 def test_a_read_that_enters_a_lane_names_the_lanes_refusals_and_no_other(described):
     """``read_camera_temperatures_degc`` reads through the CAMERA lane, admitted whatever holds
     the scope; its route names the lane's answers and no holder's refusal."""
@@ -130,6 +136,7 @@ def test_a_read_that_enters_a_lane_names_the_lanes_refusals_and_no_other(describ
     assert not said & {'scope_held', 'activity_ended'}, said
 
 
+@pytest.mark.slow
 def test_a_guarded_write_names_the_held_and_the_closed_session_beside_its_own_refusals(described):
     refusals = _refusals(described, '/api/v1/delete_step')
 
@@ -140,6 +147,7 @@ def test_a_guarded_write_names_the_held_and_the_closed_session_beside_its_own_re
     }
 
 
+@pytest.mark.slow
 def test_the_remedy_door_is_the_one_route_to_a_remedy_and_names_the_held_session(described):
     """Each remedy is a guarded write reached only through ``apply_remedy``, so its
     route says a held control session refuses it, and no remedy has a route of its own."""
@@ -150,6 +158,7 @@ def test_the_remedy_door_is_the_one_route_to_a_remedy_and_names_the_held_session
     assert remedy_routes.isdisjoint(described['paths'])
 
 
+@pytest.mark.slow
 def test_a_stage_position_is_read_over_the_wire_through_axis_positions_alone(described):
     """``axis_positions`` is the position read a client has; the board's own read,
     ``read_actual_position``, is the bench's and has no route."""
@@ -157,6 +166,7 @@ def test_a_stage_position_is_read_over_the_wire_through_axis_positions_alone(des
     assert '/api/v1/scope/motion/read_actual_position' not in described['paths']
 
 
+@pytest.mark.slow
 def test_a_protocol_is_sized_over_the_wire_through_the_session_alone(described):
     """``protocol_size_advisory`` sizes a protocol with the session's run settings;
     the protocol's own two estimates take those settings as arguments and have no route."""
@@ -168,6 +178,7 @@ def test_a_protocol_is_sized_over_the_wire_through_the_session_alone(described):
     assert protocol_routes.isdisjoint(described['paths'])
 
 
+@pytest.mark.slow
 def test_a_build_names_the_held_session_and_no_lane_door(described):
     """A build writes a caller's files, so a session another client holds refuses it at
     its entry; the post-processing lane asks no claim, so no lane's refusal is named."""
@@ -178,6 +189,7 @@ def test_a_build_names_the_held_session_and_no_lane_door(described):
     assert 'HardwareCommandRefusedError' not in named, named
 
 
+@pytest.mark.slow
 def test_the_ranges_stay_for_what_no_section_declares(described):
     responses = described['paths']['/api/v1/scope/motion/start_move_xy_by']['post']['responses']
 
@@ -198,6 +210,7 @@ def test_a_server_refusal_is_described_under_the_status_the_server_answers():
     }
 
 
+@pytest.mark.slow
 def test_no_route_describes_a_blocking_call_refusal(described):
     """A REST call runs its member on a thread of its own, where no blocking call is refused, so no route answers one.
 
@@ -218,6 +231,7 @@ def test_no_route_describes_a_blocking_call_refusal(described):
     assert in_process[422]['x-outcomes'] == {'BlockingCallRefusedError': ['wait_on_ui_thread']}
 
 
+@pytest.mark.slow
 def test_no_route_describes_an_argument_that_is_not_a_number(described):
     """The server refuses a number that is not finite before any member
     (``invalid_request``), so no route answers ``not_a_number``.
@@ -243,7 +257,6 @@ def test_no_route_describes_an_argument_that_is_not_a_number(described):
     }
 
 
-@pytest.mark.slow
 def test_two_outcome_classes_of_one_name_fail_the_build():
     """A ``Raises:`` entry names its class by name, so a second class of that name is refused."""
 

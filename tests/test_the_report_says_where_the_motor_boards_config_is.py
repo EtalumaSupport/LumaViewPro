@@ -91,6 +91,7 @@ def _the_line(words: str, log, mark: str) -> str:
     return found
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_field_units_whole_config_is_on_the_line_the_report_names(
     bringup_log, bring_up, tmp_path
@@ -105,6 +106,7 @@ def test_a_field_units_whole_config_is_on_the_line_the_report_names(
     assert ast.literal_eval(ast.literal_eval(logged_reply)) == unit
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_units_file_and_its_travel_are_on_the_lines_the_report_names(
     bringup_log, bring_up, tmp_path

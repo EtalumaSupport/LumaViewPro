@@ -68,6 +68,7 @@ def _once_the_loop_is_locked(scope, act):
     return acted
 
 
+@pytest.mark.slow
 def test_a_still_straight_after_a_light_change_is_exposed_for_the_new_light(scope):
     for current_ma in (DIM_MA, BRIGHT_MA):
         scope.illumination.led_on('BF', current_ma)
@@ -76,6 +77,7 @@ def test_a_still_straight_after_a_light_change_is_exposed_for_the_new_light(scop
         assert abs(_off_settled_pct(scope, record)) < SETTLED_PCT
 
 
+@pytest.mark.slow
 def test_a_still_straight_after_a_stage_move_is_exposed_for_the_field_it_arrives_at(sim_scope):
     """The new field is brighter: the light the sample gives changes with the
     move, and the scope records the move alone."""
@@ -92,6 +94,7 @@ def test_a_still_straight_after_a_stage_move_is_exposed_for_the_field_it_arrives
     assert abs(_off_settled_pct(sim_scope, record)) < SETTLED_PCT
 
 
+@pytest.mark.slow
 def test_a_light_change_after_the_lock_is_settled_on_before_the_picture(scope):
     changed = _once_the_loop_is_locked(scope, lambda: scope.illumination.led_on('BF', DIM_MA))
 
@@ -102,6 +105,7 @@ def test_a_light_change_after_the_lock_is_settled_on_before_the_picture(scope):
     assert abs(_off_settled_pct(scope, record)) < SETTLED_PCT
 
 
+@pytest.mark.slow
 def test_changes_that_keep_coming_end_in_a_still_that_says_it_had_not_settled(scope):
     stop = threading.Event()
 
@@ -122,6 +126,7 @@ def test_changes_that_keep_coming_end_in_a_still_that_says_it_had_not_settled(sc
     assert record.auto_gain_convergence is AutoGainConvergence.NOT_SETTLED
 
 
+@pytest.mark.slow
 def test_a_loop_never_seen_to_hold_still_is_kept_marked_and_told_once(scope, center_posts):
     """Frames that report no exposure cannot say the loop held still."""
     scope.simulation.withhold_chunk(FrameChunk.EXPOSURETIME, 1_000)

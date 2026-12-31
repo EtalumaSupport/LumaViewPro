@@ -25,6 +25,7 @@ check_rest_server = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check_rest_server)
 
 
+@pytest.mark.slow
 def test_a_server_that_answers_passes_and_the_shipped_data_is_left_as_it_was(tmp_path, monkeypatch):
     folder = linked_checkout(tmp_path)
     # Its logs go beside the folder it is started from.
@@ -56,6 +57,7 @@ def test_a_server_that_ends_is_refused_with_what_it_printed(shipped_data):
         check_rest_server.answered_version(broken, shipped_data)
 
 
+@pytest.mark.slow
 def test_a_server_that_never_serves_is_refused_and_stopped(shipped_data, tmp_path):
     ticks = tmp_path / 'ticks'
     # a stand-in by design: a server that starts and hangs.

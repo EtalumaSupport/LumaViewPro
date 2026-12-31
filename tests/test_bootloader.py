@@ -448,6 +448,7 @@ def test_a_copy_that_fails_as_the_drive_leaves_is_judged_by_its_ending(
     assert port == 'scripted://motor'
 
 
+@pytest.mark.slow
 def test_a_copy_that_fails_on_a_drive_that_stays_says_how_the_copy_failed(
     mounts, unreachable_drive, tmp_path
 ):
@@ -618,6 +619,7 @@ def _made_from_the_field_file() -> bytes:
     return unit_file_bytes(migrated(FIELD_UNIT).unit)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_field_motor_board_ends_on_the_build_with_its_unit_file_and_its_own_files(unit, tmp_path):
     """The caller is told the board's chip id and where its files are before
@@ -644,6 +646,7 @@ def test_a_field_motor_board_ends_on_the_build_with_its_unit_file_and_its_own_fi
     assert (backup / 'motorconfig2.json').read_bytes() == _made_from_the_field_file()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_board_on_the_builds_micropython_is_installed_on_with_no_bootloader(unit, tmp_path):
     """Its old firmware here answers nothing, so an update that had to end
@@ -658,6 +661,7 @@ def test_a_board_on_the_builds_micropython_is_installed_on_with_no_bootloader(un
     assert unit.holds()['motorconfig2.json'] == _made_from_the_field_file()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_an_oems_lock_refuses_what_it_names_and_leaves_the_board_as_it_was(unit, tmp_path):
     """``Main`` locks the firmware, ``uf2`` the MicroPython: a board that
@@ -688,6 +692,7 @@ def test_an_oems_lock_refuses_what_it_names_and_leaves_the_board_as_it_was(unit,
     assert unit.holds()['motorconfig2.json'] == _UNIT_FILE
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_boards_own_unit_file_is_the_one_it_holds_else_made_from_its_field_one(unit, tmp_path):
     """A board with neither, or with none a unit can be read from, is
@@ -716,6 +721,7 @@ def test_the_boards_own_unit_file_is_the_one_it_holds_else_made_from_its_field_o
     assert unit.holds()['motorconfig2.json'] == _UNIT_FILE
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_board_found_in_its_bootloader_has_its_files_kept_once_it_can_be_read(unit, tmp_path):
     """Its drive states neither its chip id nor its files, so the caller is
@@ -740,6 +746,7 @@ def test_a_board_found_in_its_bootloader_has_its_files_kept_once_it_can_be_read(
     assert unit.holds()['motorconfig2.json'] == _made_from_the_field_file()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_cut_update_is_finished_with_what_it_kept_wherever_the_cut_left_the_board(unit, tmp_path):
     """The cut left the board's own files gone, so only the kept unit file
@@ -809,6 +816,7 @@ def test_a_finish_that_cannot_reach_its_board_says_where_the_first_try_kept_its_
     ]
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_what_is_kept_is_on_this_computers_drive_before_the_board_changes(
     unit, monkeypatch, tmp_path
@@ -837,6 +845,7 @@ def test_what_is_kept_is_on_this_computers_drive_before_the_board_changes(
     assert kept == dict.fromkeys([*before, 'MANIFEST.json', 'motorconfig2.json'], True)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_another_board_after_the_copy_gets_no_file(unit, tmp_path):
     """A drive states no chip id, so the image may have gone to another
@@ -852,6 +861,7 @@ def test_another_board_after_the_copy_gets_no_file(unit, tmp_path):
     assert unit.holds() == before
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_board_named_by_its_chip_id_is_updated_beside_another(unit, file_ports, tmp_path):
     file_ports['other'] = ScriptedBoard()

@@ -180,6 +180,7 @@ def _hold_the_interpreter(seconds: float) -> None:
         ctypes.PyDLL(None).usleep(int(seconds * 1_000_000))
 
 
+@pytest.mark.slow
 def test_a_call_that_holds_the_interpreter_is_said_by_the_heartbeat_on_its_own_timer(
     sim_session, caplog
 ):

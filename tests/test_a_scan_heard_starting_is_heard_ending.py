@@ -13,6 +13,8 @@ a scan is cut.
 import contextlib
 import threading
 
+import pytest
+
 from _lumascope.modules import common_utils
 from _lumascope.modules.protocol_step_runner import ProtocolStepRunner
 from _lumascope.modules.run_events import RunEvents
@@ -164,6 +166,7 @@ def _what_a_cut_scan_tells(session, patched, folder, before, once_started, at_st
     return heard, outcome
 
 
+@pytest.mark.slow
 def test_every_way_a_scan_is_cut_tells_its_end_before_the_runs(tmp_path, monkeypatch):
     wrong = {}
     for number, (cut, model, before, once_started, at_step_2, reason) in enumerate(_ENDINGS):

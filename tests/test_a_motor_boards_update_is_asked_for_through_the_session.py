@@ -126,6 +126,7 @@ def _unfinished(root, **over):
     )
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_an_update_asked_for_is_installed_at_the_next_start(board, root):
     with _session(root) as session:
@@ -282,6 +283,7 @@ def test_a_record_that_cannot_be_read_is_withdrawn_and_told_since_its_board_may_
         assert session.firmware_offer(Board.MOTOR).waiting is None
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_simulated_scope_is_offered_its_own_board_and_never_this_computers(
     root, mounts, tmp_path, monkeypatch
@@ -313,6 +315,7 @@ def test_a_simulated_scope_is_offered_its_own_board_and_never_this_computers(
         assert _refused(session) == 'no_package'
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_over_rest_the_motor_board_is_offered_asked_for_and_withdrawn_by_name(root):
     settings = {

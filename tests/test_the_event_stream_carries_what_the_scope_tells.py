@@ -625,6 +625,7 @@ def test_a_reconnect_past_what_is_held_is_sent_reset_then_status(session, monkey
     assert second['id'] == first['id']
 
 
+@pytest.mark.slow
 def test_a_reconnect_from_an_id_that_is_no_whole_number_is_sent_reset_then_status(client):
     # '\xb2' arrives as U+00B2, a superscript two, a digit to str.isdigit that int will not read,
     # and 5000 nines pass isdigit and are past int's digit cap: each ended
@@ -720,6 +721,7 @@ def test_every_jobs_end_is_an_event_with_the_job(client, session, monkeypatch):
     assert ended[held['id']]['member'] == 'scope/illumination/leds_off'
 
 
+@pytest.mark.slow
 def test_a_stream_resumed_from_closing_is_sent_closing_and_nothing_after(session, monkeypatch):
     """A job that ends after ``closing`` sends nothing a reader could be sent."""
     release = threading.Event()

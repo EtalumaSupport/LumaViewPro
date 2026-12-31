@@ -201,6 +201,7 @@ def test_a_5_0_board_no_driver_takes_is_the_fallbacks_detail():
     )
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_board_in_another_language_version_falls_back_as_a_firmware_mismatch(monkeypatch):
     """A working 5.0 board of either kind whose language version LumaViewPro

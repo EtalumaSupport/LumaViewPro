@@ -118,6 +118,7 @@ def _reasons(heard):
     return [n.reason for n in heard if n.category == 'Firmware']
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_waiting_request_updates_the_board_once_and_its_record_goes(board, root, heard):
     before = board.holds()
@@ -173,6 +174,7 @@ def test_a_cut_update_says_how_far_it_came_and_no_start_goes_on_with_it(
     assert (copying.backup / 'motorconfig2.json').is_file()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_cut_update_asked_for_again_is_finished_with_what_its_first_try_kept(
     board, root, heard, monkeypatch
@@ -202,6 +204,7 @@ def test_a_cut_update_asked_for_again_is_finished_with_what_its_first_try_kept(
     assert _record(root) is None
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_failure_keeps_the_record_only_once_the_board_was_changed(
     board, root, heard, monkeypatch
@@ -276,6 +279,7 @@ def test_a_change_that_cannot_be_recorded_is_never_made(board, root, heard, monk
     assert _record(root) is None
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_an_led_and_a_motor_request_are_each_installed_and_each_outcome_held(board, root, heard):
     _record(root, ASKED)
@@ -294,6 +298,7 @@ def test_an_led_and_a_motor_request_are_each_installed_and_each_outcome_held(boa
     }
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_one_start_installs_the_led_boards_update_and_the_motor_boards(
     board, root, heard, file_ports, monkeypatch, tmp_path

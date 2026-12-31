@@ -20,11 +20,14 @@ from __future__ import annotations
 import ast
 import threading
 
+import pytest
+
 from tests import ast_seams
 
 STEP_RUNNER = 'src/_lumascope/modules/protocol_step_runner.py'
 
 
+@pytest.mark.slow
 def test_an_auto_gain_step_arms_captures_and_disarms_inside_its_run(tmp_path):
     from _lumascope.modules.run_events import RunEvents
     from _lumascope.modules.scope_session import ScopeSession

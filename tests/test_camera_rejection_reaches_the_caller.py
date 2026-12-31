@@ -309,6 +309,7 @@ class TestAWriteTheCameraDidNotAnswer:
 
 
 class TestTheCallersThatGoOn:
+    @pytest.mark.slow
     def test_a_capture_whose_lock_write_back_raises_returns_its_frame(
         self, sim_scope, center_posts
     ):
@@ -377,6 +378,7 @@ def test_every_setter_raises_a_refusal_as_rejected(sim_scope):
 
 
 class TestTheRestTheApiCarriesOnFrom:
+    @pytest.mark.slow
     def test_a_capture_whose_disarm_and_re_arm_are_refused_returns_its_frame(
         self, sim_scope, center_posts
     ):

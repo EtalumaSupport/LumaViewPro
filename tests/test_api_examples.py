@@ -499,6 +499,7 @@ def test_still_as_array_takes_a_lit_unsaturated_still_at_the_cameras_depth():
     assert 0 < still.image.max() < _full_scale(still.significant_bits)
 
 
+@pytest.mark.slow
 def test_still_as_array_over_rest_downloads_the_record_and_pixels_the_headers_describe(served):
     """The twin keeps the answer whole: its record, then exactly the pixels its headers shape."""
     import numpy as np
@@ -583,6 +584,7 @@ def test_control_session_acts_in_it_and_refuses_outside_it_and_after_it():
     assert (held.reason, ended.reason) == ('control_session_held', 'control_session_ended')
 
 
+@pytest.mark.slow
 def test_control_session_over_rest_acts_in_it_and_refuses_outside_it_and_after_it(served):
     client, _ = served('control_session')
     assert _jobs_of(client, 'start_move_z') == []
