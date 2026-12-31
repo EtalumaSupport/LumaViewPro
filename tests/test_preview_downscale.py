@@ -18,7 +18,6 @@ from _lumascope.modules.exceptions import FrameDepthError
 from _lumascope.modules.image_utils import (
     decimate_for_preview,
     preview_jpeg,
-    scaled_preview_target,
 )
 
 
@@ -145,57 +144,6 @@ class TestDecimateForPreview:
         img = np.full((1900, 1900), 137, dtype=np.uint8)
         out = decimate_for_preview(img, (600, 600))
         assert np.all(out == 137)
-
-
-class TestScaledPreviewTarget:
-    def test_none_base_returns_none(self):
-        assert scaled_preview_target(None, 2.5) is None
-
-    def test_scale_one_is_widget_box(self):
-        assert scaled_preview_target((700, 700), 1.0) == (700, 700)
-
-    def test_zoom_in_scales_up(self):
-        assert scaled_preview_target((700, 600), 2.0) == (1400, 1200)
-
-    def test_zoom_out_clamped_to_box(self):
-        # A zoomed-out view is already small on screen; never over-shrink it.
-        assert scaled_preview_target((700, 700), 0.5) == (700, 700)
-
-    def test_bad_scale_falls_back_to_one(self):
-        assert scaled_preview_target((700, 700), None) == (700, 700)
-        assert scaled_preview_target((700, 700), 0.0) == (700, 700)
-
-
-class TestZoomPreservesFullResolution:
-    """The load-bearing property: at 1:1 zoom (Scatter scale = sensor/widget),
-    the target reaches sensor size and decimation collapses to identity, so the
-    1:1 button shows true full-resolution pixels -- not a downscaled blur."""
-
-    def test_one_to_one_zoom_yields_full_resolution(self):
-        sensor = 1900
-        widget = 700
-        img = np.zeros((sensor, sensor), dtype=np.uint8)
-        # one2one_image sets scale = max(sensor/widget) on the enclosing Scatter.
-        scale = sensor / widget
-        target = scaled_preview_target((widget, widget), scale)
-        out = decimate_for_preview(img, target)
-        assert out is img  # identity -> full-resolution blit
-
-    def test_one_to_one_full_resolution_survives_float_floor(self):
-        # widget*sensor/widget lands a sub-LSB below sensor for ~6% of pairs;
-        # scaled_preview_target rounds so the 1:1 view stays exactly full-res
-        # instead of doing a pointless 1-pixel contain-fit shrink.
-        for widget, sensor in ((850, 975), (218, 4064), (1447, 1470)):
-            img = np.zeros((sensor, sensor), dtype=np.uint8)
-            target = scaled_preview_target((widget, widget), sensor / widget)
-            assert decimate_for_preview(img, target) is img
-
-    def test_default_fit_view_downscales(self):
-        # Default (scale 1.0, fit-to-window) is where the FPS win must apply.
-        img = np.zeros((1900, 1900), dtype=np.uint8)
-        target = scaled_preview_target((700, 700), 1.0)  # (700, 700)
-        out = decimate_for_preview(img, target)
-        assert out.shape == (700, 700)
 
 
 class TestPreviewJpeg:

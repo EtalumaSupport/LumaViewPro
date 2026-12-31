@@ -2387,7 +2387,6 @@ class ImagingAPI:
     def buffered_image(
         self,
         force_to_8bit: bool = True,
-        out_8bit: np.ndarray | None = None,
         unless_seq: int | None = None,
         stride: int = 1,
     ) -> tuple:
@@ -2397,22 +2396,12 @@ class ImagingAPI:
           - grab(): 0 copies (returns the read-only stored frame)
           - add_scale_bar(): 1 copy when the bar is drawn (the stored frame
             is shared with every other consumer and is never written)
-          - convert_to_8bit(): 1 copy (LUT indexing creates new array),
-            or 0 fresh allocations when the caller supplies out_8bit.
+          - convert_to_8bit(): 1 copy (LUT indexing creates new array)
           - Total without the bar: 0 copies (8-bit) or 1 copy (12-bit with
             force_to_8bit); the bar adds 1
-          The caller adds 1 more copy via tobytes() for GPU blit.
 
         Args:
             force_to_8bit: Convert 12-bit images to 8-bit output.
-            out_8bit: Optional caller-owned (H, W) uint8 buffer reused as the
-                12->8 LUT destination, avoiding a fresh per-frame allocation
-                on the 30 fps preview path. Each caller must supply its OWN
-                buffer (the preview thread and the histogram run on different
-                threads); a None / mismatched buffer falls back to a fresh
-                allocation. The returned array is the buffer itself when used,
-                so the caller must copy (e.g. tobytes()) before the next call
-                overwrites it.
             unless_seq: The ``seq`` of the frame the caller already has. When
                 the buffer still holds that frame, nothing is drawn or
                 converted: a poll faster than the camera delivers costs no
@@ -2463,7 +2452,7 @@ class ImagingAPI:
 
         if force_to_8bit and tmp.dtype != np.uint8:
             tmp = image_utils.convert_to_8bit(
-                tmp, frame.significant_bits, out=out_8bit, white_bits=frame.white_bits
+                tmp, frame.significant_bits, white_bits=frame.white_bits
             )
 
         return tmp, frame

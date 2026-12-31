@@ -603,9 +603,7 @@ class TestConvertTo8BitDepthGuard:
     A value above ``(1 << significant_bits) - 1`` is a significant-bits contract
     violation -- the declared depth is wrong for the data. It must raise
     FrameDepthError carrying the value and the depth, not the IndexError that is
-    an accident of LUT indexing and not a silent white-clip. Both the direct
-    return and the reused-buffer (``out=``) preview path are covered, since the
-    preview takes the ``out=`` path.
+    an accident of LUT indexing and not a silent white-clip.
     """
 
     def test_over_range_value_raises_frame_depth_error(self):
@@ -616,12 +614,6 @@ class TestConvertTo8BitDepthGuard:
         assert '12' in str(exc.value)
         assert exc.value.value == 5000
         assert exc.value.significant_bits == 12
-
-    def test_over_range_value_raises_on_out_buffer_path(self):
-        frame = np.full((4, 4), 1500, dtype=np.uint16)  # 1500 > 1023 = 10-bit max
-        buf = np.empty((4, 4), dtype=np.uint8)
-        with pytest.raises(FrameDepthError):
-            image_utils.convert_to_8bit(frame, 10, out=buf)
 
     def test_boundary_value_converts_and_first_over_value_raises(self):
         # The exact edge the guard hinges on: the max in-range value (4095 for

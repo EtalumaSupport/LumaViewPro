@@ -300,38 +300,6 @@ def _contain_fit(size_wh: tuple[int, int], target_wh: tuple[int, int]) -> tuple[
     return max(1, round(w * factor)), max(1, round(h * factor))
 
 
-def scaled_preview_target(base_wh: tuple[int, int] | None, scale: float) -> tuple[int, int] | None:
-    """Scale a widget's pixel box up by a zoom (Scatter) factor to get the
-    on-screen size of a digitally-zoomed live image, for ``decimate_for_preview``.
-
-    Zoom-in magnifies each texel, so the displayed image needs more resolution,
-    not less: at a 1:1 zoom the scale equals sensor/widget, so the target reaches
-    sensor size and the decimation factor falls to 1 (full-resolution blit).
-    Zoom-out is clamped to 1.0 -- keep widget-size detail rather than
-    over-shrinking a view that is already small on screen.
-
-    Returns None when ``base_wh`` is None (widget not laid out yet), so the
-    caller leaves the frame at full resolution.
-
-    Rounds to the nearest displayed pixel (not truncates): at 1:1 the scale is
-    ``sensor/widget``, and ``widget * sensor/widget`` lands a sub-LSB below the
-    sensor size for ~6% of widget/sensor pairs. Truncating would make the target
-    one pixel short of the sensor, so the exact-ratio downscale would do a
-    pointless 1-pixel shrink instead of leaving the 1:1 view at true full
-    resolution. Rounding keeps the target on the sensor size, so the factor is
-    exactly 1.0 and the frame is blitted untouched.
-    """
-    if base_wh is None:
-        return None
-    try:
-        s = float(scale)
-    except (TypeError, ValueError):
-        s = 1.0
-    if not s or s < 1.0:
-        s = 1.0
-    return (round(base_wh[0] * s), round(base_wh[1] * s))
-
-
 # The caller resolves a colour (``channel_record.Color``); nothing here maps a
 # channel to one. A writer keeps a ``GRAY`` frame mono rather than storing
 # three equal planes.
@@ -2614,9 +2582,9 @@ def encode_display_jpg(
     return encode_image(bgr, fmt='jpeg', jpeg_quality=jpeg_quality)
 
 
-def convert_12bit_to_8bit(image, out=None):
+def convert_12bit_to_8bit(image: np.ndarray) -> np.ndarray:
     """Downconvert a 12-bit-payload frame to 8-bit via the canonical converter."""
-    return convert_to_8bit(image, 12, out=out)
+    return convert_to_8bit(image, 12)
 
 
 @functools.cache
@@ -2647,7 +2615,6 @@ def _lut_to_8bit(significant_bits: int, white_bits: int) -> np.ndarray:
 def convert_to_8bit(
     image: np.ndarray,
     significant_bits: int,
-    out: np.ndarray | None = None,
     *,
     white_bits: int | None = None,
 ) -> np.ndarray:
@@ -2660,8 +2627,7 @@ def convert_to_8bit(
     ``white_bits`` puts white lower than full scale, which is how a sum is
     rendered: against one frame's white, brighter than one frame, white
     wherever it passes that (``convert_sum_to_8bit``). Already-8-bit frames
-    pass through. ``out`` reuses a caller buffer to avoid a per-call
-    allocation on the preview path.
+    pass through.
     """
     if image.dtype == np.uint8:
         return image
@@ -2681,9 +2647,6 @@ def convert_to_8bit(
     # scale-and-clip that would NOT raise on an out-of-range value, the depth-guard
     # tests go red and this enforcement must be restored eagerly.
     try:
-        if out is not None and out.shape == image.shape and out.dtype == np.uint8:
-            np.take(lut, image, out=out)
-            return out
         return lut[image]
     except IndexError:
         raise FrameDepthError(int(image.max()), significant_bits) from None
@@ -2693,7 +2656,6 @@ def convert_sum_to_8bit(
     image: np.ndarray,
     frames_summed: int,
     frame_bits: int,
-    out: np.ndarray | None = None,
     *,
     white_bits: int,
 ) -> np.ndarray:
@@ -2709,13 +2671,11 @@ def convert_sum_to_8bit(
         image: The captured frame, a sum or a single frame.
         frames_summed: How many frames it holds.
         frame_bits: The depth of each frame, as delivered.
-        out: Optional caller buffer, as for ``convert_to_8bit``.
         white_bits: The depth whose full scale one frame is white at.
     """
     return convert_to_8bit(
         image,
         summed_significant_bits(frames_summed, frame_bits),
-        out=out,
         white_bits=white_bits,
     )
 
