@@ -129,7 +129,7 @@ def kivy_padded(layout: QLayout) -> QLayout:
 
 
 class KivyLayoutStyle(QProxyStyle):
-    """Fusion, its layout spacing Kivy's, its margins a window's alone, and a button and a drop-down as wide as their words."""
+    """Fusion, its layout spacing Kivy's, its margins a window's alone, a button and a drop-down as wide as their words, and a drop-down the mouse wheel leaves alone."""
 
     def __init__(self) -> None:
         super().__init__('Fusion')
@@ -162,6 +162,11 @@ class KivyLayoutStyle(QProxyStyle):
         stretches either across its row by default; a widget still on Qt's
         default policy keeps to its size hint instead, and one whose panel
         states a policy (a section's bar, a turret slot) keeps that.
+
+        A drop-down is reached by a click or Tab and never by the wheel. Qt
+        lets the wheel take the focus to one on Windows and Linux, which
+        would take the person out of the box they are typing in and commit
+        the number half typed.
         """
         polished = super().polish(target)
         if isinstance(target, QPushButton):
@@ -176,6 +181,8 @@ class KivyLayoutStyle(QProxyStyle):
                 # Unset, Qt keeps the least width it first counted, an empty
                 # box's, once the choices are filled in.
                 target.setMinimumContentsLength(1)
+            if target.focusPolicy() == Qt.FocusPolicy.WheelFocus:
+                target.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         return polished
 
     def styleHint(
@@ -191,6 +198,11 @@ class KivyLayoutStyle(QProxyStyle):
             # its own width, as on macOS's own style; a field made to
             # stretch (a slider row) still fills its row.
             return QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow.value
+        if hint == QStyle.StyleHint.SH_ComboBox_AllowWheelScrolling:
+            # Fusion lets a notch over a closed drop-down pick its next
+            # choice, as if chosen, so scrolling a panel would change its
+            # settings. Answered no, the wheel goes on to the panel.
+            return 0
         return super().styleHint(hint, option, widget, returnData)
 
 
