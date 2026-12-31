@@ -112,18 +112,24 @@ def test_an_fx2_led_boards_config_is_not_read_over_a_repl_it_does_not_have(
         monkeypatch.undo()
 
 
-def test_a_serial_boards_config_files_are_said_not_collected_not_blamed_on_the_board(
+def test_what_is_kept_of_a_serial_boards_config_is_said_and_no_connection_is_blamed(
     session, tmp_path
 ):
-    # No read is attempted, so the report names no cause: the board was not
-    # disconnected, its REPL was not refused, and no power cycle will help.
+    # The suite's process declines its log files, which is where a motor
+    # board's config is kept, so the report sends its reader to no log.
     TechSupportReport(session)._step_configbackup(tmp_path)
 
     configs = tmp_path / 'firmware_configs'
     assert sorted(p.name for p in configs.iterdir()) == ['led_config.txt', 'motor_config.txt']
-    for name in ('led_config.txt', 'motor_config.txt'):
-        text = (configs / name).read_text()
-        assert 'This release of LumaViewPro does not collect' in text, (name, text)
+    led = (configs / 'led_config.txt').read_text()
+    motor = (configs / 'motor_config.txt').read_text()
+    assert "does not collect an LED board's files" in led, led
+    assert motor.startswith('Motor board connected.\n'), motor
+    assert 'started no log files' in motor and 'bringup.log' not in motor, motor
+    assert 'xymotorconfig.ini and ztmotorconfig.ini' in motor, motor
+    for text in (led, motor):
+        blamed = [w for w in ('not connected', 'cable', 'power cycle') if w in text.lower()]
+        assert not blamed, (blamed, text)
 
 
 def test_a_board_that_does_not_answer_is_not_timed(session):

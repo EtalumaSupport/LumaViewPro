@@ -437,27 +437,6 @@ class TestLvpLock:
         )
 
 
-class TestSerialDebugTruncation:
-    """Verify serial debug log truncation."""
-
-    def test_long_response_truncated_in_log(self):
-        """Long responses should be truncated in debug output."""
-        long_resp = 'A' * 500
-        resp_repr = repr(long_resp)
-        if len(resp_repr) > 200:
-            resp_repr = resp_repr[:200] + '...'
-        assert len(resp_repr) <= 203  # 200 + '...'
-        assert resp_repr.endswith('...')
-
-    def test_short_response_not_truncated(self):
-        """Short responses should not be truncated."""
-        short_resp = 'OK'
-        resp_repr = repr(short_resp)
-        if len(resp_repr) > 200:
-            resp_repr = resp_repr[:200] + '...'
-        assert not resp_repr.endswith('...')
-
-
 class TestTechSupportPrivacyNotice:
     """Verify tech support report includes privacy notice."""
 
