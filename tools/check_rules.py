@@ -25,7 +25,7 @@ Checks implemented (universal -- both repos):
                 clones and toolchains; 1,020 files got in by convention alone
     rule_24  -- ASCII-only over the full source text per CLAUDE.md spec
                 ('every string ... every comment ... every docstring ...
-                every identifier in .py / .c / .h / .kv / similar files').
+                every identifier in .py / .c / .h / similar files').
                 Source-text scan (not AST), so escape sequences like
                 '\\r\\n' read as ASCII source even though the resolved
                 string value contains U+000D. File-level exempt:
@@ -39,12 +39,12 @@ Checks implemented (universal -- both repos):
     rule_42  -- WARN on "healthy"/"fine"/"within range" in comments without a
                 `PERFORMANCE_BUDGETS.md` cite in the same file
 
-LumaViewPro-only (kv_ascii + cv2_channel + rule_37 families):
+LumaViewPro-only (cv2_channel + rule_37 families):
     rule_37  -- a PUBLIC function in src/_lumascope/modules/, src/_lumascope/drivers/, or a top-level
                 script that a staged commit adds or touches must carry
                 full type hints (params + return); the untouched legacy
                 backlog is never demanded (ratchet RULED 2026-08-24)
-    rule_24 over staged .kv files, and the cv2_channel_* guards that keep
+    the cv2_channel_* guards, which keep
     channel order / bit depth / false-color application on their canonical
     routes:
     cv2_channel_io          -- bare cv2.imread/imwrite/VideoWriter
@@ -103,18 +103,16 @@ from pathlib import Path
 
 # Which check families run in which repo. Keys are the `[tool.etaluma]
 # repo` values in each repo's pyproject.toml. The split preserves each
-# repo's pre-unification behavior exactly: the kv/cv2 families never ran
+# repo's pre-unification behavior exactly: the cv2 family never ran
 # in Firmware, the doc-status family never ran in LumaViewPro.
 _REPO_CHECK_MAP: dict[str, dict[str, bool | str]] = {
     'lumaviewpro': {
-        'kv_ascii': True,
         'cv2_channel': True,
         'doc_status': False,
         'rule_37': True,
         'sibling': 'Firmware',
     },
     'etaluma-firmware': {
-        'kv_ascii': False,
         'cv2_channel': False,
         'doc_status': True,
         'rule_37': False,
@@ -294,7 +292,7 @@ def _check_rule_24(source: str, path: str) -> list[Violation]:
     """ASCII-only check over the full source text.
 
     Per CLAUDE.md Rule 24, every string + every comment + every
-    docstring + every identifier in .py / .c / .h / .kv files must be
+    docstring + every identifier in .py / .c / .h files must be
     ASCII (0x20-0x7E plus tab + newline). Source-text line scan; this
     correctly excludes escape sequences like '\\r\\n' (the source bytes
     are ASCII even though the resolved string value contains U+000D).
@@ -318,34 +316,6 @@ def _check_rule_24(source: str, path: str) -> list[Violation]:
                 f'non-ASCII char {ch!r} (U+{ord(ch):04X}) in source; '
                 f"use ASCII (e.g. 'degC' not the degree sign, '--' not "
                 f"the em-dash, 'um' not the micro sign)",
-            )
-        )
-    return violations
-
-
-def _check_rule_24_kv(content: str, path: str) -> list[Violation]:
-    """Rule 24 ASCII-only check for .kv files.
-
-    .kv files have no AST gate; the rule covers the entire file per
-    CLAUDE.md ("every string in source, every comment, every docstring
-    ... in .py / .c / .h / .kv / similar code files"). Same shape as
-    `_check_rule_24` for .py; separate function because .kv has no
-    file-level exempt today.
-    """
-    violations: list[Violation] = []
-    for ln, line in enumerate(content.splitlines(), start=1):
-        m = _NON_ASCII.search(line)
-        if not m:
-            continue
-        ch = m.group(0)
-        violations.append(
-            Violation(
-                path,
-                ln,
-                m.start(),
-                'rule_24',
-                f'non-ASCII char {ch!r} (U+{ord(ch):04X}) in .kv file; '
-                f"use ASCII (e.g. 'um' not the micro sign, '--' not the em-dash)",
             )
         )
     return violations
@@ -1663,18 +1633,6 @@ def main(argv: list[str] | None = None) -> int:
                 # Diff-aware by design (backlog never demanded), so it does
                 # its own line-range logic like the doc checks.
                 violations.extend(_check_rule_37(content, p, _added_lines(e)))
-        if config['kv_ascii']:
-            for e in _staged_files(entries, '.kv'):
-                p = e.path
-                try:
-                    content = _read_staged_content(p)
-                except subprocess.CalledProcessError:
-                    continue
-                file_violations = _check_rule_24_kv(content, p)
-                if not args.all:
-                    added = _added_lines(e)
-                    file_violations = _filter_to_added(file_violations, added)
-                violations.extend(file_violations)
         if config['doc_status']:
             # Every staged markdown file goes to check_doc: each doc check
             # names the files it governs, so a second list here would drop
@@ -1698,10 +1656,7 @@ def main(argv: list[str] | None = None) -> int:
             except OSError as e:
                 print(f'{p}: cannot read: {e}', file=sys.stderr)
                 continue
-            if p.endswith('.kv'):
-                if config['kv_ascii']:
-                    violations.extend(_check_rule_24_kv(content, p))
-            elif p.endswith('.md'):
+            if p.endswith('.md'):
                 # Structural-only in --paths mode (no diff available).
                 if config['doc_status']:
                     violations.extend(check_doc(content, p, None))

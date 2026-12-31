@@ -27,7 +27,6 @@ class TestRepoCheckMap:
 
     def test_lvp_families_match_pre_unification_behavior(self):
         assert _REPO_CHECK_MAP['lumaviewpro'] == {
-            'kv_ascii': True,
             'cv2_channel': True,
             'doc_status': False,
             'rule_37': True,
@@ -36,7 +35,6 @@ class TestRepoCheckMap:
 
     def test_firmware_families_match_pre_unification_behavior(self):
         assert _REPO_CHECK_MAP['etaluma-firmware'] == {
-            'kv_ascii': False,
             'cv2_channel': False,
             'doc_status': True,
             'rule_37': False,

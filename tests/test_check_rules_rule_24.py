@@ -4,8 +4,7 @@ Mirror of Firmware's tests/test_check_rules.py::TestRule24 after the
 2026-05-28 broaden. The narrow logger/print/notification arg-string
 implementation was replaced by a full-file source-text scan per
 CLAUDE.md Rule 24 spec ('every string ... every comment ... every
-docstring ... every identifier in .py / .c / .h / .kv / similar
-files'). Companion to test_check_rules_rule_24_kv.py for the .kv path.
+docstring ... every identifier in .py / .c / .h / similar files').
 """
 
 from __future__ import annotations

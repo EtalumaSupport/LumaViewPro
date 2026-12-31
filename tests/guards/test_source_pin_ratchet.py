@@ -9,9 +9,8 @@ the seam or the behaviour:
   * a def / method / signature      -> `tests.ast_seams.assert_def`
   * a name that must NOT appear      -> walk `tests.ast_seams.parse_module`
   * a panel's behaviour              -> the panel, built in ``qt/tests``
-  * a .kv rule, a doc example, a
-    comment's wording, a file the
-    run wrote                        -> read it, with `# pin-justified:`
+  * a doc example, a comment's
+    wording, a file the run wrote  -> read it, with `# pin-justified:`
 
 Every `read_text` call in tests/ is classified by what it reads
 (`classify_read_text_sites`), and every bucket is announced at the end
@@ -20,7 +19,7 @@ with no justification beside it -- the fragile shape. The pin is an
 EQUALITY per file, like the GUI display-only pins: a rise names the
 remedy, a fall lowers the file's entry in the same commit, and the pin
 is never raised. The other buckets (a path from a variable, a scan over
-many files, a data or doc read, a `.kv` read, a justified `.py` read)
+many files, a data or doc read, a justified `.py` read)
 are legitimate and unpinned, so a manifest read-back or an AST parse
 never collides with this guard.
 
@@ -65,8 +64,8 @@ def classify_read_text_sites():
 
     Returns a dict of category -> list of 'file:line'. Categories carry
     different dispositions, which is the whole reason to separate them:
-    a hygiene scan should never migrate, a `.kv` pin cannot, a justified
-    `.py` read has said why, and an unjustified `body-pin` should.
+    a hygiene scan should never migrate, a justified `.py` read has said
+    why, and an unjustified `body-pin` should.
     """
     found: dict[str, list[str]] = {
         'body-pin': [],
@@ -74,7 +73,6 @@ def classify_read_text_sites():
         'single-computed': [],
         'hygiene-scan': [],
         'data-doc-read': [],
-        'kv-pin': [],
     }
     for rel_path, tree in iter_package_modules(('tests',)):
         in_loop = _nodes_inside_iteration(tree)
@@ -87,8 +85,6 @@ def classify_read_text_sites():
             expr = ast.unparse(node)
             if id(node) in in_loop:
                 category = 'hygiene-scan'
-            elif '.kv' in expr:
-                category = 'kv-pin'
             elif '.py' in expr:
                 if lines is None:
                     lines = (REPO_ROOT / rel_path).read_text().splitlines()
@@ -172,7 +168,6 @@ _ANNOUNCED_BUCKETS = (
     'single-computed',
     'hygiene-scan',
     'data-doc-read',
-    'kv-pin',
 )
 
 
