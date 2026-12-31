@@ -6360,9 +6360,12 @@ class XyCalibrationRefusedError(Refusal, ValueError):
         reason: ``'corners_do_not_fit'`` -- the places of wells A1 and AF48
             are not as far apart as the plate's two corner wells: another
             well was centered, or the plate is not seated flat.
+            ``'a1_not_centered'`` -- A1's place is where the scope puts the
+            well, where ``MotionAPI.start_move_to_calibration_well`` sends
+            the stage, so nobody centered it.
             ``'af48_not_centered'`` -- AF48's place is the one A1's predicts,
-            where ``MotionAPI.xy_calibration_wells`` sends the stage, so
-            nobody centered it and it checks nothing.
+            where ``MotionAPI.start_move_to_calibration_well`` sends the
+            stage, so nobody centered it and it checks nothing.
             ``'index_position_changed'`` -- the index positions are not the
             ones the two places were read under, so the places are in
             another frame.
@@ -6370,6 +6373,7 @@ class XyCalibrationRefusedError(Refusal, ValueError):
 
     causes: ClassVar[dict[str, RefusalCause]] = {
         'corners_do_not_fit': RefusalCause.REQUEST,
+        'a1_not_centered': RefusalCause.REQUEST,
         'af48_not_centered': RefusalCause.REQUEST,
         'index_position_changed': RefusalCause.REQUEST,
     }
@@ -6378,6 +6382,9 @@ class XyCalibrationRefusedError(Refusal, ValueError):
         'corners_do_not_fit': (
             'The two wells centered are not corner wells A1 and AF48 of the 1536 well plate, '
             'or the plate is not seated flat. Please seat the plate and center both wells again.'
+        ),
+        'a1_not_centered': (
+            'Well A1 was not centered. Please center it under the crosshairs, then try again.'
         ),
         'af48_not_centered': (
             'Well AF48 was not centered. Please center it under the crosshairs, then accept.'

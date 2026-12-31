@@ -155,14 +155,13 @@ a 1536 well microplate, A1 and AF48, best with a 4x objective:
 ```python norun
 from lumascope import StagePosition
 
-wells = scope.motion.xy_calibration_wells()
-scope.motion.move_xy(x_um=wells.a1.x_um, y_um=wells.a1.y_um)
+scope.motion.start_move_to_calibration_well().result()
 # the person centers A1 under the crosshairs
 at = scope.motion.target_positions
 a1 = StagePosition(x_um=at['X'], y_um=at['Y'])
 
 wells = scope.motion.xy_calibration_wells(a1_centered=a1)
-scope.motion.move_xy(x_um=wells.af48.x_um, y_um=wells.af48.y_um)
+scope.motion.start_move_to_calibration_well(a1_centered=a1).result()
 # the person centers AF48
 at = scope.motion.target_positions
 af48 = StagePosition(x_um=at['X'], y_um=at['Y'])
@@ -174,7 +173,7 @@ scope.motion.calibrate_xy(a1, af48, index_position=wells.index_position)
 read positions and limits again after it. Protocol steps, tiles and bookmarks
 are places on the plate, so they all move with the calibration: a step placed
 by eye before it lands off by the change. Two wells that are not the plate's
-corners, or an AF48 nobody centered, are refused `XyCalibrationRefusedError`,
+corners, or a well nobody centered, are refused `XyCalibrationRefusedError`,
 and the calibration in use stands. A calibration replaces the one before it and
 lasts until the scope is disconnected. `clear_xy_calibration` goes back to the
 shipped values.

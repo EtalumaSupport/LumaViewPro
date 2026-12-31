@@ -150,6 +150,10 @@ _STOPPED_BEFORE_IT_BEGAN = _StopCounts(_ASKED_BEFORE_A_STOP, _ASKED_BEFORE_A_STO
 # the floor's own height is each unit's calibration, in its motor config.
 _SAFE_MAX_Z_CLEARANCE_UM = 1000.0
 
+# What a person does after homing, when a calibration was refused for a
+# position not known: ends that refusal's sentence.
+_THEN_CALIBRATE = 'calibrate the XY stage'
+
 
 # The order a full home takes on a board that homes the axes it is given:
 # each row's axes together. Z first, so the objective is down before the
@@ -3208,11 +3212,11 @@ class MotionAPI:
     ) -> XyCalibrationWells:
         """Where the two wells an XY calibration centers are: A1 and AF48 of the 1536 well microplate.
 
-        Drive to ``a1`` (``start_move_xy``) and have the person center the
-        well under the crosshairs. Ask again with the place they centered it
-        at, drive to the ``af48`` answered, and have them center that. Then
-        ``calibrate_xy`` takes both places and the ``index_position``
-        answered here. The plate selected is neither read nor changed.
+        ``start_move_to_calibration_well`` drives to them: to A1, which the
+        person centers under the crosshairs, then to AF48 with the place
+        they centered A1 at, and they center that. Then ``calibrate_xy``
+        takes both places and the ``index_position`` answered here. The
+        plate selected is neither read nor changed.
 
         Args:
             a1_centered: Where the stage was with A1 centered
@@ -3227,6 +3231,10 @@ class MotionAPI:
                 a stage its owner does not calibrate
                 (``capabilities.has_xy_calibration``);
                 ``'scope_disconnected'`` after the scope's shutdown.
+            XyCalibrationRefusedError: ``'a1_not_centered'``, ``a1_centered``
+                is where the scope puts A1, so nobody centered it.
+            AxisStateUnknownError: ``a1_centered`` is given and X or Y has no
+                known position, so the stage is at no place to give.
             ArgumentRefusedError: ``'not_a_number'``, an axis of
                 ``a1_centered`` is not a finite number.
             CatalogNameRefusedError: ``'labware_unknown'``, the
@@ -3235,6 +3243,10 @@ class MotionAPI:
                 has bound this scope, so it has no stage offset.
         """
         index_position = StagePosition(*self._xy_index_driver('xy_calibration_wells').xy_index_um())
+        if a1_centered is not None:
+            # Before the place is read: target_positions answers None for an
+            # axis that does not know where it is, and what clears that is a home.
+            self.refuse_unknown_positions(('X', 'Y'), recording=True, then=_THEN_CALIBRATE)
         a1, af48 = (
             StagePosition(
                 x_um=self._plate_to_stage_um('X', x_mm, labware_id=CALIBRATION_PLATE),
@@ -3243,8 +3255,76 @@ class MotionAPI:
             for x_mm, y_mm in xy_calibration.corner_wells_mm(self._scope.labware(CALIBRATION_PLATE))
         )
         if a1_centered is not None:
-            af48 = xy_calibration.moved(af48, xy_calibration.shift(a1_centered, a1, 'a1_centered'))
+            af48 = xy_calibration.moved(af48, xy_calibration.a1_shift(a1_centered, a1))
         return XyCalibrationWells(a1=a1, af48=af48, index_position=index_position)
+
+    @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
+    def start_move_to_calibration_well(
+        self, *, a1_centered: StagePosition | None = None
+    ) -> Operation[None]:
+        """Start X and Y moving to the next well an XY calibration centers; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
+
+        Well A1 of the 1536 well microplate, then, with the place the person
+        centered it at, AF48: where ``xy_calibration_wells`` answers them.
+        The plate selected is neither read nor changed.
+
+        Args:
+            a1_centered: Where the stage was with A1 centered
+                (``target_positions``), to go to AF48, moved by A1's shift.
+                None to go to A1.
+
+        Returns:
+            One ``Operation`` for the X and Y moves, done once both have
+            ended; its ``result()`` is None when both arrived, else it
+            raises the ending of the first axis, X before Y, that did not arrive.
+
+        Raises:
+            XyCalibrationRefusedError: ``'a1_not_centered'``, as
+                ``xy_calibration_wells``. Nothing was driven.
+            ArgumentRefusedError: ``'not_a_number'``, an axis of
+                ``a1_centered`` is not a finite number. Nothing was driven.
+            HardwareCommandRefusedError: ``'not_connected'``,
+                ``'axis_absent'`` or ``'not_on_this_scope'``, as
+                ``xy_calibration_wells``; ``'monitor_ended'`` or
+                ``'lid_open_before_motion'``, as ``start_move_xy``. Nothing
+                was driven.
+            PositionOutOfRangeError: ``'position_out_of_range'``, the well is
+                outside the stage's travel. Nothing was driven.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position. Nothing was driven.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
+            CatalogNameRefusedError: ``'labware_unknown'``, as
+                ``xy_calibration_wells``.
+            ConfigurationDefectError: ``'scope_not_composed'``, as
+                ``xy_calibration_wells``.
+            MoveFaultError: ``'driver_fault'``, ``'driver_failed'`` or
+                ``'board_lost'``, as ``start_move_xy``; the operation raises
+                the endings that member's does.
+            MotorStopFailedError: as ``start_move_xy``.
+            MoveStoppedError: ``'stopped'``, a stop ended the move, or
+                ``'lid_open_mid_move'``, the lid was opened while it moved; the
+                operation raises it, never the call.
+            MoveSupersededError: ``'superseded'``, another move or a home took
+                an axis first; the operation raises it, never the call.
+        """
+        return self._dispatch_motion(
+            self._calibration_well_move_impl,
+            'start_move_to_calibration_well',
+            args=(a1_centered,),
+            timeout_s=self._MOTION_WAIT_BASE_S,
+        )
+
+    def _calibration_well_move_impl(self, a1_centered: StagePosition | None) -> Operation:
+        """The move to a calibration well, on the lane: the scope and its axes asked once, the well, X and Y."""
+        member = 'start_move_to_calibration_well'
+        self._xy_index_driver(member)
+        with self.one_command(('X', 'Y'), then=_THEN_CALIBRATE):
+            wells = self.xy_calibration_wells(a1_centered=a1_centered)
+            well = wells.a1 if a1_centered is None else wells.af48
+            return self._move_xy_impl(member, well.x_um, well.y_um, ignore_limits=False)
 
     @api(admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
@@ -3279,10 +3359,10 @@ class MotionAPI:
         Raises:
             XyCalibrationRefusedError: ``'corners_do_not_fit'``, the two
                 places are not the plate's corner wells apart;
-                ``'af48_not_centered'``, AF48 was left where the stage was
-                driven to; ``'index_position_changed'``, the index positions
-                are no longer ``index_position``. The calibration in use
-                stands.
+                ``'a1_not_centered'`` or ``'af48_not_centered'``, the well
+                was left where the stage was driven to;
+                ``'index_position_changed'``, the index positions are no
+                longer ``index_position``. The calibration in use stands.
             ArgumentRefusedError: ``'not_a_number'``, an axis of a place is
                 not a finite number.
             HardwareCommandRefusedError: ``'not_connected'``,
@@ -3342,11 +3422,14 @@ class MotionAPI:
         index_position: StagePosition,
     ) -> StagePosition:
         wells = self.xy_calibration_wells()
+        # Before the places are read: one read while an axis did not know
+        # where it was is no number, and what clears that is a home.
+        self._pre_drive('calibrate_xy')
         if index_position != wells.index_position:
             raise XyCalibrationRefusedError('index_position_changed')
         calibrated = xy_calibration.calibrated_index(
             wells.index_position,
-            xy_calibration.shift(a1_centered, wells.a1, 'a1_centered'),
+            xy_calibration.a1_shift(a1_centered, wells.a1),
             xy_calibration.shift(af48_centered, wells.af48, 'af48_centered'),
             self._scope.labware(CALIBRATION_PLATE),
         )

@@ -9282,6 +9282,7 @@ run.
 | [`set_pwm_fan_pct`](#MotionAPI.set_pwm_fan_pct) | Set the PWM fan to a whole percent, and store it. |
 | [`start_center_on`](#MotionAPI.start_center_on) | Start X and Y moving so a point of the camera's frame comes to its center; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`start_jog`](#MotionAPI.start_jog) | Start `axis` moving by `steps` of the active objective's jog step; returns its `Operation` without waiting for it to end, and `result()` waits. |
+| [`start_move_to_calibration_well`](#MotionAPI.start_move_to_calibration_well) | Start X and Y moving to the next well an XY calibration centers; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`stop_motion`](#MotionAPI.stop_motion) | Stop all in-flight motor moves. |
 | [`target_positions`](#MotionAPI.target_positions) | The target of every stage axis the scope has a position for (where it is commanded to go), by axis name, in um. |
 | [`turret_status`](#MotionAPI.turret_status) | The turret's state and the slot in the light path, read together; None on a scope with no turret. |
@@ -9479,7 +9480,7 @@ StagePosition: The index positions in use now, in um.
 
 **Raises**
 
-- `XyCalibrationRefusedError`: `'corners_do_not_fit'`, the two places are not the plate's corner wells apart; `'af48_not_centered'`, AF48 was left where the stage was driven to; `'index_position_changed'`, the index positions are no longer `index_position`. The calibration in use stands.
+- `XyCalibrationRefusedError`: `'corners_do_not_fit'`, the two places are not the plate's corner wells apart; `'a1_not_centered'` or `'af48_not_centered'`, the well was left where the stage was driven to; `'index_position_changed'`, the index positions are no longer `index_position`. The calibration in use stands.
 - `ArgumentRefusedError`: `'not_a_number'`, an axis of a place is not a finite number.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'not_on_this_scope'` or `'scope_disconnected'`, as `xy_calibration_wells`; `'monitor_ended'`; `'scope_held'`, a run, a diagnostic, a home or a recording holds the scope.
 - `AxisStateUnknownError`: an axis of the scope has no known position.
@@ -9491,7 +9492,7 @@ StagePosition: The index positions in use now, in um.
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`XyCalibrationRefusedError`](#XyCalibrationRefusedError): [`corners_do_not_fit`](#reason-corners_do_not_fit), [`af48_not_centered`](#reason-af48_not_centered), [`index_position_changed`](#reason-index_position_changed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 422: [`XyCalibrationRefusedError`](#XyCalibrationRefusedError): [`corners_do_not_fit`](#reason-corners_do_not_fit), [`a1_not_centered`](#reason-a1_not_centered), [`af48_not_centered`](#reason-af48_not_centered), [`index_position_changed`](#reason-index_position_changed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected), [`monitor_ended`](#reason-monitor_ended); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -11026,6 +11027,58 @@ The route answers the operation's job, `202` while it runs and `200` once it has
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_fault`](#reason-driver_fault), [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
+<a id="MotionAPI.start_move_to_calibration_well"></a>
+### `MotionAPI.start_move_to_calibration_well`
+
+```python
+def start_move_to_calibration_well(
+    self,
+    *,
+    a1_centered: StagePosition | None = None,
+) -> Operation[None]
+```
+
+Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
+Route: `POST /api/v1/scope/motion/start_move_to_calibration_well`.
+
+Start X and Y moving to the next well an XY calibration centers; returns its `Operation` without waiting for it to end, and `result()` waits.
+
+Well A1 of the 1536 well microplate, then, with the place the person
+centered it at, AF48: where `xy_calibration_wells` answers them.
+The plate selected is neither read nor changed.
+
+**Args**
+
+- `a1_centered`: Where the stage was with A1 centered (`target_positions`), to go to AF48, moved by A1's shift. None to go to A1.
+
+**Returns**
+
+One `Operation` for the X and Y moves, done once both have ended; its `result()` is None when both arrived, else it raises the ending of the first axis, X before Y, that did not arrive.
+
+**Raises**
+
+- `XyCalibrationRefusedError`: `'a1_not_centered'`, as `xy_calibration_wells`. Nothing was driven.
+- `ArgumentRefusedError`: `'not_a_number'`, an axis of `a1_centered` is not a finite number. Nothing was driven.
+- `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'` or `'not_on_this_scope'`, as `xy_calibration_wells`; `'monitor_ended'` or `'lid_open_before_motion'`, as `start_move_xy`. Nothing was driven.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, the well is outside the stage's travel. Nothing was driven.
+- `AxisStateUnknownError`: An axis of the scope does not know its position. Nothing was driven.
+- `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
+- `CatalogNameRefusedError`: `'labware_unknown'`, as `xy_calibration_wells`.
+- `ConfigurationDefectError`: `'scope_not_composed'`, as `xy_calibration_wells`.
+- `MoveFaultError`: `'driver_fault'`, `'driver_failed'` or `'board_lost'`, as `start_move_xy`; the operation raises the endings that member's does.
+- `MotorStopFailedError`: as `start_move_xy`.
+- `MoveStoppedError`: `'stopped'`, a stop ended the move, or `'lid_open_mid_move'`, the lid was opened while it moved; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first; the operation raises it, never the call.
+
+**Outcomes by REST status**
+
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`XyCalibrationRefusedError`](#XyCalibrationRefusedError): [`a1_not_centered`](#reason-a1_not_centered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed); [`MoveFaultError`](#MoveFaultError): [`driver_fault`](#reason-driver_fault), [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
+
 <a id="MotionAPI.stop_motion"></a>
 ### `MotionAPI.stop_motion`
 
@@ -11198,11 +11251,11 @@ Route: `GET /api/v1/scope/motion/xy_calibration_wells`.
 
 Where the two wells an XY calibration centers are: A1 and AF48 of the 1536 well microplate.
 
-Drive to `a1` (`start_move_xy`) and have the person center the
-well under the crosshairs. Ask again with the place they centered it
-at, drive to the `af48` answered, and have them center that. Then
-`calibrate_xy` takes both places and the `index_position`
-answered here. The plate selected is neither read nor changed.
+`start_move_to_calibration_well` drives to them: to A1, which the
+person centers under the crosshairs, then to AF48 with the place
+they centered A1 at, and they center that. Then `calibrate_xy`
+takes both places and the `index_position` answered here. The
+plate selected is neither read nor changed.
 
 **Args**
 
@@ -11211,13 +11264,16 @@ answered here. The plate selected is neither read nor changed.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no X axis; `'not_on_this_scope'`, `MissingPart(Part.XY_CALIBRATION)`, a stage its owner does not calibrate (`capabilities.has_xy_calibration`); `'scope_disconnected'` after the scope's shutdown.
+- `XyCalibrationRefusedError`: `'a1_not_centered'`, `a1_centered` is where the scope puts A1, so nobody centered it.
+- `AxisStateUnknownError`: `a1_centered` is given and X or Y has no known position, so the stage is at no place to give.
 - `ArgumentRefusedError`: `'not_a_number'`, an axis of `a1_centered` is not a finite number.
 - `CatalogNameRefusedError`: `'labware_unknown'`, the installation's catalog has no 1536 well microplate.
 - `ConfigurationDefectError`: `'scope_not_composed'`, no session has bound this scope, so it has no stage offset.
 
 **Outcomes by REST status**
 
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 409: [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope); [`XyCalibrationRefusedError`](#XyCalibrationRefusedError): [`a1_not_centered`](#reason-a1_not_centered); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
@@ -13935,7 +13991,7 @@ An objective question event: `objective_question`'s answer after a change of it.
 <a id="Operation"></a>
 ## `lumascope.Operation`
 
-Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PanelRegistry.start_run`](#PanelRegistry.start_run), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`PostProcessingAPI.start_processor`](#PostProcessingAPI.start_processor), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_fan_watch`](#ScopeSession.start_fan_watch), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
+Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_calibration_well`](#MotionAPI.start_move_to_calibration_well), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PanelRegistry.start_run`](#PanelRegistry.start_run), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`PostProcessingAPI.start_processor`](#PostProcessingAPI.start_processor), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_fan_watch`](#ScopeSession.start_fan_watch), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
 Taken by: [`ScopeSession.held_by_other`](#ScopeSession.held_by_other).
 
 One operation in flight: its outcome, its done-callbacks, its stop and its progress.
@@ -15987,7 +16043,7 @@ reverse).
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.calibrate_xy`](#MotionAPI.calibrate_xy), [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage).  
 Held in: [`XyCalibrationWells.a1`](#XyCalibrationWells.a1), [`XyCalibrationWells.af48`](#XyCalibrationWells.af48), [`XyCalibrationWells.index_position`](#XyCalibrationWells.index_position).  
-Taken by: [`MotionAPI.calibrate_xy`](#MotionAPI.calibrate_xy), [`MotionAPI.xy_calibration_wells`](#MotionAPI.xy_calibration_wells).
+Taken by: [`MotionAPI.calibrate_xy`](#MotionAPI.calibrate_xy), [`MotionAPI.start_move_to_calibration_well`](#MotionAPI.start_move_to_calibration_well), [`MotionAPI.xy_calibration_wells`](#MotionAPI.xy_calibration_wells).
 
 A stage X/Y position, in um.
 
@@ -20317,9 +20373,9 @@ An XY calibration was refused: the two centered places do not calibrate the stag
 
 **Attributes**
 
-- `reason`: `'corners_do_not_fit'` -- the places of wells A1 and AF48 are not as far apart as the plate's two corner wells: another well was centered, or the plate is not seated flat. `'af48_not_centered'` -- AF48's place is the one A1's predicts, where `MotionAPI.xy_calibration_wells` sends the stage, so nobody centered it and it checks nothing. `'index_position_changed'` -- the index positions are not the ones the two places were read under, so the places are in another frame.
+- `reason`: `'corners_do_not_fit'` -- the places of wells A1 and AF48 are not as far apart as the plate's two corner wells: another well was centered, or the plate is not seated flat. `'a1_not_centered'` -- A1's place is where the scope puts the well, where `MotionAPI.start_move_to_calibration_well` sends the stage, so nobody centered it. `'af48_not_centered'` -- AF48's place is the one A1's predicts, where `MotionAPI.start_move_to_calibration_well` sends the stage, so nobody centered it and it checks nothing. `'index_position_changed'` -- the index positions are not the ones the two places were read under, so the places are in another frame.
 
-Reasons `af48_not_centered`, `corners_do_not_fit`, `index_position_changed`: cause request, REST 422.
+Reasons `a1_not_centered`, `af48_not_centered`, `corners_do_not_fit`, `index_position_changed`: cause request, REST 422.
 
 ### Every reason
 
@@ -20327,6 +20383,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 
 | Reason | Kind | Cause | Answer | Title | Level | Class | Means |
 |---|---|---|---|---|---|---|---|
+| <a id="reason-a1_not_centered"></a>`a1_not_centered` | refusal | request | REST 422 | XY Calibration Not Changed | -- | [`XyCalibrationRefusedError`](#XyCalibrationRefusedError) | -- |
 | <a id="reason-activity_ended"></a>`activity_ended` | refusal | request | REST 422 | Microscope Busy | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) | -- |
 | <a id="reason-af48_not_centered"></a>`af48_not_centered` | refusal | request | REST 422 | XY Calibration Not Changed | -- | [`XyCalibrationRefusedError`](#XyCalibrationRefusedError) | -- |
 | <a id="reason-already_running"></a>`already_running` | refusal | state | REST 409 | Already Running | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
@@ -20986,6 +21043,7 @@ Each member's route. The server also answers routes of its own, which no member 
 | `POST` | `/api/v1/scope/motion/start_center_on` | [`MotionAPI.start_center_on`](#MotionAPI.start_center_on) |
 | `POST` | `/api/v1/scope/motion/start_home` | [`MotionAPI.start_home`](#MotionAPI.start_home) |
 | `POST` | `/api/v1/scope/motion/start_jog` | [`MotionAPI.start_jog`](#MotionAPI.start_jog) |
+| `POST` | `/api/v1/scope/motion/start_move_to_calibration_well` | [`MotionAPI.start_move_to_calibration_well`](#MotionAPI.start_move_to_calibration_well) |
 | `POST` | `/api/v1/scope/motion/start_move_to_plate` | [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate) |
 | `POST` | `/api/v1/scope/motion/start_move_to_plate_nearest` | [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest) |
 | `POST` | `/api/v1/scope/motion/start_move_to_well` | [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well) |

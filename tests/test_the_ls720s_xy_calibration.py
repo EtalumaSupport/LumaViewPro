@@ -1,11 +1,11 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The LS720's XY calibration through the API (``MotionAPI``'s three members).
+"""The LS720's XY calibration through the API (``MotionAPI``'s four members).
 
 Where a plate sits against the stage's index pulses is a fact of each
 LS720. A person centers wells A1 and AF48 of the 1536 well microplate;
 ``calibrate_xy`` moves the unit's index positions by the average of what the
 two say, and every position, limit and well move follows. Two wells that
-do not fit the plate, or an AF48 left where the scope drove to it, keep
+do not fit the plate, or a well left where the scope drove to it, keep
 nothing. The centered positions are the ones a person found on SN7083
 (2026-12-30), through the shipped index positions and stage offset.
 """
@@ -213,6 +213,12 @@ def test_wells_that_are_not_the_two_corners_keep_nothing(motion):
             A1_CENTERED,
             motion.xy_calibration_wells(a1_centered=A1_CENTERED).af48,
         ),
+        # Alone it is a zero shift, which would halve AF48's.
+        'A1 as driven to': (
+            'a1_not_centered',
+            motion.xy_calibration_wells().a1,
+            _shifted(motion.xy_calibration_wells().af48, y_um=800.0),
+        ),
     }
     wrong = _shifted(A1_CENTERED, y_um=-pitch)
     cases['B1 for A1, AF48 as driven to'] = (
@@ -228,6 +234,34 @@ def test_wells_that_are_not_the_two_corners_keep_nothing(motion):
 
     assert refused == {name: case[0] for name, case in cases.items()}
     assert _index(motion) == SHIPPED_INDEX
+
+
+def test_the_drive_goes_to_a1_then_to_af48_moved_by_a1s_shift(session, motion):
+    motion.start_move_to_calibration_well().result(timeout=30)
+    at_a1 = dict(motion.target_positions)
+    motion.start_move_to_calibration_well(a1_centered=A1_CENTERED).result(timeout=30)
+    at_af48 = dict(motion.target_positions)
+
+    wells = motion.xy_calibration_wells(a1_centered=A1_CENTERED)
+    assert (at_a1['X'], at_a1['Y']) == pytest.approx(dataclasses.astuple(wells.a1))
+    assert (at_af48['X'], at_af48['Y']) == pytest.approx(dataclasses.astuple(wells.af48))
+    assert at_af48['Z'] == at_a1['Z']
+
+
+def test_an_a1_nobody_centered_is_refused_before_the_stage_leaves_it(session, motion):
+    motion.start_move_to_calibration_well().result(timeout=30)
+    at = motion.target_positions
+    as_driven = StagePosition(x_um=at['X'], y_um=at['Y'])
+    stood = _counts(session)
+
+    reasons = []
+    for member in (motion.xy_calibration_wells, motion.start_move_to_calibration_well):
+        with pytest.raises(XyCalibrationRefusedError) as refused:
+            member(a1_centered=as_driven)
+        reasons.append(refused.value.reason)
+
+    assert reasons == ['a1_not_centered'] * 2
+    assert _counts(session) == stood
 
 
 def test_places_read_before_the_index_positions_changed_are_refused(motion):
@@ -276,6 +310,25 @@ def test_a_scope_that_was_not_homed_refuses_both_writes(unhomed):
             write()
 
 
+def test_a_place_read_while_the_position_is_unknown_says_to_home(unhomed):
+    """``target_positions`` answers None for X and Y then, and a caller
+    passes on what it read: told "not a number", nobody learns to home."""
+    motion = unhomed.scope.motion
+    at = motion.target_positions
+    nowhere = StagePosition(x_um=at['X'], y_um=at['Y'])
+    assert dataclasses.astuple(nowhere) == (None, None)
+
+    for ask in (
+        lambda: motion.xy_calibration_wells(a1_centered=nowhere),
+        lambda: motion.start_move_to_calibration_well(a1_centered=nowhere),
+        motion.start_move_to_calibration_well,
+        lambda: _calibrate(motion, nowhere, nowhere),
+    ):
+        with pytest.raises(AxisStateUnknownError) as refused:
+            ask()
+        assert {'X', 'Y'} <= set(refused.value.axes_without_position)
+
+
 @pytest.mark.parametrize('kind', ['recording', 'protocol'])
 def test_a_recording_and_a_run_refuse_both_writes(session, motion, kind):
     index = _index(motion)
@@ -309,6 +362,7 @@ def test_only_the_ls720_is_calibrated_by_its_owner(session, tmp_path):
         assert other.scope.capabilities.has_xy_calibration is False
         for member in (
             motion.xy_calibration_wells,
+            motion.start_move_to_calibration_well,
             lambda: motion.calibrate_xy(A1_CENTERED, AF48_CENTERED, index_position=SHIPPED_INDEX),
             motion.clear_xy_calibration,
         ):

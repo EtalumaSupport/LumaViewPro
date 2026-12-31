@@ -110,7 +110,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # it runs on as its module's PLUGIN_API_LEVEL_NEEDED, a constant and not a
 # PluginSpec field: a host that does not know a field fails the plugin's
 # import with a TypeError, before it can say which LumaViewPro it needs.
-PLUGIN_API_LEVEL = 425
+PLUGIN_API_LEVEL = 426
 
 
 class PluginsToLoad(enum.StrEnum):

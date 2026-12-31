@@ -22,9 +22,9 @@ from _lumascope.modules.labware import Labware
 # field, so a person sees the whole well to center it.
 CALIBRATION_PLATE = '1536 well microplate'
 
-# How near AF48's shift may be to A1's and still be the place the stage was
-# driven to: a position reads back within a microstep or two of its target.
-# Two corners a person centered agree this closely on no plate measured.
+# How near a well's place may be to where the stage was driven for it and
+# still be that place: a position reads back within a microstep or two of its
+# target. No well a person centered on a plate measured was this close.
 _AS_DRIVEN_UM = 1.0
 
 
@@ -64,6 +64,25 @@ def shift(centered: StagePosition, nominal: StagePosition, argument: str) -> Sta
     return StagePosition(x_um=centered.x_um - nominal.x_um, y_um=centered.y_um - nominal.y_um)
 
 
+def _as_driven(off: StagePosition) -> bool:
+    """Whether a place ``off`` from where the stage was driven is that place, which nobody centered."""
+    return max(abs(off.x_um), abs(off.y_um)) <= _AS_DRIVEN_UM
+
+
+def a1_shift(centered: StagePosition, nominal: StagePosition) -> StagePosition:
+    """How far A1's centered place is from where the scope puts the well.
+
+    Raises:
+        ArgumentRefusedError: ``'not_a_number'``, as ``shift``.
+        XyCalibrationRefusedError: ``'a1_not_centered'``: taken as a shift
+            of nothing, it would keep half of AF48's.
+    """
+    off = shift(centered, nominal, 'a1_centered')
+    if _as_driven(off):
+        raise XyCalibrationRefusedError('a1_not_centered')
+    return off
+
+
 def moved(place: StagePosition, by: StagePosition) -> StagePosition:
     """``place`` moved by a shift."""
     return StagePosition(x_um=place.x_um + by.x_um, y_um=place.y_um + by.y_um)
@@ -81,14 +100,17 @@ def calibrated_index(
         XyCalibrationRefusedError: ``'af48_not_centered'`` or
             ``'corners_do_not_fit'``.
     """
-    apart_x, apart_y = abs(af48.x_um - a1.x_um), abs(af48.y_um - a1.y_um)
+    apart = StagePosition(x_um=af48.x_um - a1.x_um, y_um=af48.y_um - a1.y_um)
     # Asked first: AF48 left where A1's shift sent the stage agrees with
     # whatever well was centered for A1, so the fit below cannot judge it.
-    if max(apart_x, apart_y) <= _AS_DRIVEN_UM:
+    if _as_driven(apart):
         raise XyCalibrationRefusedError('af48_not_centered')
     # Only the corners are a whole plate of wells apart, so a pair that
     # agrees to half a pitch is the corners.
-    if apart_x > plate.spacing_x_mm * 1000 / 2 or apart_y > plate.spacing_y_mm * 1000 / 2:
+    if (
+        abs(apart.x_um) > plate.spacing_x_mm * 1000 / 2
+        or abs(apart.y_um) > plate.spacing_y_mm * 1000 / 2
+    ):
         raise XyCalibrationRefusedError('corners_do_not_fit')
     return StagePosition(
         x_um=float(round(index.x_um - (a1.x_um + af48.x_um) / 2)),

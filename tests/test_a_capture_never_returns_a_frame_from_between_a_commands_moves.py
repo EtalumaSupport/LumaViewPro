@@ -28,6 +28,8 @@ import pytest
 
 from _lumascope.modules.exceptions import MoveStoppedError
 from _lumascope.modules.frame_validity import FrameValidity
+from _lumascope.modules.scope_session import ScopeSession
+from tests.settings_fixtures import complete_settings
 
 # How late each drive is sent: the gap between two moves on a loaded host.
 # On an idle one the gap is about one frame, and the capture's own recheck
@@ -36,8 +38,8 @@ DRIVE_DELAY_S = 0.25
 _WAIT_S = 5.0
 
 
-def _load_the_host(monkeypatch, motion) -> None:
-    """Send every drive DRIVE_DELAY_S late from here on.
+def _load_the_host(monkeypatch, motion, delay_s=DRIVE_DELAY_S) -> None:
+    """Send every drive ``delay_s`` late from here on.
 
     A stand-in by design: the simulator cannot load the host, and a loaded
     host is what widens the gap between a command's moves from a frame to
@@ -46,7 +48,7 @@ def _load_the_host(monkeypatch, motion) -> None:
     send = motion._send_drive
 
     def late(*args, **kwargs):
-        time.sleep(DRIVE_DELAY_S)
+        time.sleep(delay_s)
         return send(*args, **kwargs)
 
     monkeypatch.setattr(motion, '_send_drive', late)
@@ -153,6 +155,33 @@ def test_centering_on_a_point_returns_no_frame_from_between_its_moves(scope, mon
     moves, between = _between(
         scope, monkeypatch, lambda: scope.motion.start_center_on(0.6, 0.4).result(timeout=_WAIT_S)
     )
+
+    assert moves == 2
+    assert between == []
+
+
+def test_going_to_a_calibration_well_returns_no_frame_from_between_its_moves(tmp_path, monkeypatch):
+    session = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path), microscope='LS720'), simulate=True
+    )
+    try:
+        motion = session.scope.motion
+        motion.home()
+        # Near A1, and Y a whole second late, so X has arrived before Y is
+        # sent: an X still moving would itself hold the capture. This stage's
+        # arrival is told later than the 0.25 s that does for the others.
+        a1 = motion.xy_calibration_wells().a1
+        motion.move_xy(x_um=a1.x_um - 50.0, y_um=a1.y_um - 50.0)
+        _load_the_host(monkeypatch, motion, delay_s=1.0)
+
+        moves, between = _between(
+            session.scope,
+            monkeypatch,
+            lambda: motion.start_move_to_calibration_well().result(timeout=_WAIT_S),
+        )
+    finally:
+        session.shutdown()
+        session.scope.disconnect()
 
     assert moves == 2
     assert between == []
