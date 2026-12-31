@@ -7,6 +7,9 @@ draw the first header.
 
 Pins that the mouse wheel over a closed drop-down scrolls the panel, picks
 nothing, and leaves the person in the box they are typing in.
+
+Pins that a click on a button, a checkbox, a radio button or a drop-down
+leaves the keyboard on none of them, and that Tab still reaches each.
 No session: the offscreen platform carries the widget.
 """
 
@@ -16,9 +19,11 @@ from PySide6.QtGui import QFontDatabase, QFontInfo
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QLabel,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -107,3 +112,51 @@ def test_the_wheel_over_a_drop_down_leaves_a_half_typed_number_in_its_box(styled
     QTest.keyClicks(box, '7')
     _one_notch_over(drop_down)
     assert (committed, box.text(), panel.focusWidget() is box) == ([], '7', True)
+
+
+def _controls_a_click_leaves() -> list[QWidget]:
+    drop_down = _drop_down()
+    # What Qt gives a drop-down on Windows and Linux; on macOS it gives another.
+    drop_down.setFocusPolicy(Qt.FocusPolicy.WheelFocus)
+    return [QPushButton('Run'), QCheckBox('Fill'), QRadioButton('One'), drop_down]
+
+
+def test_a_click_on_a_button_or_a_drop_down_leaves_the_keyboard_off_it(styled_app):
+    """Kept there, a Space pressed next would press it again, and an arrow would change its choice."""
+    controls = _controls_a_click_leaves()
+    box = CommitBox()
+    panel = _scrolling_panel(box, *controls)
+    window = panel.windowHandle()
+    # A window opens with the keyboard on its first control, put there by no click.
+    box.setFocus()
+    kept = []
+    for control in controls:
+        # A checkbox and a radio button take a click on their box and label only.
+        at = control.mapTo(panel, QPoint(8, control.height() // 2))
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, at)
+        if isinstance(control, QComboBox):
+            assert control.view().isVisible(), 'the click did not reach the drop-down'
+            control.hidePopup()
+        if panel.focusWidget() is control:
+            kept.append(type(control).__name__)
+    assert controls[1].isChecked() and controls[2].isChecked()
+    assert kept == []
+
+
+def test_tab_still_reaches_a_button_and_a_drop_down(styled_app):
+    controls = _controls_a_click_leaves()
+    box = CommitBox()
+    hints = styled_app.styleHints()
+    tab_before = hints.tabFocusBehavior()
+    # macOS's own setting may keep Tab to the text boxes; every control is Windows' and Linux's.
+    hints.setTabFocusBehavior(Qt.TabFocusBehavior.TabFocusAllControls)
+    try:
+        panel = _scrolling_panel(box, *controls)
+        box.setFocus()
+        reached = []
+        for _ in controls:
+            QTest.keyClick(panel.windowHandle(), Qt.Key.Key_Tab)
+            reached.append(panel.focusWidget())
+        assert reached == controls
+    finally:
+        hints.setTabFocusBehavior(tab_before)

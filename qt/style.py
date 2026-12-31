@@ -129,7 +129,7 @@ def kivy_padded(layout: QLayout) -> QLayout:
 
 
 class KivyLayoutStyle(QProxyStyle):
-    """Fusion, its layout spacing Kivy's, its margins a window's alone, a button and a drop-down as wide as their words, and a drop-down the mouse wheel leaves alone."""
+    """Fusion, its layout spacing Kivy's, its margins a window's alone, a button and a drop-down as wide as their words, a drop-down the mouse wheel leaves alone, and no button or drop-down given the keyboard by a click."""
 
     def __init__(self) -> None:
         super().__init__('Fusion')
@@ -163,10 +163,11 @@ class KivyLayoutStyle(QProxyStyle):
         default policy keeps to its size hint instead, and one whose panel
         states a policy (a section's bar, a turret slot) keeps that.
 
-        A drop-down is reached by a click or Tab and never by the wheel. Qt
-        lets the wheel take the focus to one on Windows and Linux, which
-        would take the person out of the box they are typing in and commit
-        the number half typed.
+        A drop-down takes the keyboard by Tab alone, as a button does
+        (``styleHint``). On Windows and Linux Qt gives it by a click and by
+        the wheel too: after a click, an arrow or a letter would change the
+        choice just made, and the wheel would take the person out of the box
+        they are typing in and commit the number half typed.
         """
         polished = super().polish(target)
         if isinstance(target, QPushButton):
@@ -182,7 +183,7 @@ class KivyLayoutStyle(QProxyStyle):
                 # box's, once the choices are filled in.
                 target.setMinimumContentsLength(1)
             if target.focusPolicy() == Qt.FocusPolicy.WheelFocus:
-                target.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+                target.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         return polished
 
     def styleHint(
@@ -203,6 +204,12 @@ class KivyLayoutStyle(QProxyStyle):
             # choice, as if chosen, so scrolling a panel would change its
             # settings. Answered no, the wheel goes on to the panel.
             return 0
+        if hint == QStyle.StyleHint.SH_Button_FocusPolicy:
+            # Asked for each push button, checkbox and radio button as it is
+            # made. Fusion's lets a click give one the keyboard, and Qt hands
+            # a greyed button's on to its neighbour, so a Space after a click
+            # would press a button nobody chose.
+            return Qt.FocusPolicy.TabFocus.value
         return super().styleHint(hint, option, widget, returnData)
 
 

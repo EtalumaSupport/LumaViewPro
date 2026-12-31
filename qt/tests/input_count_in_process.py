@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""One press is one input, and a press commits the field it leaves first: the Qt window's form of Kivy's frame count.
+"""One press is one input, and a press takes the keyboard from the control it leaves, a field committed first: the Qt window's form of Kivy's frame count.
 
 A person types into the Protocol panel's interval and presses something
 else. The typed value is the protocol's before the pressed control acts, and
@@ -26,13 +26,20 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
     QCheckBox,
+    QComboBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from qt.armed_slider import ArmedSlider  # noqa: E402
-from qt.tests.in_process import panel_context, started_session  # noqa: E402
+from qt.tests.in_process import (  # noqa: E402
+    box_window,
+    panel_context,
+    pump_until,
+    started_session,
+    the_windows_style,
+)
 
 
 class _Window:
@@ -160,6 +167,64 @@ def test_a_press_off_a_refused_edit_knows_of_the_refusal_and_a_press_after_tab_d
         assert window.seen[-1]['refused'] is False
     finally:
         notifications.remove_listener(posts.append)
+
+
+def test_an_arrow_after_a_button_is_pressed_moves_no_slider(session):
+    """The slider a person set before pressing STOP no longer has the keyboard: an arrow would move the stage."""
+    app, started = session
+    with the_windows_style(app):
+        window = _Window(app, started)
+        try:
+            window.press(window.slider)
+            assert window.root.focusWidget() is window.slider
+            window.key(Qt.Key.Key_Up)
+            held = window.slider.value()
+            assert held != 50, 'the arrow did not reach the slider while it had the keyboard'
+            window.press(window.button)
+            assert window.seen[-1]['control'] == 'button'
+            window.key(Qt.Key.Key_Up)
+            assert window.slider.value() == held
+        finally:
+            window.close()
+
+
+def test_a_drop_down_its_box_opened_on_keeps_its_pick_through_an_arrow_and_escape_closes_the_box(
+    session,
+):
+    """The objective question opens with the keyboard on its drop-down, and a wrong objective gives a wrong image scale."""
+    app, started = session
+    from qt import modality
+    from qt.objective_question import ObjectiveAsker
+
+    root = box_window()
+    asker = ObjectiveAsker(started, root)
+    with the_windows_style(app):
+        try:
+            asker.ask_to_assign()
+            pump_until(app, lambda: modality.held_by() is not None)
+            box = modality.held_by()
+            choices = box.findChild(QComboBox)
+            assert root.focusWidget() is choices
+            QTest.mouseClick(
+                root.windowHandle(),
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+                choices.mapTo(root, choices.rect().center()),
+            )
+            assert choices.view().isVisible()
+            # A choice with another under it, so an arrow would have somewhere to go.
+            QTest.keyClick(choices.view(), Qt.Key.Key_Home)
+            QTest.keyClick(choices.view(), Qt.Key.Key_Return)
+            pump_until(app, lambda: not choices.view().isVisible())
+            picked = choices.currentText()
+            QTest.keyClick(root.windowHandle(), Qt.Key.Key_Down)
+            app.processEvents()
+            assert choices.currentText() == picked
+            QTest.keyClick(root.windowHandle(), Qt.Key.Key_Escape)
+            pump_until(app, lambda: modality.held_by() is None)
+        finally:
+            asker.release()
+            root.close()
 
 
 def test_a_press_past_the_screens_edge_commits_the_field_it_leaves(session):

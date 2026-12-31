@@ -13,9 +13,11 @@ The input count is the dispatcher's ``input_count``, the Qt form of Kivy's
 frame count: each mouse press and key press is one input, counted once, where
 the window system hands it to a window (``isWindowType()``); the widgets the
 same press then reaches, and its release, are the same input. A press away
-from the focused line edit takes the focus from it first, so the field commits
-inside that input, as Kivy's touch does, and a button pressed off a refused
-edit knows of the refusal (``gui_request.refused_in_this_input``). A close
+from the control that has the keyboard takes it from that control first, so a
+key pressed next moves no slider and changes no choice the person has left; a
+line edit commits inside that input, as Kivy's touch does, and a button
+pressed off a refused edit knows of the refusal
+(``gui_request.refused_in_this_input``). A close
 request is an input too (``advance_input``): it is no press when it comes from
 the title bar or the keyboard's quit.
 
@@ -50,6 +52,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit
 from _lumascope.modules import wall_time
 from _lumascope.modules.scheduler import TickCallback
 from _lumascope.modules.ui_queue import UiDispatcher
+from qt import modality
 
 if TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -157,12 +160,13 @@ class _InputCount(QObject):
         if kind in self._PRESSES and receiver.isWindowType():
             self.count += 1
             if kind == QEvent.Type.MouseButtonPress:
-                self._commit_the_field_left(receiver, event)
+                self._take_the_keyboard(receiver, event)
         return False
 
     @staticmethod
-    def _commit_the_field_left(window: QObject, event: QEvent) -> None:
-        # The field and the widget pressed, found in the window the press was
+    def _take_the_keyboard(window: QObject, event: QEvent) -> None:
+        """Take the keyboard from the control the press leaves; one pressed itself keeps it only if a click gives it."""
+        # That control and the widget pressed, found in the window the press was
         # handed to, at the press's own position there: never re-derived from
         # the screen or from which window is active.
         top = next(
@@ -171,12 +175,21 @@ class _InputCount(QObject):
         if top is None:
             return
         focused = top.focusWidget()
-        if not isinstance(focused, QLineEdit):
+        if focused is None:
             return
         pressed = top.childAt(event.position().toPoint()) or top
-        if pressed is focused or focused.isAncestorOf(pressed):
+        if (pressed is focused or focused.isAncestorOf(pressed)) and (
+            focused.focusPolicy() & Qt.FocusPolicy.ClickFocus
+        ):
             return
-        leave_field(focused)
+        if isinstance(focused, QLineEdit):
+            leave_field(focused)
+        else:
+            focused.clearFocus()
+        box = modality.held_by()
+        if box is not None and box.isAncestorOf(focused):
+            # The box holding the window keeps the keyboard, so Escape still closes it.
+            box.setFocus(Qt.FocusReason.MouseFocusReason)
 
 
 def leave_field(field: QLineEdit) -> None:
