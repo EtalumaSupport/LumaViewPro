@@ -408,6 +408,9 @@ def test_a_dropped_boards_reader_takes_nothing_from_the_board_built_after_it(mon
     its reader was still to read gave its number to the next board's pipe,
     and the late reader took that board's word that it had booted: its open
     then failed after the whole power-on wait."""
+    # How long a reader is held for its turn. The collection below comes between
+    # the two boards and walks the worker's whole heap: 12.5 s on GitHub's runner.
+    turn_s = 60
     real_read = os.read
     readers = []
     second_built, late_read_done = threading.Event(), threading.Event()
@@ -419,16 +422,15 @@ def test_a_dropped_boards_reader_takes_nothing_from_the_board_built_after_it(mon
         readers.append(reader)
         if len(readers) > 1:
             # The second board's reader reads after the first one's.
-            assert late_read_done.wait(10)
+            assert late_read_done.wait(turn_s)
             return real_read(fd, count)
-        assert second_built.wait(10)
+        assert second_built.wait(turn_s)
         try:
             return real_read(fd, count)
         finally:
             late_read_done.set()
 
     monkeypatch.setattr(sim_port.os, 'read', read)
-    monkeypatch.setattr(sim_port, 'POWER_ON_BOOT_S', 3.0)
     spec = MotorBoardSpec('LS850T', ALL_AXES)
     first = SimWireBackend(spec)
     _wait_for(lambda: readers, what="the first board's reader to come to its read")
