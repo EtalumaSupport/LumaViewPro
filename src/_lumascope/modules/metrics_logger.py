@@ -6,8 +6,7 @@ Collects what was previously scattered across lumaviewpro.py:
 
 - System metrics (CPU, memory, handles, GC, buffer churn), hourly or at
   engineering mode's own cadence, via ``config_helpers.log_system_metrics``.
-- 60 s executor queue depth snapshot + auto-prune of SCOPEDISPLAY
-  backlog (was the ``_executor_watchdog`` closure).
+- 60 s executor queue depth snapshot.
 - 4 hr camera temperatures via ``Lumascope._log_camera_temps``.
 
 One module, one ``MetricsLogger`` class, three ``tick_*`` methods.
@@ -78,10 +77,8 @@ DEFAULT_CAMERA_TEMP_INTERVAL_S = 14400.0
 HEARTBEAT_INTERVAL_S = 0.25
 STOP_GAP_S = 1.0
 
-# Backlog thresholds used by the executor-watchdog tick. Match the
-# pre-LVP-A-12 values so behavior is identical.
+# Backlog threshold used by the executor-watchdog tick.
 _EXECUTOR_BACKLOG_WARN_TOTAL = 10
-_SCOPE_DISPLAY_PRUNE_THRESHOLD = 20
 
 
 @host_wiring('stopped_within')
@@ -236,10 +233,6 @@ class MetricsLogger:
             logger.warning(f'[Watchdog  ] Queue backlog ({total_q} total) -- {fmt}')
         else:
             logger.debug(f'[Watchdog  ] Queues -- {fmt}')
-
-        # SCOPEDISPLAY has no queue to prune. Watchdog has no actionable
-        # response if the thread itself is wedged -- that's a
-        # daemon=True process-exit-reap scenario, not a queue prune.
 
     def tick_ui_watch(self) -> None:
         """Post a probe to the UI thread; report once when the last one has not run.

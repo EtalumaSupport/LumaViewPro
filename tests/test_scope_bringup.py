@@ -100,7 +100,6 @@ class TestShutdownStopsWhatTheSessionHolds:
         assert session.scope.motor_connected is False
         for wrapper in (
             bundle.protocol_thread,
-            bundle.scope_display_thread,
             session.autofocus_thread,
         ):
             thread = wrapper._thread

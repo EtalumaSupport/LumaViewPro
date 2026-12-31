@@ -42,7 +42,7 @@ from _lumascope.lib.log_helpers import logger
 # traced allocation, so a deep value both slows startup ~6x (the whole import
 # phase runs instrumented) AND inflates RSS during a frame flood -- which would
 # distort the very footprint baseline this tool exists to measure. Depth 1
-# still identifies the top sites (e.g. the scope_display live-view blit). Raise
+# still identifies the top sites (e.g. the live view's frame upload). Raise
 # temporarily only when one specific site needs its full call chain.
 _TRACEMALLOC_FRAMES = 1
 _TOP_N = 15

@@ -6128,7 +6128,7 @@ class TestImagingPylonSdkPerfSettersPrivatized:
 class TestScopeSessionBuildsFullExecutorBundle:
     """Per API audit F11: ScopeSession.create(simulate=True) was building only
     io_executor + camera_executor, skipping file_io_executor + worker_pool
-    + protocol_thread + scope_display_thread. L2 callers using
+    + protocol_thread. L2 callers using
     ScopeSession.create*() got a silently degraded topology where the
     file-IO IOTask path fell back to inline execution and the worker-pool
     priority lanes were unavailable.

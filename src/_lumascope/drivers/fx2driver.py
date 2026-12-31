@@ -2676,9 +2676,9 @@ class FX2Camera(Camera):
         the camera profile, and applies default exposure/gain via
         ``init_camera_config()``. Returns the camera CONFIGURED but NOT
         grabbing -- the camera-lifecycle split: streaming begins exactly
-        once via ``open_and_start()`` (the start gate). ScopeDisplay polls
-        assuming the camera is grabbing, so the live view stays blank until
-        the gate is released; the bring-up sites release it via
+        once via ``open_and_start()`` (the start gate). A live view draws
+        only delivered frames, so it stays blank until the gate is
+        released; the bring-up sites release it via
         ``scope.imaging.enable_streaming()`` after configuration (the
         blank-view failure that bit the first LS620 GUI launch 2026-04-15).
         """

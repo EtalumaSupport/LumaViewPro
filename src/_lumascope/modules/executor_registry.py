@@ -18,7 +18,6 @@ its commands too; the bundle holds them beside the ones it builds:
     POSTPROC    -- post-processing builds (stitch, z-projection, composite,
                   video, Quick Enhance, cell count). Its own lane so a build
                   of a large folder never sits in front of a run's writes
-    SCOPEDISPLAY-- display pull loop dispatcher (bare Thread, no queue)
     PROTOCOL    -- protocol orchestration (bare Thread, no queue)
     WORKER_POOL -- priority-aware executor (not a device lane: it may wait
                   on the lanes) for short-lived work that needs
@@ -63,7 +62,6 @@ from dataclasses import dataclass, field, fields
 
 from _lumascope.lvp_logger import logger
 from _lumascope.modules.protocol_thread import ProtocolThread
-from _lumascope.modules.scope_display_thread import ScopeDisplayThread
 from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
@@ -96,7 +94,6 @@ class ExecutorBundle:
     # run's own write batch, on this lane's one ordinary queue.
     file_io_executor: SequentialIOExecutor = field(metadata=_built('FILE'))
     post_processing_executor: SequentialIOExecutor = field(metadata=_built('POSTPROC'))
-    scope_display_thread: ScopeDisplayThread
     # Not a lane: no device sits behind it. A Stop's inline cleanup and the
     # GUI's jobs run here and wait on the device lanes through the blocking
     # public members, which a lane worker is forbidden to do.
@@ -145,24 +142,19 @@ class ExecutorBundle:
     def thread_states(self) -> dict[str, str]:
         """The bundle's threads with no queue, each's state in a word.
 
-        PROTOCOL is ``running`` while a run is in flight, else ``idle``;
-        SCOPEDISPLAY is ``running`` or ``off`` (never started, as on a host
-        with no display, or stopped). AUTOFOCUS is a bare Thread too, held
-        on the session, not in this bundle.
+        PROTOCOL is ``running`` while a run is in flight, else ``idle``.
+        AUTOFOCUS is a bare Thread too, held on the session, not in this
+        bundle.
         """
-        return {
-            'SCOPEDISPLAY': 'running' if self.scope_display_thread.is_running else 'off',
-            'PROTOCOL': 'running' if self.protocol_thread.is_running else 'idle',
-        }
+        return {'PROTOCOL': 'running' if self.protocol_thread.is_running else 'idle'}
 
     def shutdown(self) -> None:
         """Stop every thread this bundle started, without waiting for queued work.
 
         The IO, MOTION and CAMERA lanes are the scope's and stop when the scope
-        disconnects; the display and protocol threads that consume them stop
-        here first either way.
+        disconnects; the protocol thread that consumes them stops here first
+        either way.
         """
-        self.scope_display_thread.stop()
         self.protocol_thread.stop(timeout=2.0)
         for _name, executor in _built_executors(self):
             executor.shutdown(wait=False)
@@ -225,9 +217,6 @@ def create_default(
         # Protocol scan-loop driver. Generic callable runner; SCE.run()
         # submits self._run_loop_executor.run_loop and receives a Future.
         protocol_thread=ProtocolThread(),
-        # Thread is constructed here but NOT started: a host with a display
-        # starts it from its display widget, which it renders through.
-        scope_display_thread=ScopeDisplayThread(),
         **built,
     )
 
@@ -245,7 +234,6 @@ def create_default(
     scope_names = [f.metadata[_NAME] for f in _executor_fields() if _BUILT_WITH not in f.metadata]
     logger.info(
         f'[LVP Main  ] ExecutorRegistry: created + started {", ".join(built_names)} '
-        f"+ protocol_thread around the scope's {' and '.join(scope_names)} lanes; "
-        "scope_display_thread constructed (started by the host's display)"
+        f"+ protocol_thread around the scope's {' and '.join(scope_names)} lanes"
     )
     return bundle

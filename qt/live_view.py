@@ -1,14 +1,12 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The live camera image: a QOpenGLWidget that draws the newest delivered frame.
 
-Where the frame comes from: ``scope.imaging.add_frame_listener``, not the
-session's ``ScopeDisplayThread``. The display thread is a pull loop built
-for the Kivy widget: it polls ``imaging.buffered_image`` (5 ms between
-empty polls), converts each 12-bit frame to 8 bits on the CPU with a LUT,
-copies it to bytes, and posts the bytes to the UI thread, all in Python,
-holding the interpreter for each step. The frame listener is a push: the
-camera's delivery thread calls it once per stored frame with the shared,
-read-only ``Frame`` record. Here the listener only keeps the record and asks
+Where the frame comes from: ``scope.imaging.add_frame_listener``, a push:
+the camera's delivery thread calls it once per stored frame with the shared,
+read-only ``Frame`` record. A loop that polled ``imaging.buffered_image``
+would convert each 12-bit frame to 8 bits on the CPU, copy it to bytes and
+post the bytes to the UI thread, all in Python, holding the interpreter for
+each step. Here the listener only keeps the record and asks
 Qt for a repaint, a few microseconds of Python on the camera's thread
 against its 24 ms budget; nothing polls. No frame is converted in Python
 but for the bullseye map, which draws a new picture. The paint uploads the

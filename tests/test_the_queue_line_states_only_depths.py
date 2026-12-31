@@ -1,10 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Every number on the watchdog's queue line is a lane's queue depth.
 
-The protocol and display threads have no queue; the line printed them as
-0 (running) or -1 (not), so an idle session read ``PROTOCOL:-1``, a depth
-below zero. A lane whose depth could not be read printed -1 the same way.
-The threads' states are words now, and a failed read fails the tick.
+The protocol thread has no queue; the line printed it as 0 (running) or -1
+(not), so an idle session read ``PROTOCOL:-1``, a depth below zero. A lane
+whose depth could not be read printed -1 the same way. The thread's state
+is a word now, and a failed read fails the tick.
 """
 
 from __future__ import annotations
@@ -26,14 +26,12 @@ def _queue_line_pairs(caplog) -> dict[str, str]:
     return dict(pair.split(':') for pair in line.split('Queues -- ')[1].split())
 
 
-def test_an_idle_sessions_line_states_depths_and_the_threads_in_words(sim_session, caplog):
+def test_an_idle_sessions_line_states_depths_and_the_thread_in_a_word(sim_session, caplog):
     caplog.set_level(logging.DEBUG, logger='LVP')
     sim_session.metrics_logger.tick_executor_watchdog()
 
     pairs = _queue_line_pairs(caplog)
-    threads = {name: pairs.pop(name) for name in ('PROTOCOL', 'SCOPEDISPLAY')}
-    # No run is in flight, and a host with no display never starts its thread.
-    assert threads == {'PROTOCOL': 'idle', 'SCOPEDISPLAY': 'off'}
+    assert pairs.pop('PROTOCOL') == 'idle', 'no run is in flight'
     assert set(pairs) == {
         'IO',
         'MOTION',

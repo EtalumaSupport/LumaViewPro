@@ -721,7 +721,7 @@ def _thread_line(tick: _Tick) -> str:
 
 def _thread_cpu_line(tick: _Tick) -> str | None:
     # Per-thread CPU over the interval -- which thread is hot (protocol vs
-    # scope_display vs camera). Pairs with [THREAD METRICS] counts above; same
+    # main vs camera). Pairs with [THREAD METRICS] counts above; same
     # names. Absent until there is a baseline, and on a tick where no thread
     # had one. Percentages are per-core (100 = one full core) so total tracks
     # [PROCESS METRICS] CPU.

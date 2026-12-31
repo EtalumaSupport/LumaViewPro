@@ -5,9 +5,8 @@ crosshairs.
 They live here, below the GUI, because the saved overlay copy is part of
 what a capture produces: a script or a REST caller asking for it gets the
 same pixels the Capture button does. The live view draws its bullseye with
-the same renderer into a reused buffer
-(``ScopeDisplay.transform_to_bullseye_prealloc``), so the screen and the
-file cannot disagree about the map.
+the same renderer into a reused buffer (``transform_to_bullseye``'s
+``out``), so the screen and the file cannot disagree about the map.
 """
 
 import cv2
