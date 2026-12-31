@@ -17,7 +17,9 @@ each argument given a value of its schema's kind that is wrong for most members
 folder), against the simulated scope, and names every route that answers
 500 or ``about:blank``. Each is asked with the longest wait, so a blocking
 call is answered its end; a 202 started an operation, so the request was
-accepted, and the operation is stopped.
+accepted, and the operation is stopped and its end waited for. A route refused
+because the walk's own work still holds the scope never read its arguments, so
+the walk names those too.
 """
 
 from __future__ import annotations
@@ -46,6 +48,21 @@ _NOT_WALKED = re.compile(
 )
 
 _FAULTS = '/api/v1/scope/simulation/'
+
+_TAKE_CONTROL = '/api/v1/take_control'
+
+# The refusals that say something else holds the scope: here, work the walk
+# itself started and did not end, since nothing else runs.
+_HELD = {
+    f'urn:lumascope:problem:{reason}'
+    for reason in (
+        'scope_held',
+        'control_session_held',
+        'already_running',
+        'recording_active',
+        'capture_in_flight',
+    )
+}
 
 _WRONG = {
     'string': ('bogus', '', ' ../x'),
@@ -100,10 +117,13 @@ def _ending(client, answer) -> tuple[int, dict]:
     Each call is asked with the longest wait, so a blocking call is answered
     its end. A 202 is a call that started an operation: the request was
     accepted, and the operation, which may run until it is stopped (a
-    recording), is stopped rather than waited for.
+    recording), is stopped and its end waited for: it lets go of the scope
+    before its job ends, so the next route is not refused for it.
     """
     if answer.status_code == 202:
-        client.delete(answer.headers['Location'])
+        job = answer.headers['Location']
+        client.post(f'{job}/stop')
+        client.get(job, headers={'Prefer': 'wait=60'})
         return 202, {}
     return answer.status_code, answer.json() if answer.status_code >= 400 else {}
 
@@ -125,7 +145,7 @@ def session(tmp_path):
 # leaves it out and GitHub runs it at the push (tests/push_set.py).
 @pytest.mark.slow
 def test_no_route_answers_a_bad_request_as_a_fault(session):
-    wrong = []
+    wrong, held = [], []
     with TestClient(build_app(session), raise_server_exceptions=False) as client:
         document = client.get('/api/v1/openapi.json').json()
         protocol = client.post('/api/v1/new_protocol').json()['handle']
@@ -181,9 +201,15 @@ def test_no_route_answers_a_bad_request_as_a_fault(session):
                         f'{route} {json.dumps(sent)[:100]}: {status} '
                         f'{problem.get("title")!r} {problem.get("type")}'
                     )
-            # A run a route started is ended before the next route is posted,
-            # so no route is refused for an activity the walk itself left.
-            session._sequenced_capture_runner.wait_for_run_idle(1)
+                if problem.get('type') in _HELD:
+                    held.append(f'{route}: {problem["type"]}')
+                if route == _TAKE_CONTROL and status == 200:
+                    taken = answer.json()['control_session_id']
+                    client.post('/api/v1/end_control', json={'control_session_id': taken})
     # Each operation: the POSTs, the PUTs, and the reads that take arguments.
     assert walked >= 121, f'the walk reached only {walked} routes'
     assert not wrong, '\n'.join(wrong)
+    assert not held, (
+        'Refused before its arguments were read, for work the walk left holding the scope:\n'
+        + '\n'.join(held)
+    )
