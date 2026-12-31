@@ -13,8 +13,10 @@ import contextlib
 import time
 from collections.abc import Callable, Iterator
 
+from PySide6.QtCore import QObject, Signal
 
-class LiveViewStandIn:
+
+class LiveViewStandIn(QObject):
     """A stand-in by design: the subject of each check is a panel's request or lock, not the image."""
 
     def show_held(self, *args, **kwargs) -> None:
@@ -23,11 +25,15 @@ class LiveViewStandIn:
     def fit(self) -> None:
         pass
 
+    crosshairsChanged = Signal(bool)
     crosshairs_shown = False
     bullseye_shown = False
 
     def set_crosshairs(self, shown: bool) -> None:
+        if shown == self.crosshairs_shown:
+            return
         self.crosshairs_shown = shown
+        self.crosshairsChanged.emit(shown)
 
     frozen = False
 

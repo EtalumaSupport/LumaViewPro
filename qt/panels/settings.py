@@ -330,6 +330,10 @@ class MicroscopeSettingsPanel(Panel):
             self._scale_bar,
         )
         self._crosshairs = name_control(QCheckBox(), 'CROSSHAIRS')
+        # The view holds whether they are drawn; the box shows what it says,
+        # whichever control asked it. setChecked emits no click.
+        self._crosshairs.setChecked(self.context.live_view.crosshairs_shown)
+        self.context.live_view.crosshairsChanged.connect(self._crosshairs.setChecked)
         self._crosshairs.clicked.connect(self._crosshairs_clicked)
         form.addRow(
             self._tip(
@@ -615,6 +619,7 @@ class MicroscopeSettingsPanel(Panel):
         self._about_action.setEnabled(not held)
 
     def close_panel(self) -> None:
+        self.context.live_view.crosshairsChanged.disconnect(self._crosshairs.setChecked)
         self.session.remove_settings_listener(self._settings_changed)
         self.session.remove_status_listener(self._status_edge)
         self.session.scope.runtime_state.remove_optics_listener(self._optics_changed)

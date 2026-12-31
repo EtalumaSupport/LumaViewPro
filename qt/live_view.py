@@ -321,6 +321,8 @@ class LiveView(QOpenGLWidget):
     cursorPixelChanged = Signal(int, int)
     # Where the image is drawn moved: a zoom, a pan, Fit, 1:1 or a new frame size.
     placementChanged = Signal()
+    # The crosshairs came on or went off, whichever control asked.
+    crosshairsChanged = Signal(bool)
 
     def __init__(self, session: ScopeSession, parent=None) -> None:
         super().__init__(parent)
@@ -566,8 +568,11 @@ class LiveView(QOpenGLWidget):
 
     def set_crosshairs(self, shown: bool) -> None:
         """Draw the crosshairs or not; the person's click is recorded by the control that asked."""
+        if shown == self._crosshair:
+            return
         self._crosshair = shown
         self.update()
+        self.crosshairsChanged.emit(shown)
 
     def set_contrast_stretch(self, on: bool) -> None:
         """Stretch each live frame's contrast to its own range, as Kivy's Live Image Contrast Stretching."""

@@ -23,13 +23,9 @@ import time  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 
 from qt.dispatch import QtScheduler, install_ui_dispatcher  # noqa: E402
+from qt.tests.in_process import LiveViewStandIn  # noqa: E402
 
 SHOTS = testing.REPO / 'qt' / '_shots'
-
-
-class _LiveViewStandIn:
-    def set_crosshairs(self, shown: bool) -> None:
-        pass
 
 
 def _pump(app, seconds: float) -> None:
@@ -55,7 +51,7 @@ def main() -> None:
         panel = MicroscopeSettingsPanel(
             PanelContext(
                 session=session,
-                live_view=_LiveViewStandIn(),
+                live_view=LiveViewStandIn(),
                 scheduler=QtScheduler(),
                 objective=ObjectiveAsker(session, box_window()),
                 stage_map=StageMap(session),

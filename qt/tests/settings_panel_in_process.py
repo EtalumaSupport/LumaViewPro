@@ -45,10 +45,12 @@ class _LiveViewStandIn(LiveViewStandIn):
     """A stand-in by design: the subject is the panel's request, and each crosshair it asks for is recorded."""
 
     def __init__(self) -> None:
+        super().__init__()
         self.crosshairs: list[bool] = []
 
     def set_crosshairs(self, shown: bool) -> None:
         self.crosshairs.append(shown)
+        super().set_crosshairs(shown)
 
 
 @pytest.fixture(autouse=True)
@@ -900,6 +902,29 @@ def test_advanced_settings_closed_by_escape_records_one_close(session, monkeypat
         panel.close_panel()
         window.close()
     assert closes == ['Advanced Settings']
+
+
+def test_the_crosshairs_box_shows_what_the_live_view_draws(session):
+    """Crosshairs turned on or off by another control show in the box, at once and when the panel is built after."""
+    _app, session = session
+    live_view = _LiveViewStandIn()
+    panel, _window = _panel(session, live_view)
+    later = None
+    try:
+        assert not panel._crosshairs.isChecked()
+        live_view.set_crosshairs(True)
+        assert panel._crosshairs.isChecked()
+        later, _its_window = _panel(session, live_view)
+        assert later._crosshairs.isChecked()
+
+        # The person's next click turns off what the box says is on.
+        panel._crosshairs.click()
+        assert not live_view.crosshairs_shown
+        assert not later._crosshairs.isChecked()
+    finally:
+        panel.close_panel()
+        if later is not None:
+            later.close_panel()
 
 
 def test_the_scale_bar_is_under_display_before_the_crosshairs(session):
