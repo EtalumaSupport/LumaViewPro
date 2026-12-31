@@ -23,7 +23,9 @@ which holds the window's one plate map while it is open (``ui/stage.py``):
   axis: the plate position where the stage is, in mm, the box committing a
   typed position as a move to that plate position, Set and Go to its
   bookmark, and its fine and coarse jogs; then the plate map's place, with
-  click-to-move.
+  click-to-move; then, on a scope whose owner calibrates its stage (the
+  LS720), Calibrate XY, which opens the window's steps
+  (``qt.calibration_steps``), and Clear Calibration, which asks first.
 - Z: a slider spanning Z's travel (``MotionAPI.axis_limits('Z')``, display
   only) at Z's target, the box at the Z the API knows; fine and coarse
   jogs; Home, Set Z, Set All Z, Go to Set Z.
@@ -61,7 +63,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
-from qt import gestures
+from qt import gestures, questions
 from qt.commit_box import CommitBox, typed_number
 from qt.control_names import name_control
 from qt.icon_button import icon_button
@@ -74,6 +76,7 @@ from qt.style import crowded
 if TYPE_CHECKING:
     from lumascope import AxisPosition, PositionChanged, SettingsChanged, TurretChanged
     from _lumascope.modules.operation import Operation
+    from qt.calibration_steps import CalibrationSteps
 
 # How long a run of slider and wheel changes is gathered before the one
 # move to where it ended is asked, as the Kivy slider's trigger gathers them.
@@ -329,6 +332,26 @@ class MotionPanel(Panel):
         self._map_holder = QWidget()
         QVBoxLayout(self._map_holder).setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._map_holder)
+        steps = self.context.calibration_steps
+        if steps is not None:
+            calibration = QHBoxLayout()
+            calibration.addWidget(
+                push_button(
+                    'Calibrate XY...',
+                    'Calibrate where the plate sits,\nfrom two corner wells you center',
+                    'CALIBRATE_XY',
+                    lambda: self._calibrate_xy(steps),
+                )
+            )
+            calibration.addWidget(
+                push_button(
+                    'Clear Calibration...',
+                    'Go back to the shipped XY calibration',
+                    'CLEAR_XY_CALIBRATION',
+                    self._ask_to_clear_calibration,
+                )
+            )
+            layout.addLayout(calibration)
         return section
 
     def _build_focus(self) -> QWidget:
@@ -645,6 +668,30 @@ class MotionPanel(Panel):
         session = self.session
         gestures.submit_move(
             session, label, lambda: session.start_go_to_bookmark(axes), self.redraw
+        )
+
+    def _calibrate_xy(self, steps: CalibrationSteps) -> None:
+        gui_logger.button('CALIBRATE_XY')
+        steps.open()
+
+    def _ask_to_clear_calibration(self) -> None:
+        gui_logger.button('CLEAR_XY_CALIBRATION')
+        questions.ask(
+            self._xy_group.window(),
+            'Clear Calibration',
+            'The stage goes back to the shipped XY calibration. Every protocol step, tile and '
+            'bookmark moves with it. To get this calibration back, you must calibrate again.',
+            'Clear Calibration',
+            'Cancel',
+            self._clear_calibration,
+        )
+
+    def _clear_calibration(self) -> None:
+        gestures.submit_move(
+            self.session,
+            'CLEAR_XY_CALIBRATION',
+            self.session.scope.motion.clear_xy_calibration,
+            self.redraw,
         )
 
     def _home_stage(self) -> None:

@@ -45,6 +45,7 @@ from _lumascope.modules import gui_logger, live_work
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.scope_parts import Board
 
+from qt.calibration_steps import CalibrationSteps
 from qt.capture_caption import CaptureCaption
 from qt.control_banner import ControlBanner
 from qt.control_names import name_control
@@ -279,7 +280,7 @@ class SidePanel(QWidget):
         self.setGeometry(x, 0, SIDE_PANEL_WIDTH, height)
 
 
-# What moves a banner's bottom edge, which the notice strip starts under.
+# What moves the bottom edge of a banner or the calibration steps, which the notice strip starts under.
 _BANNER_PLACED = frozenset(
     {QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.Resize, QEvent.Type.Move}
 )
@@ -290,12 +291,13 @@ class Canvas(QWidget):
 
     The side panels over its edges, the camera row over its bottom center,
     the notice strip across its top between the panels (``qt.notice_strip``),
-    the capture caption above the camera row (``qt.capture_caption``) and the
-    banners (control, homing), in that order, each drawn over the ones
-    before it; over them all, the layer the boxes that hold the window are
-    drawn in (``qt.box_layer``). The strip
-    starts under a banner over the image's top edge, so neither hides the
-    other.
+    the capture caption above the camera row (``qt.capture_caption``), the
+    LS720's calibration steps across the top between the panels
+    (``qt.calibration_steps``) and the banners (control, homing), in that
+    order, each drawn over the ones before it; over them all, the layer the
+    boxes that hold the window are drawn in (``qt.box_layer``). The strip
+    starts under the calibration steps and a banner over the image's top
+    edge, so none of them hides it.
     """
 
     def __init__(self, stack: QStackedWidget) -> None:
@@ -307,6 +309,7 @@ class Canvas(QWidget):
         self.capture_caption = CaptureCaption(self)
         self.banners: list[QWidget] = []
         self.notice_strip = NoticeStrip(self)
+        self.calibration_steps: CalibrationSteps | None = None
         self.box_layer = modality.box_layer(self)
 
     def add_banners(self, *banners: QWidget) -> None:
@@ -316,6 +319,12 @@ class Canvas(QWidget):
             banner.installEventFilter(self)
         self.order_overlays()
 
+    def add_calibration_steps(self, steps: CalibrationSteps) -> None:
+        """Put ``steps`` across the image's top between the side panels, the strip kept under them."""
+        self.calibration_steps = steps
+        steps.installEventFilter(self)
+        self.order_overlays()
+
     def order_overlays(self) -> None:
         """Stack the overlays in their one order, the box layer last; the one routine that orders them."""
         overlays = (
@@ -323,6 +332,7 @@ class Canvas(QWidget):
             self.camera_row,
             self.notice_strip,
             self.capture_caption,
+            self.calibration_steps,
             *self.banners,
             self.box_layer,
         )
@@ -331,9 +341,11 @@ class Canvas(QWidget):
                 overlay.raise_()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        # A banner shown, hidden or resized moves the strip's top.
-        if watched in self.banners and event.type() in _BANNER_PLACED:
-            self._place_strip()
+        # A banner or the calibration steps shown, hidden or resized moves the strip's top.
+        if event.type() in _BANNER_PLACED and (
+            watched in self.banners or watched is self.calibration_steps
+        ):
+            self._place_across_the_top()
         return False
 
     def resizeEvent(self, event: QResizeEvent) -> None:
@@ -357,20 +369,21 @@ class Canvas(QWidget):
                 (width - caption.width()) // 2,
                 height - hint.height() - caption.height() - KIVY_LAYOUT_PX,
             )
-        self._place_strip()
+        self._place_across_the_top()
 
-    def _place_strip(self) -> None:
+    def _place_across_the_top(self) -> None:
+        """The calibration steps, then the notice strip under them and any banner, between the side panels as they stand."""
         left = max((p.x() + p.width() for p in self.side_panels if p.side == Place.LEFT), default=0)
         right = min(
             (p.x() for p in self.side_panels if p.side == Place.RIGHT), default=self.width()
         )
-        top = max(
-            (b.y() + b.height() for b in self.banners if b.isVisible() and b.y() == 0),
-            default=0,
-        )
-        self.notice_strip.place(
-            left + KIVY_LAYOUT_PX, top + KIVY_LAYOUT_PX, right - left - 2 * KIVY_LAYOUT_PX
-        )
+        x, width = left + KIVY_LAYOUT_PX, right - left - 2 * KIVY_LAYOUT_PX
+        above = [b for b in self.banners if b.y() == 0]
+        if self.calibration_steps is not None:
+            self.calibration_steps.place(x, KIVY_LAYOUT_PX, width)
+            above.append(self.calibration_steps)
+        top = max((w.y() + w.height() for w in above if w.isVisible()), default=0)
+        self.notice_strip.place(x, top + KIVY_LAYOUT_PX, width)
 
 
 class LeftSections(LoggedSections):
@@ -443,6 +456,7 @@ class MainWindow(QMainWindow):
         self.objective: ObjectiveAsker | None = None
         self.control_banner: ControlBanner | None = None
         self.homing_banner: HomingBanner | None = None
+        self.calibration_steps: CalibrationSteps | None = None
         self.plugin_panels: PluginPanels | None = None
         self._tooltips: TooltipGate | None = None
         self._session: ScopeSession | None = None
@@ -509,6 +523,9 @@ class MainWindow(QMainWindow):
         yield
 
         self.objective = ObjectiveAsker(session, self)
+        if session.scope.capabilities.has_xy_calibration:
+            self.calibration_steps = CalibrationSteps(session, live_view, self._canvas)
+            self._canvas.add_calibration_steps(self.calibration_steps)
         # The map's step markers are the open protocol's, handed over by its panel.
         stage_map = StageMap(session)
         context = PanelContext(
@@ -516,6 +533,7 @@ class MainWindow(QMainWindow):
             live_view=live_view,
             scheduler=self.scheduler,
             objective=self.objective,
+            calibration_steps=self.calibration_steps,
             stage_map=stage_map,
             open_channel_panel=self._open_channel_panel,
             protocol_editor=self._protocol_editor,
@@ -632,6 +650,8 @@ class MainWindow(QMainWindow):
             self.control_banner.release()
         if self.homing_banner is not None:
             self.homing_banner.release()
+        if self.calibration_steps is not None:
+            self.calibration_steps.release()
         if self.objective is not None:
             self.objective.release()
         if self.plugin_panels is not None:

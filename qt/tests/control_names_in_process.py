@@ -3,7 +3,8 @@
 
 The window is the real one (``qt.main_window.MainWindow``), fitted over a
 simulated session and shown as it is while the scope comes up, its image not
-drawn, so it needs no OpenGL. It is read with and without a turret, in engineering mode, with a plugin that describes a
+drawn, so it needs no OpenGL. It is read with and without a turret, on the
+LS720, whose XY stage its owner calibrates, in engineering mode, with a plugin that describes a
 panel and a post-processor sharing a key, and with each part built on
 demand opened: Advanced Settings, Object Analysis, Object Plotting, the
 objective question.
@@ -173,7 +174,7 @@ def _read(window, session, app) -> tuple[list[str], list[str]]:
 
 
 # parametrize-justified: each model is a session and a window of its own.
-@pytest.mark.parametrize('model', ['LS850', 'LS850T'])
+@pytest.mark.parametrize('model', ['LS850', 'LS850T', 'LS720'])
 def test_every_control_has_a_name_and_no_two_share_one(model):
     from _lumascope.modules.scope_session import ScopeSession
     from _lumascope.rest.served import ServedBeside
@@ -202,6 +203,9 @@ def test_every_control_has_a_name_and_no_two_share_one(model):
             ScopeSession.set_ui_dispatcher(None)
     assert not unnamed, '\n'.join(unnamed)
     assert [name for name, count in collections.Counter(names).items() if count > 1] == []
+    # The XY calibration's steps and its two buttons are the LS720's alone.
+    calibration = {'CALIBRATE_XY', 'CLEAR_XY_CALIBRATION', 'CALIBRATE_XY_STEPS'}
+    assert calibration & set(names) == (calibration if model == 'LS720' else set())
     # What the reading would miss without a word: a part it did not open.
     opened = {
         'ADVANCED_SETTINGS',

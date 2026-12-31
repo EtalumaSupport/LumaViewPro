@@ -57,7 +57,7 @@ def main() -> None:
         from qt.panels import PanelContext
         from qt.dispatch import QtScheduler
         from qt.objective_question import ObjectiveAsker
-        from qt.tests.in_process import box_window
+        from qt.tests.in_process import LiveViewStandIn, box_window
         from qt.panels.motion_stage_map import StageMap
         from qt.panels.motion import MotionPanel
 
@@ -112,9 +112,10 @@ def main() -> None:
         editors: list[ProtocolPanel] = []
         context = PanelContext(
             session=session,
-            live_view=None,
+            live_view=LiveViewStandIn(),
             scheduler=QtScheduler(),
             objective=objective,
+            calibration_steps=None,
             stage_map=StageMap(session),
             open_channel_panel=lambda: None,
             protocol_editor=lambda: editors[0],

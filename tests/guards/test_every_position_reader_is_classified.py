@@ -63,6 +63,8 @@ CLASSIFIED = {
     'src/_lumascope/modules/scope_session.py::ScopeSession.get_sequenced_capture_config': FEEDS_A_REFUSING_API,
     'src/_lumascope/modules/scope_session.py::ScopeSession.status_at_edge': DISPLAYS,
     'src/_lumascope/modules/protocol_step_runner.py::ProtocolStepRunner._grease_redist_w_pos': RUN,
+    'qt/calibration_steps.py::CalibrationSteps._stage_place': FEEDS_A_REFUSING_API,
+    'qt/calibration_steps.py::CalibrationSteps.redraw': DISPLAYS,
     'qt/panels/motion.py::MotionPanel._draw_z': DISPLAYS,
     'qt/panels/motion.py::MotionPanel.redraw': DISPLAYS,
     'qt/panels/motion_stage_map.py::StageMap._draw': DISPLAYS,

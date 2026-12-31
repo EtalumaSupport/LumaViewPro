@@ -54,6 +54,7 @@ if TYPE_CHECKING:
 
     from _lumascope.modules.scope_session import ScopeSession
     from _lumascope.rest.served import ServedBeside
+    from qt.calibration_steps import CalibrationSteps
     from qt.dispatch import QtScheduler
     from qt.live_view import LiveView
     from qt.objective_question import ObjectiveAsker
@@ -114,6 +115,10 @@ class PanelContext:
         objective: The window's one objective question, shown when the
             Session tells it; a panel's Assign Objective asks it
             (``ask_to_assign``).
+        calibration_steps: The window's Calibrate XY steps, which the XY
+            Stage Control's button opens (``open``); None on a scope whose
+            owner does not calibrate its stage
+            (``capabilities.has_xy_calibration``).
         stage_map: The window's one plate map, which the window moves into
             the open section's ``map_holder``, as Kivy moves its one stage
             widget; a panel hears its presses (``plate_clicked``).
@@ -132,6 +137,7 @@ class PanelContext:
     live_view: LiveView
     scheduler: QtScheduler
     objective: ObjectiveAsker
+    calibration_steps: CalibrationSteps | None
     stage_map: StageMap
     open_channel_panel: Callable[[], None]
     protocol_editor: Callable[[], ProtocolPanel]

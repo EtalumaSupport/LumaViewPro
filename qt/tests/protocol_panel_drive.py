@@ -147,6 +147,7 @@ def main() -> None:
                 live_view=live_view,
                 scheduler=scheduler,
                 objective=ObjectiveAsker(session, box_window()),
+                calibration_steps=None,
                 stage_map=StageMap(session),
                 open_channel_panel=lambda: channel_panel_opens.append(True),
                 protocol_editor=lambda: None,

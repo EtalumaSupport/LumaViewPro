@@ -31,12 +31,16 @@ def _rgba(color: QColor) -> str:
     return f'rgba({color.red()}, {color.green()}, {color.blue()}, {color.alpha()})'
 
 
-# A box's ground, outline and corners (``qt.style``), so a line and a box read alike.
-_LINE_SHEET = (
-    f'#notice_line {{ background: {_rgba(MESSAGE_GROUND)};'
-    f' border-radius: {MESSAGE_RADIUS_PX}px; border: 1px solid {_rgba(MESSAGE_OUTLINE)}; }}'
-    ' #notice_line QLabel { color: white; }'
-)
+def line_sheet(name: str) -> str:
+    """The sheet of what lies over the image as a line does, the widget whose object name is ``name``.
+
+    A box's ground, outline and corners (``qt.style``), so a line and a box read alike.
+    """
+    return (
+        f'#{name} {{ background: {_rgba(MESSAGE_GROUND)};'
+        f' border-radius: {MESSAGE_RADIUS_PX}px; border: 1px solid {_rgba(MESSAGE_OUTLINE)}; }}'
+        f' #{name} QLabel {{ color: white; }}'
+    )
 
 
 class NoticeLine(QFrame):
@@ -51,7 +55,7 @@ class NoticeLine(QFrame):
         self._words = words
         self._closed = False
         self.setObjectName('notice_line')
-        self.setStyleSheet(_LINE_SHEET)
+        self.setStyleSheet(line_sheet('notice_line'))
         row = QHBoxLayout(self)
         row.setContentsMargins(16, 12, 12, 12)
         row.setSpacing(16)
