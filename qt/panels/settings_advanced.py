@@ -669,7 +669,8 @@ class AdvancedSettingsDialog(QDialog):
         gui_logger.text_input('ACCELERATION', typed)
         limit_pct = whole_number_in(typed)
         if limit_pct is None:
-            self._accel_text.put_back(str(self.session.acceleration_limit_pct))
+            # The slider beside it shows the stored limit.
+            self._accel_text.put_back(str(self._accel_slider.value()))
             gui_logger.text_input('ACCELERATION_APPLIED', self._accel_text.text())
             return
         self._set_acceleration(limit_pct)
