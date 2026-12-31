@@ -31,6 +31,7 @@ from _lumascope.drivers import firmware_packages
 from _lumascope.drivers.exceptions import BoardPortFailedError
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID
 from _lumascope.drivers.sim_wire.mp import ad7173
+from _lumascope.drivers.sim_wire.mp.fans import FAN_FAULTS, FANS
 from _lumascope.drivers.sim_wire.mp.tmc5072 import AXES, CHIP_FAULTS, CHIPS, FAULTS
 from _lumascope.drivers.sim_wire.port import BoardImage, EmulatedBoard, EmulatedPort
 from _lumascope.drivers.unit_file import migrated, unit_file_bytes
@@ -272,8 +273,10 @@ class MotorBoardSpec:
         return cls(config['Microscope'], axes, unit_config=config, **spec)
 
     def __post_init__(self):
-        if not self.axes:
-            raise ValueError(f'{self.model}: a motor board with no axes is not a motor board')
+        # A 5.0 board waiting for its unit's file states none; no field board
+        # is made without one.
+        if not self.axes and self.dialect != EL0940_DIALECT:
+            raise ValueError(f'{self.model}: a {self.dialect} motor board has an axis at least')
         unknown = set(self.axes) - set(AXES)
         if unknown:
             raise ValueError(f'{self.model}: unknown axes {sorted(unknown)}')
@@ -346,7 +349,11 @@ class MotorBoardSpec:
             runtime=runtime,
             files=files,
             module_path=module_path(self.timing),
-            faults={**dict.fromkeys(AXES, FAULTS), **dict.fromkeys(CHIPS, CHIP_FAULTS)},
+            faults={
+                **dict.fromkeys(AXES, FAULTS),
+                **dict.fromkeys(CHIPS, CHIP_FAULTS),
+                **dict.fromkeys(FANS, FAN_FAULTS),
+            },
             label=f'[sim motor {self.model} fw {firmware} {self.timing}]',
             oracle=self.oracle,
         )

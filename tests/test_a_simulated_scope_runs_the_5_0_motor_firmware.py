@@ -170,3 +170,34 @@ def test_a_unit_file_the_board_cannot_use_is_told_once_with_the_boards_words(
         assert 'motorconfig2.json does not parse' in told[0].detail
     finally:
         session.shutdown()
+
+
+@pytest.mark.slow
+@pytest.mark.firmware_tier
+def test_a_board_whose_unit_file_states_no_axis_comes_up_and_moves_nothing(tmp_path, center_posts):
+    """A board that left its test stand waiting for a unit: the motor part is
+    up with no fault to tell, no axis and no fan, so the startup motion homes
+    nothing and a home or a move is refused."""
+    session = ScopeSession.create(
+        complete_settings(
+            simulator_tier='firmware', simulator_firmware='5.0', live_folder=str(tmp_path)
+        ),
+        simulate=True,
+        simulated_scope=SimulatedScope(
+            unit_config=unit_config(''), motor_fan={'HiLo': 'none', 'PWM': 'none'}
+        ),
+    )
+    try:
+        scope = session.scope
+        (motor,) = [p for p in session.bring_up_record.parts if p.board == Board.MOTOR]
+        assert (motor.up, motor.reason) == (True, None)
+        assert not scope.capabilities.axes
+        assert scope.capabilities.fans == ()
+        session.startup_motion()
+        for asked in (scope.motion.home, lambda: scope.motion.move_z(100.0)):
+            with pytest.raises(HardwareCommandRefusedError) as refused:
+                asked()
+            assert refused.value.reason == 'axis_absent'
+        assert [p for p in center_posts if p.category == 'Motion'] == []
+    finally:
+        session.shutdown()

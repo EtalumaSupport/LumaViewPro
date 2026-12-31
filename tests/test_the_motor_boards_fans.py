@@ -11,6 +11,7 @@ on a board.
 """
 
 import dataclasses
+import time
 
 import pytest
 
@@ -88,6 +89,37 @@ def test_each_fan_is_set_stored_and_read_back_and_answers_during_a_home(tmp_path
     during = motion.read_fans()
     homing.result(timeout=COMPLETION_TIMEOUT)
     assert (during.on_off_fan, during.pwm_fan_pct) == (FanSpeed.LOW, 40)
+
+
+def _wait_for_count(motion, rpm: int) -> None:
+    """Return once the tachometer states ``rpm``. The board counts a second
+    at a time by its own clock, so a change shows up to two seconds later;
+    one that has not shown within ten fails here."""
+    deadline = time.monotonic() + 10.0
+    while (counted := motion.read_fans().tachometer_rpm) != rpm:
+        assert time.monotonic() < deadline, f'the tachometer still states {counted}, not {rpm}'
+        time.sleep(0.05)
+
+
+@pytest.mark.slow
+@pytest.mark.firmware_tier
+def test_the_tachometer_counts_a_fan_that_turns_and_nothing_from_one_that_stopped(
+    tmp_path, closing
+):
+    """The on/off fan alone: counted at high, not once off; driven high again
+    and stopped by a fault, not counted though its setting still reads high."""
+    session = _session(tmp_path, motor_fan=_ON_OFF_FAN)
+    closing(session)
+    motion = session.scope.motion
+
+    _wait_for_count(motion, 3240)
+    motion.set_on_off_fan(FanSpeed.OFF)
+    _wait_for_count(motion, 0)
+    motion.set_on_off_fan(FanSpeed.HIGH)
+    _wait_for_count(motion, 3240)
+    session.scope.simulation.stop_fan(Fan.ON_OFF)
+    _wait_for_count(motion, 0)
+    assert motion.read_fans().on_off_fan == FanSpeed.HIGH
 
 
 @pytest.mark.slow

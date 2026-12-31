@@ -70,7 +70,8 @@ def test_each_fan_is_shown_as_the_board_states_it_and_set_from_its_row(monkeypat
         dialog.show()
         pump_until(app, lambda: fans.on_off.currentText() == 'High')
         assert (fans.pwm_slider.value(), fans.pwm_value.text()) == (100, '100')
-        assert fans.tachometer.text() == 'No pulses', 'two fans on one line: never a speed'
+        # Two fans on one line: never a speed.
+        pump_until(app, lambda: fans.tachometer.text() == 'Pulses arriving')
         assert all(w.isVisibleTo(dialog) for w in (fans.on_off, fans.pwm, fans.tachometer))
 
         # Read again with nobody asking.
@@ -130,7 +131,7 @@ def test_only_a_fitted_fan_has_a_row_and_one_fan_alone_has_a_speed():
     with _dialog(motor_fan=_ONE_FAN) as (app, _session, dialog):
         fans = dialog._fans
         dialog.show()
-        pump_until(app, lambda: fans.tachometer.text() == '0 rpm')
+        pump_until(app, lambda: fans.tachometer.text() == '4800 rpm')
         assert not fans.on_off.isVisibleTo(dialog)
         assert fans.pwm.isVisibleTo(dialog)
 

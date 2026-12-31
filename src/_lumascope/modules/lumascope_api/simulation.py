@@ -30,15 +30,18 @@ import enum
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
-from _lumascope.drivers.protocols import ChecksItsDrivers
+from _lumascope.drivers.protocols import ChecksItsDrivers, DrivesFans
 from _lumascope.drivers.sim_wire.port import EmulatedBoard
 from _lumascope.drivers.camera import Frame
+from _lumascope.drivers.sim_wire.mp.dac80508 import CHANNELS as LED_CHANNELS
+from _lumascope.drivers.sim_wire.mp.fans import HILO, PWM, STOPPED
 from _lumascope.drivers.simulated_camera import SensorExposure, SimulatedCamera, SimulatedStall
 from _lumascope.drivers.simulated_fx2 import SimulatedFX2
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from _lumascope.drivers.simulated_specimen import ImageSlide, RonchiRuling, Slide, read_pictures
 from _lumascope.drivers.simulated_tmcm6110 import SimulatedTmcm6110
+from _lumascope.lib.fans import Fan
 from _lumascope.lib.motor_drivers import MotorDriverFault
 from _lumascope.modules.activity_claim import guarded_write
 from _lumascope.modules.api_surface import Admission, api, api_fields
@@ -66,6 +69,10 @@ _DRIVER_OF_AXIS = {
     'T': ('ZT', 'drv_err1'),
     'Z': ('ZT', 'drv_err2'),
 }
+
+
+# Each fan's name in the simulated hardware.
+_FAN_IN_HARDWARE = {Fan.ON_OFF: HILO, Fan.PWM: PWM}
 
 
 class HomeFault(enum.StrEnum):
@@ -447,6 +454,11 @@ class SimulatedScope:
     classic_held_by_another_program: bool = False
     unidentified_usb_devices: int = 0
     boards_without_firmware: frozenset[Board] = frozenset()
+    # Engineering, not published: the LED board's channels, 0 to 7, with no
+    # LED on them, as a test stand wired to a few has. The board drives such a
+    # channel and its ADC reads no current from it. An EL-0940 LED board's on
+    # the ``firmware`` and ``realistic`` tiers alone. Empty is an LED on each.
+    empty_led_channels: tuple[int, ...] = ()
 
     @property
     def slide_on_stage(self) -> Slide | RonchiRuling | ImageSlide:
@@ -485,6 +497,13 @@ class SimulatedScope:
                 argument='boards_without_firmware',
                 value=self.boards_without_firmware,
                 takes='the LED board, the motor board or both',
+            )
+        if not set(self.empty_led_channels) <= set(range(LED_CHANNELS)):
+            raise ArgumentRefusedError(
+                'fault_bound',
+                argument='empty_led_channels',
+                value=self.empty_led_channels,
+                takes=f'channels from 0 to {LED_CHANNELS - 1}',
             )
         if self.ronchi_lines_per_mm is not None:
             # No member's argument check stands before a record's build, so
@@ -947,6 +966,34 @@ class SimulationAPI:
         self._record(
             'fail_motor_driver', lambda: target.clear(chip, chip_fault), axis=axis, fault=fault
         )
+
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
+    @_guarded_write
+    def stop_fan(self, fan: Fan) -> None:
+        """``fan`` no longer turns in the simulated hardware, until ``clear``.
+
+        The board goes on driving it, and its tachometer counts nothing from
+        it: a fan unplugged, jammed or dead.
+
+        Args:
+            fan: The fan that stops.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'`` for ``fan``;
+                ``'needs_simulated_scope'``; ``'fault_unknown'`` for a scope
+                with no motor board; ``'not_injectable_on_board'`` on every
+                board but one on the 5.0 firmware, the only one that states
+                its fans.
+        """
+        self._refuse_unless_simulated('stop_fan')
+        target = self._board('stop_fan', Board.MOTOR)
+        if not (
+            isinstance(target, EmulatedBoard) and isinstance(self._scope._motion_driver, DrivesFans)
+        ):
+            raise self._not_injectable('stop_fan', target)
+        in_hardware = _FAN_IN_HARDWARE[fan]
+        target.inject(in_hardware, STOPPED)
+        self._record('stop_fan', lambda: target.clear(in_hardware, STOPPED), fan=fan)
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write

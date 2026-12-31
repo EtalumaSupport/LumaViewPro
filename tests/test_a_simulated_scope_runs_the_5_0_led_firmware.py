@@ -27,8 +27,10 @@ from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     MissingPart,
 )
+from _lumascope.lib.led_selftest import LedSelftestFinding
 from _lumascope.modules.lumascope_api.illumination import LedState
-from _lumascope.modules.scope_parts import Part
+from _lumascope.modules.lumascope_api.simulation import SimulatedScope
+from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.settings_fixtures import complete_settings
@@ -232,3 +234,62 @@ def test_a_scope_on_the_5_0_led_board_shows_a_channel_takes_a_still_and_runs_a_p
         assert outcome.status == 'completed', outcome
     finally:
         session.shutdown()
+
+
+@pytest.mark.slow
+@pytest.mark.firmware_tier
+def test_a_channel_with_no_led_is_found_absent_and_the_others_fitted(tmp_path):
+    session = ScopeSession.create(
+        complete_settings(
+            microscope='LS850',
+            live_folder=str(tmp_path),
+            simulator_tier='firmware',
+            simulator_led_firmware='5.0',
+        ),
+        simulate=True,
+        simulated_scope=SimulatedScope(empty_led_channels=(1, 7)),
+    )
+    try:
+        found = {
+            address: channel.found
+            for address, channel in session.scope.diagnostics.run_led_selftest().channels.items()
+        }
+    finally:
+        session.shutdown()
+    fitted, absent = LedSelftestFinding.FITTED, LedSelftestFinding.ABSENT
+    assert found == {**dict.fromkeys(range(8), fitted), 1: absent, 7: absent}
+
+
+def test_channels_with_no_led_are_refused_where_no_led_firmware_would_read_them():
+    """Each case, refused before anything starts, names the argument."""
+    cases = {
+        'the fast tier': ({'simulator_tier': 'fast'}, {}),
+        'an FX2 LED board': ({'simulator_tier': 'firmware', 'microscope': 'LS620'}, {}),
+        'an LED board running no firmware': (
+            {'simulator_tier': 'firmware'},
+            {'boards_without_firmware': frozenset({Board.LED})},
+        ),
+    }
+    wrong = []
+    for case, (settings, record) in cases.items():
+        try:
+            ScopeSession.create(
+                complete_settings(**settings),
+                simulate=True,
+                simulated_scope=SimulatedScope(empty_led_channels=(1,), **record),
+            ).shutdown()
+        except ArgumentRefusedError as refused:
+            if (refused.reason, refused.argument) != (
+                'needs_simulated_firmware',
+                'sim_empty_led_channels',
+            ):
+                wrong.append(f'{case}: {refused.reason} {refused.argument}')
+        else:
+            wrong.append(f'{case}: not refused')
+    assert not wrong, wrong
+
+
+def test_a_channel_the_led_board_does_not_have_cannot_be_empty():
+    with pytest.raises(ArgumentRefusedError) as refused:
+        SimulatedScope(empty_led_channels=(8,))
+    assert (refused.value.reason, refused.value.argument) == ('fault_bound', 'empty_led_channels')

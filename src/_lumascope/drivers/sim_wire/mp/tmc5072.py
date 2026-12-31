@@ -26,6 +26,9 @@
 # what the chip's registers read and nowhere else: a motor whose driver the
 # chip has shut down still follows its ramp here, which a real one does not.
 #
+# The board's fans, which its firmware drives with no chip between, are
+# `fans.py`'s.
+#
 # Two frames per motor. The PHYSICAL position (`phys`, microsteps from the
 # reference flag's edge) is where the ramp has driven the motor and never
 # changes on a register write; XACTUAL is physical plus an offset, and
@@ -608,8 +611,9 @@ class Chip:
 
 
 class Board:
-    """The XY and ZT chips of an EL-0940, built from the unit config the
-    firmware itself reads plus the simulator's own settings."""
+    """The XY and ZT chips of an EL-0940 and its fans, built from the unit
+    config the firmware itself reads plus the simulator's own settings.
+    `fan_circuits` is None for the chips alone, with no pins to drive a fan."""
 
     # The motor board's oracle is its register writes; it reports no state.
     state_pins = ()
@@ -620,9 +624,11 @@ class Board:
         sim: dict,
         ticks_us: 'Callable[[], int]',
         ticks_diff: 'Callable[[int, int], int]',
+        fan_circuits: object = None,
     ) -> None:
         self.ticks_us = ticks_us
         self.ticks_diff = ticks_diff
+        self.fan_circuits = fan_circuits
         self.instant = sim.get('timing', 'instant') == 'instant'
         fclk = float(sim.get('fclk_hz', 16_000_000))
         present = motorconfig['Axis Present']
@@ -655,13 +661,15 @@ class Board:
         }
 
     def set_fault(self, target: str, name: str, on: bool) -> None:
-        """Switch a fault of an axis's motor, or of a chip, on or off."""
+        """Switch a fault of an axis's motor, of a chip or of a fan on or off."""
         if target in self.chips:
             self.chips[target].set_fault(name, on)
         elif target in self.motors:
             self.motors[target].set_fault(name, on)
+        elif self.fan_circuits is not None and target in self.fan_circuits.NAMES:
+            self.fan_circuits.set_fault(target, name, on)
         else:
-            raise ValueError(f'unknown axis or chip {repr(target)}')
+            raise ValueError(f'unknown axis, chip or fan {repr(target)}')
 
     def written(self, chip_name: str, buf: bytes) -> tuple | None:
         """(axis or None, register, value) of the write a datagram makes, or
@@ -706,6 +714,10 @@ def build(
     the unit config the firmware itself reads at boot. The motor board's
     chips read no pin and time nothing on the bus's clock, so `pin_value`
     and `bus_us` go unused."""
+    # Here and not above: the child finds it beside this file, and
+    # LumaViewPro, which imports this file for its tables, does not.
+    import fans
+
     with open('motorconfig.json', encoding='utf-8') as f:
         motorconfig = json.load(f)
-    return Board(motorconfig, sim, ticks_us, ticks_diff)
+    return Board(motorconfig, sim, ticks_us, ticks_diff, fans.Fans())

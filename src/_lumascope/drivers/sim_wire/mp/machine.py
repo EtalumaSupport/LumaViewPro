@@ -36,6 +36,13 @@
 #   the model's state after every transfer and every change on a pin the
 #   state reads; the port takes the frames out before the driver reads.
 # The messages themselves are `channel.py`'s.
+#
+# Interrupts. Nothing here can interrupt the firmware, so what would have
+# happened since is caught up (`_catch_up`) when the firmware next reads or
+# changes a pin a fan is driven by: each periodic timer that came due gets its
+# period's pulses on the counted pins, then its callback. Only a firmware that
+# counts a pin's pulses has any: the other firmwares' timers, which nothing
+# simulated shows, never fire.
 
 import json
 import os
@@ -46,6 +53,11 @@ import time
 import channel
 
 _PINS = {}
+# The PWM on each pin that has one.
+_PWMS = {}
+# The handler counting each pin's pulses, and the timers running.
+_counted = {}
+_timers = []
 
 
 class Pin:
@@ -70,11 +82,13 @@ class Pin:
         pass
 
     def _set(self, v: int) -> None:
+        _catch_up(self.id)
         self._v = v
         _pin_changed(self.id)
 
     def value(self, v: int | None = None) -> int | None:
         if v is None:
+            _catch_up(self.id)
             return self._v
         self._set(1 if v else 0)
 
@@ -90,14 +104,17 @@ class Pin:
     def toggle(self) -> None:
         self._set(self._v ^ 1)
 
-    def irq(self, *a: object, **k: object) -> None:
-        pass
+    def irq(self, handler: object = None, *a: object, **k: object) -> None:
+        if handler is not None:
+            _counted[self.id] = handler
 
 
 class PWM:
     def __init__(self, pin: 'Pin', **k: object) -> None:
         self._f = 0
         self._d = 0
+        self._pin_id = pin.id
+        _PWMS[pin.id] = self
 
     def freq(self, f: int | None = None) -> int | None:
         if f is None:
@@ -105,6 +122,7 @@ class PWM:
         self._f = f
 
     def duty_u16(self, d: int | None = None) -> int | None:
+        _catch_up(self._pin_id)
         if d is None:
             return self._d
         self._d = d
@@ -114,13 +132,31 @@ class PWM:
 
 
 class Timer:
-    # Timer callbacks never fire: the firmware uses them only for LEDs and the
-    # fan tachometer, so the simulated board's FAN always states rpm=0.
     PERIODIC = 1
     ONE_SHOT = 0
 
-    def __init__(self, *a: object, **k: object) -> None:
-        pass
+    def __init__(
+        self, id: int = -1, mode: int = PERIODIC, period: int = 0, callback: object = None
+    ) -> None:
+        if mode == Timer.PERIODIC and period and callback is not None:
+            self._period_ms = period
+            self._callback = callback
+            self._since_ms = time.ticks_ms()
+            _timers.append(self)
+
+    def _catch_up(self) -> None:
+        # Periods missed are run as one, at the speed now: what a count of
+        # the last period reads is the same.
+        periods = time.ticks_diff(time.ticks_ms(), self._since_ms) // self._period_ms
+        if periods < 1:
+            return
+        self._since_ms = time.ticks_add(self._since_ms, periods * self._period_ms)
+        for pin_id, handler in _counted.items():
+            for _ in range(
+                _board.fan_circuits.pulses(pin_id, self._period_ms, _pin_level, _pwm_duty)
+            ):
+                handler(_PINS[pin_id])
+        self._callback(self)
 
     def init(self, *a: object, **k: object) -> None:
         pass
@@ -150,6 +186,25 @@ def _read_faults(board) -> None:
             return
         on, axis, name = channel.parse_fault_line(line)
         board.set_fault(axis, name, on)
+
+
+def _catch_up(pin_id: int) -> None:
+    # Before the first transfer there is no model, and no fan has turned.
+    if _board is None or not _counted or pin_id not in _board.fan_circuits.pins:
+        return
+    _read_faults(_board)
+    for timer in _timers:
+        timer._catch_up()
+
+
+def _pin_level(pin_id: int) -> int | None:
+    pin = _PINS.get(pin_id)
+    return None if pin is None else pin._v
+
+
+def _pwm_duty(pin_id: int) -> int | None:
+    pwm = _PWMS.get(pin_id)
+    return None if pwm is None else pwm._d
 
 
 def _pin_value(pin_id: int) -> int:

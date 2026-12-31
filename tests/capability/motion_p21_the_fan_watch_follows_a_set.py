@@ -20,8 +20,8 @@ pulses the same line, and with both the count is neither's.
     python tests/capability/motion_p21_the_fan_watch_follows_a_set.py             # a simulated LS850
     python tests/capability/motion_p21_the_fan_watch_follows_a_set.py --hardware  # the connected scope
 
-The simulated board's tachometer never counts, so the simulator run shows
-only that the watch answers. Neither runs the startup motion: nothing moves
+The simulated board has both fans fitted, so the simulator run checks only
+that the watch answers. Neither runs the startup motion: nothing moves
 and nothing is lit. The fan's percent is put back to what it was found at.
 """
 

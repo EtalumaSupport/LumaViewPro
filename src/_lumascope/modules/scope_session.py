@@ -2891,8 +2891,9 @@ class ScopeSession:
                 ``'missing_key'`` or ``'wrong_kind'``, a ``unit_config``
                 without the ``Microscope``, ``Axis Present`` or ``IniFiles``
                 the simulator boots it by (``IniFiles`` on the field
-                firmware alone), one marking no axis present, or on the 5.0
-                firmware one no unit file can be made from;
+                firmware alone), on the field firmware one marking no axis
+                present, or on the 5.0 firmware one no unit file can be made
+                from;
                 ``'not_offered'``, a register table its ``IniFiles`` names
                 that the simulated firmware does not carry (``argument``
                 names the scope's ``sim_unit_config`` throughout);
@@ -3078,6 +3079,7 @@ class ScopeSession:
                 sim_classic_held_by_another_program=simulated_scope.classic_held_by_another_program,
                 sim_unidentified_usb_devices=simulated_scope.unidentified_usb_devices,
                 sim_boards_without_firmware=simulated_scope.boards_without_firmware,
+                sim_empty_led_channels=simulated_scope.empty_led_channels,
                 on_progress=on_progress,
                 _composition=COMPOSED_BY_CREATE,
             )

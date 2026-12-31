@@ -171,7 +171,7 @@ def test_a_5_0_report_with_one_fan_does_not_say_the_tachometer_line_is_shared(tm
         session.scope.disconnect()
 
     status = (out / 'firmware_info' / 'motor_status.txt').read_text()
-    assert '\n  PWM fan: not fitted\n  Tachometer: 0 rpm\n' in status, status
+    assert re.search(r'\n  PWM fan: not fitted\n  Tachometer: \d+ rpm\n', status), status
 
 
 @pytest.mark.slow

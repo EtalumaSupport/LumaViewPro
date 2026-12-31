@@ -303,6 +303,28 @@ def _on_the_fast_tier(board: str) -> str:
     return f'{board}; this machine has no MicroPython runtime for the others ({missing})'
 
 
+def _refuse_empty_led_channels(
+    channels: tuple[int, ...], sim_tier: str, led_board: LedBoardFamily, runs_firmware: bool
+) -> None:
+    """Refuse LED channels named to have no LED where no LED firmware runs to
+    read them, before anything is started.
+
+    Raises:
+        ArgumentRefusedError: ``'needs_simulated_firmware'``.
+    """
+    if led_board != LedBoardFamily.EL_0940:
+        board = f'the simulated {led_board}'
+    elif sim_tier == 'fast':
+        board = _on_the_fast_tier('the fast simulated LED board')
+    elif not runs_firmware:
+        board = 'the simulated LED board running no firmware'
+    else:
+        return
+    raise ArgumentRefusedError(
+        'needs_simulated_firmware', argument='sim_empty_led_channels', value=channels, board=board
+    )
+
+
 def _refuse_boards_without_firmware(
     boards: frozenset[Board],
     sim_tier: str,
@@ -411,12 +433,14 @@ def _refuse_an_unbootable_unit_config(
                 'wrong_kind', argument=f'{argument}[{key!r}]', value=unit_config[key], takes=takes
             )
     present = {axis for axis, flag in unit_config['Axis Present'].items() if flag}
-    if not present or not present <= set(AXES):
+    # A 5.0 board waiting for its unit's file states no axis.
+    at_least_one = 'at least one of ' if on_the_field_firmware else 'any of '
+    if (on_the_field_firmware and not present) or not present <= set(AXES):
         raise ArgumentRefusedError(
             'wrong_kind',
             argument=f'{argument}[{"Axis Present"!r}]',
             value=unit_config['Axis Present'],
-            takes=f'a mapping marking at least one of {", ".join(AXES)} present, and no other',
+            takes=f'a mapping marking {at_least_one}{", ".join(AXES)} present, and no other',
         )
     if not on_the_field_firmware:
         try:
@@ -1031,12 +1055,17 @@ class Lumascope:
 
     @staticmethod
     def _simulated_led_backend(
-        model: str, sim_tier: str, sim_led_firmware: str, runs_firmware: bool
+        model: str,
+        sim_tier: str,
+        sim_led_firmware: str,
+        runs_firmware: bool,
+        empty_channels: tuple[int, ...],
     ) -> 'SimWireBackend | None':
         """The simulated EL-0940 scope's LED board behind its serial port,
         powered on: the firmware ``sim_led_firmware`` names, emulated, or
         the field runtime with no firmware when not ``runs_firmware``; None
-        on the fast tier, whose board is its driver.
+        on the fast tier, whose board is its driver. ``empty_channels`` have
+        no LED on them.
 
         Built before the scope's firmware step, which finds the board's
         port through it, as a real scope's finds the machine's.
@@ -1059,6 +1088,7 @@ class Lumascope:
                     if firmware == SimulatorFirmware.V5_0
                     else None
                 ),
+                empty_channels=empty_channels,
             )
         return SimWireBackend(None, led=spec)
 
@@ -1119,6 +1149,7 @@ class Lumascope:
         sim_classic_held_by_another_program: bool = False,
         sim_unidentified_usb_devices: int = 0,
         sim_boards_without_firmware: frozenset[Board] = frozenset(),
+        sim_empty_led_channels: tuple[int, ...] = (),
         on_progress: ProgressCallback | None = None,
         _composition: object = None,
     ):
@@ -1263,6 +1294,10 @@ class Lumascope:
                 real hardware, on the fast tier, on a model whose board is
                 not an EL-0940, and with a unit config or a motor fan
                 beside the motor board.
+            sim_empty_led_channels: The LED board's channels with no LED on
+                them (``SimulatedScope.empty_led_channels``). Refused on real
+                hardware, on the fast tier, on a model whose LED board is not
+                an EL-0940, and with that board running no firmware.
             on_progress: Called before each part is connected, with the
                 share of bring-up's steps already done and the step's words
                 (``bring_up.STEPS``), and before a firmware update waiting
@@ -1283,7 +1318,8 @@ class Lumascope:
                 whose motor board is not the simulated 5.0 motor firmware;
                 ``'missing_key'`` or ``'wrong_kind'``, a ``sim_unit_config``
                 without the ``Microscope``, ``Axis Present`` or ``IniFiles``
-                the simulator boots it by, or marking no axis present;
+                the simulator boots it by, or on the field firmware marking no
+                axis present;
                 ``'not_offered'``, a ``sim_tier`` that is not a
                 ``SimulatorTier``, a ``sim_firmware`` or ``sim_led_firmware``
                 that is not a ``SimulatorFirmware``, or a register table its
@@ -1339,6 +1375,7 @@ class Lumascope:
                 sim_boards_without_firmware,
                 bool(sim_boards_without_firmware),
             ),
+            ('sim_empty_led_channels', sim_empty_led_channels, bool(sim_empty_led_channels)),
         ):
             if given and not simulate:
                 raise ArgumentRefusedError('needs_simulated_scope', argument=argument, value=value)
@@ -1402,6 +1439,13 @@ class Lumascope:
                     sim_unit_config,
                     sim_motor_fan,
                 )
+            if sim_empty_led_channels:
+                _refuse_empty_led_channels(
+                    sim_empty_led_channels,
+                    sim_tier,
+                    sim_led_board,
+                    Board.LED not in sim_boards_without_firmware,
+                )
             if sim_unit_config is not None:
                 _refuse_an_unbootable_unit_config(
                     sim_unit_config, sim_tier, sim_firmware, sim_motor_board
@@ -1452,7 +1496,11 @@ class Lumascope:
         # no port here.
         sim_led_backend = (
             self._simulated_led_backend(
-                model, sim_tier, sim_led_firmware, Board.LED not in sim_boards_without_firmware
+                model,
+                sim_tier,
+                sim_led_firmware,
+                Board.LED not in sim_boards_without_firmware,
+                sim_empty_led_channels,
             )
             if simulate and sim_led_board != LedBoardFamily.FX2
             else None
