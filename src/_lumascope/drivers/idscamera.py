@@ -2386,9 +2386,6 @@ class IDSCamera(NamedNodeCamera):
     def exposure_t(self, exposure_ms: float) -> float | None:
         """Set the exposure; the grab's wait and the frame rate follow it.
         See ``NamedNodeCamera.exposure_t``.
-
-        Both are set even when the camera already held the exposure: a camera
-        can come up holding it, with neither yet set for it.
         """
         # IDS allows changing exposure while acquisition is running --
         # no need for update_camera_config() stop/start cycle.
@@ -2534,9 +2531,6 @@ class IDSCamera(NamedNodeCamera):
         for limit in self._bounds('Gain'):
             if math.isclose(factor, limit, rel_tol=_GAIN_ROUND_TRIP_REL_TOL):
                 factor = limit
-        held = self._held_near('Gain', factor, within=1e-3, unit=self._gain_in_db)
-        if held is not None:
-            return held
         self.write_node('Gain', factor)
         return self._read_back('Gain', factor, unit=self._gain_in_db)
 

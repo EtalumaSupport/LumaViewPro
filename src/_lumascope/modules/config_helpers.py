@@ -1129,9 +1129,8 @@ def camera_max_gain_for_ui(limits: 'CameraSettingLimits | None') -> float | None
     The precision comes from the existing owner rather than a number chosen
     here: a second authority on the same quantity could disagree with the
     first. Rounding rather than flooring matches how every other gain value is
-    normalized, and the overshoot it can introduce is orders below the
-    driver's own short-circuit tolerance, so it cannot produce a request the
-    camera treats as a change.
+    normalized, and an overshoot it introduces never reaches the camera: a gain
+    asked for is held to the camera's own range first (``CameraAPI.setting_limits``).
     """
     if limits is None or limits.max_gain_db is None:
         return None

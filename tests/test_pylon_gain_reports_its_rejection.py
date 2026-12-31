@@ -28,7 +28,6 @@ A write the camera did not answer is not a refusal. A ``TimeoutException`` on
 the access that decides whether a setting write happened leaves every setting
 writer the API reaches as ``CameraNoAnswerError``: the camera is still on the
 bus, so removal is not latched, and the API may send the write again. A timeout
-on a read the setter only uses to skip a redundant write is tolerated, and one
 on the read-back after the write took is the write applied, its value unknown.
 """
 
@@ -63,10 +62,8 @@ SIBLING_REJECTIONS = [
 def pylon_cam():
     """A real PylonCamera over a fake SDK handle, at a known gain.
 
-    ``Gain.GetValue`` answers 0.0 so a request for any other value takes the
-    write path rather than the short-circuit. A completed ``SetValue`` moves
-    what ``GetValue`` answers, as the node does, because the driver reads the
-    gain back after writing it.
+    A completed ``SetValue`` moves what ``GetValue`` answers, as the node
+    does, because the driver reads the gain back after writing it.
     """
     cam = bare_pylon_camera()
     gain = cam.active.Gain
@@ -147,15 +144,6 @@ class TestACommunicationFailureIsTheWritesFailure:
 class TestTheAppliedPathsSayApplied:
     def test_a_completed_write_answers_applied(self, pylon_cam):
         assert pylon_cam.gain(30.0) == pytest.approx(30.0)
-
-    def test_a_short_circuited_write_answers_applied(self, pylon_cam):
-        """The value IS in effect, so it is applied -- the SDK write is just
-        skipped. Reporting "cannot confirm" here would be a lie in the other
-        direction."""
-        pylon_cam.active.Gain.GetValue.return_value = 30.0
-
-        assert pylon_cam.gain(30.0) == pytest.approx(30.0)
-        pylon_cam.active.Gain.SetValue.assert_not_called()
 
     def test_an_inactive_camera_raises_and_sends_nothing(self, pylon_cam):
         """No camera open (a teardown racing the write) raises, as every
@@ -349,19 +337,10 @@ class TestAWriteTheCameraDidNotAnswer:
         assert 'Gain = 30.0' in str(excinfo.value)
         assert 'USB stalled' in str(excinfo.value)
 
-    def test_a_timed_out_short_circuit_read_falls_through_to_the_write(self, pylon_cam):
-        """The read only skips a redundant write; not knowing the value means
-        the write is sent, and the write's own answer decides."""
-        pylon_cam.active.Gain.GetValue.side_effect = [_timeout('Gain.GetValue'), 30.0]
-        pylon_cam.active.Gain.SetValue.side_effect = None
-
-        assert pylon_cam.gain(30.0) == pytest.approx(30.0)
-        pylon_cam.active.Gain.SetValue.assert_called_once_with(30.0)
-
     def test_a_timed_out_read_back_is_the_write_applied(self, pylon_cam):
         """The node took the write; only its confirmation went unanswered, so
         the value in effect is unknown and nothing is answered."""
-        pylon_cam.active.Gain.GetValue.side_effect = [0.0, _timeout('Gain.GetValue')]
+        pylon_cam.active.Gain.GetValue.side_effect = _timeout('Gain.GetValue')
         pylon_cam.active.Gain.SetValue.side_effect = None
 
         assert pylon_cam.gain(30.0) is None

@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Pylon setter short-circuit regression tests.
 
-Camera-config-thrash fix (path b): each setter reads the current value
-before writing and skips the SDK SetValue + grab-loop bounce when the
+Camera-config-thrash fix (path b): each setter but gain and exposure, whose
+skip is ``CameraAPI``'s, reads the current value before writing and skips the SDK SetValue + grab-loop bounce when the
 value already matches. Bench (SN12062 / SN12073 camera.log) showed
 update_camera_config() bouncing the grab loop 3 of 4 connect passes and
 a redundant Width/Height re-apply at +21s; these tests pin the
@@ -67,42 +67,7 @@ class TestPixelFormatShortCircuit(unittest.TestCase):
         cam.update_camera_config.assert_called_once()
 
 
-class TestGainShortCircuit(unittest.TestCase):
-    def test_short_circuits_when_already_set(self):
-        cam = _mock_camera()
-        cam.active.Gain.GetValue.return_value = 3.6
-
-        cam.gain(3.6)
-
-        cam.active.Gain.SetValue.assert_not_called()
-
-    def test_short_circuits_within_tolerance(self):
-        cam = _mock_camera()
-        cam.active.Gain.GetValue.return_value = 3.6005  # within 1e-3 dB
-
-        cam.gain(3.6)
-
-        cam.active.Gain.SetValue.assert_not_called()
-
-    def test_writes_when_outside_tolerance(self):
-        cam = _mock_camera()
-        cam.active.Gain.GetValue.return_value = 3.6
-
-        cam.gain(4.0)
-
-        cam.active.Gain.SetValue.assert_called_once_with(4.0)
-
-    def test_preserves_gain_selector_contract(self):
-        """Even on short-circuit, GainSelector='All' assertion still runs."""
-        cam = _mock_camera()
-        cam.active.Gain.GetValue.return_value = 3.6
-
-        cam.gain(3.6)
-
-        cam.active.GainSelector.SetValue.assert_called_with('All')
-
-
-class TestExposureShortCircuit(unittest.TestCase):
+class TestExposureWrite(unittest.TestCase):
     def _cam(self):
         cam = _mock_camera()
         cam.active.ExposureTime.Min = 10.0
@@ -111,19 +76,11 @@ class TestExposureShortCircuit(unittest.TestCase):
         cam.profile.exposure_max_us = 1_000_000.0  # 1000 ms in us
         return cam
 
-    def test_short_circuits_when_already_set(self):
-        cam = self._cam()
-        cam.active.ExposureTime.GetValue.return_value = 15000.0  # 15 ms in us
-
-        cam.exposure_t(15)
-
-        cam.active.ExposureTime.SetValue.assert_not_called()
-
-    def test_writes_when_changing_exposure(self):
+    def test_an_exposure_is_written_in_microseconds(self):
         cam = self._cam()
         cam.active.ExposureTime.GetValue.return_value = 15000.0
 
-        cam.exposure_t(20)  # 20000 us, not equal to current 15000
+        cam.exposure_t(20)
 
         cam.active.ExposureTime.SetValue.assert_called_once_with(20000.0)
 

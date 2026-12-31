@@ -17,7 +17,6 @@ from _lumascope.lib import profile_trace
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
 from _lumascope.lib.log_helpers import log_camera_event
 from _lumascope.lib.log_helpers import VERBOSE
-from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.lib.sum_depth import summed_significant_bits
 
 from _lumascope.drivers import host_clock
@@ -1680,9 +1679,7 @@ class Camera(ABC):
 
         Returns:
             float: Microseconds now in effect -- what the hardware will
-                stamp into frame chunk data. Returned on the no-write
-                path too (a short-circuited write still leaves that
-                value in effect).
+                stamp into frame chunk data.
             None: Applied, but the effective value is unknown -- drivers
                 that cannot report one. The caller falls back to the
                 request.
@@ -2041,30 +2038,6 @@ class Camera(ABC):
             return held == value
         return abs(float(held) - float(value)) < within
 
-    def _held_near(
-        self, name: str, value: float, *, within: float, unit: Callable[[float], float] = float
-    ) -> float | None:
-        """What the camera holds in the node of this name, in ``unit``, when a write of
-        ``value`` would change nothing; None when the write is due.
-
-        ``_already`` for a setter that answers the value in effect: a camera
-        sets a number on steps of its own, so the held value is the answer,
-        not the ``value`` it is within ``within`` (in ``unit``) of. A value
-        not known, or one ``unit`` cannot convert, answers None.
-        """
-        held = self._held_before_a_write(name)
-        if not is_finite_number(held):
-            return None
-        try:
-            in_effect = unit(float(held))
-        except CameraReadFailedError as e:
-            _cam_log.debug(f'[CAM Class ] {name} not known before its write; writing: {e}')
-            return None
-        if abs(in_effect - unit(value)) >= within:
-            return None
-        _cam_log.log(VERBOSE, f'{type(self).__name__} {name} already {held}; not written')
-        return in_effect
-
     def get_sdk_info(self) -> dict:
         """Return the camera SDK provenance label for diagnostic snapshots.
 
@@ -2380,8 +2353,7 @@ class Camera(ABC):
             value: Gain in dB.
 
         Returns:
-            float: The gain in dB the hardware now holds, including when
-                the write was skipped because it already held it.
+            float: The gain in dB the hardware now holds.
             None: Applied, but the value in effect could not be read back
                 (the write took and the confirming read failed).
 

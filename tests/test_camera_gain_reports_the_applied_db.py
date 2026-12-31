@@ -48,11 +48,6 @@ class TestPylon:
         gain.SetValue.side_effect = lambda v: setattr(gain.GetValue, 'return_value', 12.4)
         assert cam.gain(12.5) == pytest.approx(12.4)
 
-    def test_a_short_circuited_gain_answers_the_db_in_effect(self, cam):
-        cam.active.Gain.GetValue.return_value = 12.5
-        assert cam.gain(12.5) == pytest.approx(12.5)
-        cam.active.Gain.SetValue.assert_not_called()
-
 
 class TestPylonReadBack:
     """The write succeeded and the confirming read failed: applied, but the
@@ -63,12 +58,8 @@ class TestPylonReadBack:
     @pytest.fixture
     def cam(self):
         cam = bare_pylon_camera()
-        reads = iter([0.0])
 
         def get():
-            # The first read is the short-circuit check; the read-back fails.
-            for value in reads:
-                return value
             raise cam._read_back_error
 
         cam.active.Gain.GetValue.side_effect = get

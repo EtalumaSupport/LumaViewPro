@@ -4,8 +4,7 @@
 A camera sets both on steps of its own, so what it holds can differ from what
 was asked: a U3-34L asked for 100.3 us holds 104.1. The answer is what the API
 holds, what a saved file states, and what a frame's own exposure is matched
-against. A value the camera already holds is not written again, and the answer
-is still the camera's.
+against. Whether a value needs sending is the API's to decide, never a driver's.
 """
 
 from __future__ import annotations
@@ -72,11 +71,6 @@ class TestExposure:
         node = _SteppedNode(5000.0, step=8.0)
         assert camera('ExposureTime', node).exposure_t(0.1003) == 104.0
 
-    def test_a_held_exposure_is_answered_and_not_written_again(self, camera):
-        node = _SteppedNode(104.0, step=8.0)
-        assert camera('ExposureTime', node).exposure_t(0.1045) == 104.0
-        assert node.writes == []
-
     def test_a_write_the_camera_took_and_did_not_read_back_answers_none(self, camera):
         node = _SteppedNode(5000.0, step=8.0)
         node.reads_fail_after_a_write = True
@@ -95,21 +89,15 @@ class TestIdsGain:
         # 6.5 dB is a factor of 2.113, which the node takes as 2.0.
         assert _ids('Gain', self._node(1.0)).gain(6.5) == pytest.approx(6.0206, abs=1e-4)
 
-    def test_a_held_gain_is_answered_and_not_written_again(self):
-        node = self._node(2.0)
-        assert _ids('Gain', node).gain(6.0205) == pytest.approx(6.0206, abs=1e-5)
-        assert node.writes == []
-
-    def test_the_gain_held_is_read_under_the_analog_amplifier(self):
-        """Gain's value is the selected amplifier's: another's holding the
-        value asked for must not skip the write."""
+    def test_the_gain_answered_is_the_analog_amplifiers(self):
+        """Gain's value is the selected amplifier's, so the analog one is
+        selected before the write is answered."""
         node = self._node(1.0)
         cam = _ids('Gain', node)
         selector = cam.remote_nodemap.FindNode('GainSelector')
         analog = node.Value
-        node.Value = lambda: analog() if selector.entry == 'AnalogAll' else 2.0
-        cam.gain(6.0206)
-        assert node.value == 2.0
+        node.Value = lambda: analog() if selector.entry == 'AnalogAll' else 4.0
+        assert cam.gain(6.0206) == pytest.approx(6.0206, abs=1e-4)
 
     def test_a_factor_with_no_gain_in_db_after_the_write_answers_none(self):
         """The write was taken, so an answer that cannot be converted is an
@@ -123,7 +111,7 @@ class TestIdsGain:
         assert answered is None
 
 
-def test_a_held_ids_exposure_still_sets_the_wait_and_the_frame_rate():
+def test_an_ids_exposure_sets_the_wait_and_the_frame_rate():
     """Both follow the exposure and are first set by its write, so a camera
     that comes up already at the exposure asked for needs them all the same."""
     cam = _ids('ExposureTime', _SteppedNode(3_000_000.0, step=8.0))
@@ -133,6 +121,5 @@ def test_a_held_ids_exposure_still_sets_the_wait_and_the_frame_rate():
 
     cam.cam_image_handler = MagicMock(timeout_ms=2000)
     assert cam.exposure_t(3000.0) == 3_000_000.0
-    assert cam.remote_nodemap.nodes['ExposureTime'].writes == []
     assert cam.cam_image_handler.timeout_ms == 6500
     assert cam.remote_nodemap.nodes['AcquisitionFrameRate'].value == 0.3

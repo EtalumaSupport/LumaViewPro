@@ -7,9 +7,10 @@ hardware gain to ~10.8 dB while the API-layer ``_camera_cache`` still
 held the per-step ~0 dB. ``set_gain_db(0)`` hit a cache-equality
 short-circuit that returned BEFORE ``frame_validity.invalidate('gain')``,
 so the marker never went RED and a stale-gain (saturated) frame was
-captured as valid. The cache-equality skip is removed: the setter
-always invalidates, and redundant-SDK avoidance is left to the driver,
-which compares against live hardware (cannot desync).
+captured as valid. The setter now skips a write, and its invalidation,
+only when the camera itself, read then, still shows what its last landed
+write left (``CameraAPI._already_in_effect``), so a desynced cache skips
+nothing.
 
 Each class below targets one concern of the consolidated fix. Tests
 fail before the fix and pass after.

@@ -494,12 +494,7 @@ class NamedNodeCamera(Camera):
             CameraNoAnswerError: The camera did not answer the write, so
                 whether it was applied is not known.
         """
-        # 1 us is below the ExposureTime increment on ace 2 / dart, and below
-        # the step a U3-34L sets its exposure on.
         exposure_us = float(exposure_ms) * 1000
-        held = self._held_near('ExposureTime', exposure_us, within=1.0)
-        if held is not None:
-            return held
         self.write_node('ExposureTime', exposure_us)
         return self._read_back('ExposureTime', exposure_us)
 

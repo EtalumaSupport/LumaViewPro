@@ -4299,15 +4299,6 @@ class TestPylonGainSelectorBeforeGainSetValue:
         fake.GainSelector.SetValue.assert_not_called()
         fake.Gain.SetValue.assert_called_once_with(2.0)
 
-    def test_gain_short_circuits_when_already_at_target(self):
-        """A write to the value the camera already reports is skipped
-        (read-back tolerance below the GenICam gain increment)."""
-        cam = _bare_pylon_camera()
-        fake = cam.active
-        fake.Gain.GetValue.return_value = 2.0
-        cam.gain(2.0)
-        assert not fake.Gain.SetValue.called
-
 
 class TestDltlSetterDocstringGigeCaveat:
     """D8: set_device_link_throughput_limit docstring must surface the

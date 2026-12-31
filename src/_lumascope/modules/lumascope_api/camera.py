@@ -84,6 +84,22 @@ _api_log = _logging.getLogger('LVP.api')
 _REFUSED_WHEN_ABSENT = object()
 _DECIDED_IN_BODY = object()
 
+
+@dataclasses.dataclass(frozen=True)
+class _LandedWrite:
+    """The last gain or exposure write the camera took (``CameraAPI._already_in_effect``).
+
+    A camera rounds what it is asked for, so the request alone cannot be
+    compared with a reading. The driver's answer and the reading are both
+    kept because they can differ: a camera that states an effective exposure
+    is read by it, and its frames are matched against the exposure set.
+    """
+
+    asked: float
+    took: float
+    read: float
+
+
 # The camera cache with no camera behind it: at construction, and again when
 # the scope disconnects, so no read describes a camera that has left. Every
 # value is None, unknown, until the camera reports it or takes a write.
@@ -1214,6 +1230,12 @@ class CameraAPI:
         # never-read is told from a real value (a 1x binning, a 0 dB gain).
         self._camera_cache_lock = threading.Lock()
         self._camera_cache = _no_camera_cache()
+        # By held key ('gain_db', 'exposure_ms'), the last write the camera
+        # took; no entry while that is not known. It decides only together
+        # with a read of the camera (_already_in_effect), so a wrong one
+        # costs a frame's wait, never a frame at another value. Guarded by
+        # _camera_cache_lock.
+        self._landed_writes: dict[str, _LandedWrite] = {}
         # The exposure a write replaced with a shorter one, and the host
         # monotonic time by which a frame begun under it has ended; None
         # when none is pending. Guarded by _camera_cache_lock and written
@@ -1259,12 +1281,8 @@ class CameraAPI:
         The auto-gain / auto-exposure SDK paths drive hardware values
         directly without going through this layer's cache, so when the
         auto cycle toggles off the cache may hold a stale pre-auto
-        value. Without this refresh, the cache-equality skip at
-        ``set_gain_db`` / ``set_exposure_ms`` short-circuits subsequent
-        setter calls and hardware silently stays at the converged auto
-        value -- the user-visible failure shape was a protocol's first
-        run capturing at an unintended exposure inherited from a
-        pre-scan live-mode AG cycle.
+        value, and every held read would answer it for the converged one
+        the camera is at.
 
         A read that fails leaves its value unknown (None), the failure
         reported (``_report_unread``) and the other read still made: the
@@ -1327,6 +1345,8 @@ class CameraAPI:
         camera is gone.
         """
         self._commit_camera_writes(_no_camera_cache())
+        with self._camera_cache_lock:
+            self._landed_writes.clear()
         self._forget_held_channel()
 
     def _forget_held_channel(self) -> None:
@@ -1398,9 +1418,10 @@ class CameraAPI:
         to invalidate.
 
         Order is load-bearing: the write happens first, then ``force_invalidate``
-        fires unconditionally (the always-mark-RED contract for the manual value
-        setters, so a hardware-rejected write still expires validity rather than
-        leaving a stale frame acceptable), then the applied-only block runs.
+        fires whatever the write did (a gain or exposure sent and rejected still
+        expires validity rather than leaving a stale frame acceptable; one the
+        camera already holds is not sent and never comes here,
+        ``_already_in_effect``), then the applied-only block runs.
 
         A write either applied or raises, so no setter answers a refusal with
         a value a caller could forget to check: a driver's write returns once
@@ -1731,6 +1752,64 @@ class CameraAPI:
         """
         return self._driver is not None and self._driver.is_device_removed()
 
+    def _already_in_effect(self, key: str, asked: float) -> float | None:
+        """What the camera took for ``asked``, when writing it again would change nothing.
+
+        The one decision that a gain or exposure need not be sent, so no
+        capture waits for it. It is made from the camera, never from what
+        LVP holds alone: an auto-gain loop moves both behind LVP's record,
+        and a write skipped on the record alone once saved a frame at the
+        loop's gain as good. So all three hold: ``asked`` is the last request
+        that landed; the camera, read now, still shows what it showed after
+        that write; and both auto modes are known to be off, since a one-shot
+        still running can read the old value and move after it.
+
+        Otherwise the write is due, and the record is dropped before it is
+        sent: kept through a write that failed, it would let the older
+        request be skipped on a camera whose reading is its driver's own
+        record and not the sensor.
+
+        Returns:
+            float | None: The value the driver answered for that write, in
+                the API's unit; None when the write is due.
+        """
+        with self._camera_cache_lock:
+            landed = self._landed_writes.pop(key, None)
+        if landed is None or landed.asked != float(asked):
+            return None
+        if any(self._held(mode) != CameraAutoMode.OFF for mode in ('auto_gain', 'auto_exposure')):
+            return None
+        if self._read_beside_a_write(key) != landed.read:
+            return None
+        with self._camera_cache_lock:
+            self._landed_writes[key] = landed
+        return landed.took
+
+    def _record_landed(self, key: str, asked: float, took: float | None) -> None:
+        """Keep a write the camera took, for ``_already_in_effect``.
+
+        One whose value in effect is not known, before or after this read, is
+        not kept, so the next write of it is sent.
+        """
+        if took is None:
+            return
+        read = self._read_beside_a_write(key)
+        if read is not None:
+            with self._camera_cache_lock:
+                self._landed_writes[key] = _LandedWrite(float(asked), took, read)
+
+    def _read_beside_a_write(self, key: str) -> object | None:
+        """``key`` read from the camera now, not held; None, reported, when the read fails.
+
+        Not held, because what the API holds for a value it wrote is the
+        driver's answer to the write, which this reading can differ from.
+        """
+        try:
+            return self._read_live(key)
+        except CameraReadFailedError as failed:
+            self._report_unread(failed)
+            return None
+
     # --- Setters ---
     def _set_gain_db_impl(self, gain_db: float, *, asked: float | None = None) -> float | None:
         """Set the camera gain, and answer with the gain now in effect.
@@ -1742,11 +1821,14 @@ class CameraAPI:
         own outcome. Nothing is logged or shown here: a refusal is reported
         once, by whoever ends its flight.
 
+        A gain the camera already holds (``_already_in_effect``) is not sent,
+        and no capture waits for it.
+
         Args:
             gain_db: Gain value in dB.
             asked: The caller's gain that ``set_gain_db`` held to the range
-                as ``gain_db``: a clamp is told once the write has landed,
-                whether or not the gain could be read back. None for the
+                as ``gain_db``: a clamp is told once the gain is in effect,
+                whether or not it could be read back. None for the
                 composition callers, which tell their own.
 
         Returns:
@@ -1769,29 +1851,28 @@ class CameraAPI:
         """
         if not self._scope.camera_connected:
             raise _camera_not_connected('set_gain_db')
-        # The validity invalidate must never be gated by the software cache:
-        # a cache desynced from hardware once short-circuited it, so a frame at
-        # a stale gain was captured as valid. force_invalidate marks 'gain' RED
-        # on every write (even a rejected one); the value the driver says it
-        # applied is recorded as the chunk target and cached only when the
-        # write was not rejected. The driver compares against live hardware and
-        # skips a truly redundant SDK write; the cache-equality check here gates
-        # only the log line, where a missed redundant update is harmless.
         prior = self.gain_db
+        applied = self._already_in_effect('gain_db', gain_db)
+        if applied is not None:
+            # Turning auto-gain off clears the target, so a gain not sent
+            # still names the one a frame's own is matched against.
+            self._frame_validity.set_target(FrameValiditySource.GAIN, applied)
+        else:
 
-        def _write_gain():
-            return self._driver.gain(gain_db)
+            def _write_gain():
+                return self._driver.gain(gain_db)
 
-        ok = self._camera_write(
-            _write_gain,
-            member='set_gain_db',
-            refusal=lambda held: _value_rejection('gain_db', gain_db, held),
-            force_invalidate=(FrameValiditySource.GAIN,),
-            targets=((FrameValiditySource.GAIN, float(gain_db)),),
-            target_from_result=(FrameValiditySource.GAIN,),
-            holds=('gain_db',),
-        )
-        applied = self._landed_value(ok, 'gain_db')
+            ok = self._camera_write(
+                _write_gain,
+                member='set_gain_db',
+                refusal=lambda held: _value_rejection('gain_db', gain_db, held),
+                force_invalidate=(FrameValiditySource.GAIN,),
+                targets=((FrameValiditySource.GAIN, float(gain_db)),),
+                target_from_result=(FrameValiditySource.GAIN,),
+                holds=('gain_db',),
+            )
+            applied = self._landed_value(ok, 'gain_db')
+            self._record_landed('gain_db', gain_db, applied)
         self._commit_camera_writes({'gain_db': applied})
         if asked is not None:
             self._tell_clamped(('gain_db', asked, gain_db), solicited=True)
@@ -1805,8 +1886,8 @@ class CameraAPI:
         """Set the camera exposure time, and answer with the exposure now in
         effect.
 
-        Silent, and raising when the write did not apply, for the reason
-        given on ``_set_gain_db_impl``.
+        Silent, raising when the write did not apply, and sending nothing the
+        camera already holds, for the reasons given on ``_set_gain_db_impl``.
 
         Args:
             exposure_ms: Exposure time in milliseconds.
@@ -1833,30 +1914,29 @@ class CameraAPI:
         """
         if not self._scope.camera_connected:
             raise _camera_not_connected('set_exposure_ms')
-        # The validity invalidate must never be gated by the software cache:
-        # a cache desynced from hardware once short-circuited it, capturing a
-        # frame at a stale exposure as valid. Always invalidate + drive the
-        # setter; the cache-equality check gates only the log line.
+        # ChunkExposureTime is microseconds; the API takes milliseconds. The
+        # target is converted at the seam, so a frame's own exposure and
+        # frame_validity's tolerance share its unit.
         prior = self.exposure_ms
+        applied = self._already_in_effect('exposure_ms', exposure_ms)
+        if applied is not None:
+            self._frame_validity.set_target(FrameValiditySource.EXPOSURE, applied * 1000.0)
+        else:
 
-        # Record the applied exposure for chunk-match. ChunkExposureTime is
-        # microseconds; the API takes milliseconds. Convert at the seam so the
-        # chunk value and frame_validity's tolerance share units. force_invalidate
-        # marks 'exposure' RED on every write; target + cache only when the write
-        # was not rejected.
-        def _write_exposure():
-            return self._driver.exposure_t(exposure_ms)
+            def _write_exposure():
+                return self._driver.exposure_t(exposure_ms)
 
-        ok = self._camera_write(
-            _write_exposure,
-            member='set_exposure_ms',
-            refusal=lambda held: _value_rejection('exposure_ms', exposure_ms, held),
-            force_invalidate=(FrameValiditySource.EXPOSURE,),
-            targets=((FrameValiditySource.EXPOSURE, float(exposure_ms) * 1000.0),),
-            target_from_result=(FrameValiditySource.EXPOSURE,),
-            holds=('exposure_ms',),
-        )
-        applied = self._landed_value(ok, 'exposure_ms', scale=0.001)
+            ok = self._camera_write(
+                _write_exposure,
+                member='set_exposure_ms',
+                refusal=lambda held: _value_rejection('exposure_ms', exposure_ms, held),
+                force_invalidate=(FrameValiditySource.EXPOSURE,),
+                targets=((FrameValiditySource.EXPOSURE, float(exposure_ms) * 1000.0),),
+                target_from_result=(FrameValiditySource.EXPOSURE,),
+                holds=('exposure_ms',),
+            )
+            applied = self._landed_value(ok, 'exposure_ms', scale=0.001)
+            self._record_landed('exposure_ms', exposure_ms, applied)
         self._commit_camera_writes({'exposure_ms': applied})
         if asked is not None:
             self._tell_clamped(('exposure_ms', asked, exposure_ms), solicited=True)
@@ -3896,24 +3976,28 @@ class CameraAPI:
                 is left as it was.
         """
         self.refuse_camera_not_connected(f'read_{key}')
+        return self._hold_read(key, lambda: self._read_live(key))
+
+    def _read_live(self, key: str) -> object:
+        """What the camera answers for ``key`` now, coerced and not held (``_read_fresh``).
+
+        Raises:
+            CameraReadFailedError: As ``_read_fresh``.
+        """
         driver = self._driver
         if key in ('auto_gain', 'auto_exposure') and not self._camera_has_auto_mode(key):
             # Such a camera runs no such loop, and its driver is never asked.
-            return self._hold_read(key, lambda: CameraAutoMode.OFF)
+            return CameraAutoMode.OFF
         noun, reader, is_valid, coerce = _LIVE_SETTING_READS[key]
-
-        def read():
-            try:
-                live = reader(driver)
-            except HardwareError as ex:
-                raise CameraReadFailedError(f"The camera's {noun} could not be read: {ex}") from ex
-            if not is_valid(live):
-                raise CameraReadFailedError(
-                    f"The camera's {noun} could not be read: it answered {live!r}"
-                )
-            return coerce(live)
-
-        return self._hold_read(key, read)
+        try:
+            live = reader(driver)
+        except HardwareError as ex:
+            raise CameraReadFailedError(f"The camera's {noun} could not be read: {ex}") from ex
+        if not is_valid(live):
+            raise CameraReadFailedError(
+                f"The camera's {noun} could not be read: it answered {live!r}"
+            )
+        return coerce(live)
 
     def _hold_read(self, key: str, read: Callable[[], object]) -> object:
         """Run ``read`` and hold its answer as ``key``.
@@ -5216,9 +5300,9 @@ class CameraAPI:
         """Put ``channel``'s stored settings on the camera unless it holds them.
 
         The one writer of the camera's held channel. Nothing is written when
-        the camera already holds ``channel`` at this request: every camera
-        write invalidates the frames, so a needless one costs the next
-        capture a drain. For the same reason, when it holds ``channel`` with
+        the camera already holds ``channel`` at this request: a write that
+        reaches the camera invalidates the frames, so a needless one costs the
+        next capture a drain. For the same reason, when it holds ``channel`` with
         auto-gain off and the request keeps it off, only a gain or an
         exposure the request changes is written; any other change puts the
         whole channel on the camera.

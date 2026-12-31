@@ -41,8 +41,7 @@ class TestTheGainCapCarriesNoFloatTail:
 
         resolved = camera_max_gain_for_ui(imaging)
 
-        # The driver short-circuits a gain write within 1e-3 dB, so any
-        # residual overshoot has to sit far below that to be unobservable.
+        # Far below the Gain increment on an ace 2 or a dart (above 1e-3 dB).
         assert resolved - REPORTED_TAIL_CAP < 1e-4
 
     def test_a_cap_already_at_precision_is_untouched(self):

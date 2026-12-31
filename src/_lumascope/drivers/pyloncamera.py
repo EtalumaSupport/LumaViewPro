@@ -2470,9 +2470,8 @@ class PylonCamera(NamedNodeCamera):
         """Set Gain in dB, with GainSelector 'All' first where the body has
         the selector (Basler gain.html three-step).
 
-        Caller is responsible for ``GainAuto=Off``. A write that would
-        change nothing is skipped; either way the answer is the gain the
-        camera holds, never the request.
+        Caller is responsible for ``GainAuto=Off``. The answer is the gain
+        the camera holds, never the request.
 
         Returns:
             float | None: See ``Camera.gain``.
@@ -2485,11 +2484,6 @@ class PylonCamera(NamedNodeCamera):
                 the camera is not marked disconnected.
         """
         self.write_node('GainSelector', 'All', if_present=True)
-        # Selector is 'All' (written above), so the read matches the
-        # requested write. 1e-3 dB is below the Gain increment on ace 2 / dart.
-        held = self._held_near('Gain', float(value), within=1e-3)
-        if held is not None:
-            return held
         self.write_node('Gain', float(value))
         return self._read_back('Gain', float(value))
 
